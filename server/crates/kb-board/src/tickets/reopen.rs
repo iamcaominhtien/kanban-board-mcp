@@ -3,7 +3,7 @@
 
 use chrono::Utc;
 use kb_base::time::{self, Parsed};
-use kb_base::{pyjson::truthy, pytext};
+use kb_base::{activity as act, pyjson::truthy, pytext};
 use kb_db::Session;
 use kb_db::entities::{member, ticket};
 use kb_db::sea_orm::EntityTrait;
@@ -213,6 +213,13 @@ pub async fn reopen_ticket(
     }
 
     session.commit().await?;
+    // the parent that `reopen_parent` reopens too is not told: an entry of the log names one ticket
+    let changed = |field: &str, from: Value, to: Value| act::entry(field, from, to, None, None, None);
+    let mut told = vec![changed("status", json!(prev_status), json!("todo"))];
+    if options.unassign && stored.assignee.is_some() {
+        told.push(changed("assignee", json!(stored.assignee), Value::Null));
+    }
+    act::note_changes(ticket_id, &told);
     Ok(Some(ticket))
 }
 

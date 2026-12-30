@@ -92,3 +92,8 @@ d4f6b8a0c2e5 b7d9f1a3c5e8 d4f6b8a0c2e5_release.py
 e6a8c0b2d4f6 d4f6b8a0c2e5 e6a8c0b2d4f6_release_goal.py
 f3b5d7a9c1e6 e6a8c0b2d4f6 f3b5d7a9c1e6_release_driver.py
 a9c1e3f5b7d2 f3b5d7a9c1e6 a9c1e3f5b7d2_release_last_look.py
+b2d4f6a8c1e3 a9c1e3f5b7d2 b2d4f6a8c1e3_board_round.py
+c5e7a9b1d3f5 b2d4f6a8c1e3 c5e7a9b1d3f5_board_action.py
+d6f8a0c2e4b6 c5e7a9b1d3f5 d6f8a0c2e4b6_board_checkin.py
+e8b0c2d4f6a9 d6f8a0c2e4b6 e8b0c2d4f6a9_board_seen.py
+f0a2c4e6b8d1 e8b0c2d4f6a9 f0a2c4e6b8d1_audit_care.py

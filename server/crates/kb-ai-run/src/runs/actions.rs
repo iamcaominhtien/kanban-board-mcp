@@ -1,6 +1,6 @@
 //! Actions (`services/ai/runs.py` lines 1387-1826): `cancel`, `cancel_for_ticket`, the restart notes,
 //! `_memory_breach`, `restart_run`, `_tell_memory`, `_restart_inside_run`, `answer`, `retry`, `send_message`,
-//! `pending_messages`.
+//! `pending_messages`, and `tell_if_live`, a line for a run that works right now.
 
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use kb_ai::store::{active_runs, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_base::ctx::BoxFuture;
 use kb_board::tickets as svc_tickets;
-use kb_db::entities::{ai_run, ai_run_message, ticket};
+use kb_db::entities::{ai_question, ai_run, ai_run_message, ticket};
 use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -173,6 +173,107 @@ pub async fn restart_run(run_id: &str, by: &str) -> Result<ai_run::Model, RunErr
     Ok(run)
 }
 
+/// Whether a line reached the Claude Code process of a run that is going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// It is in the run's conversation.
+    Live,
+    /// The run was not there to take it: nothing was stored, queued or started.
+    NotLive,
+}
+
+/// How the CLI reads a line that is sent to its run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heading {
+    /// The text says itself who speaks.
+    AsIs,
+    /// A person's answer: the line names them above the text.
+    Answers,
+}
+
+/// Writes `text`, said by `by`, into the conversation of a run that works right now, and into nothing else.
+///
+/// Unlike [`send_message`] it never answers a run's question, never queues and never starts a run. The run is looked at
+/// by the process that holds its CLI, in the moment of sending; with a runner process that answers within the command
+/// wait, or the line is dropped.
+///
+/// # Errors
+///
+/// The database could not be read or written.
+pub async fn tell_if_live(run_id: &str, text: &str, by: &str, heading: Heading) -> Result<Told, RunError> {
+    if !defers_to_runner() {
+        return tell_here(run_id, text, by, heading).await;
+    }
+    let mut payload = Map::new();
+    payload.insert("by".into(), json!(by));
+    payload.insert("text".into(), json!(text));
+    payload.insert("answers".into(), json!(heading == Heading::Answers));
+    let result = runner_link::ask(run_id, "tell_if_live", &payload).await?;
+    Ok(if result.as_deref() == Some("live") { Told::Live } else { Told::NotLive })
+}
+
+/// The part of [`tell_if_live`] in the process that holds the run's CLI.
+pub(crate) async fn tell_here(run_id: &str, text: &str, by: &str, heading: Heading) -> Result<Told, RunError> {
+    let run = {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(Told::NotLive) };
+        let asks = ai_question::Entity::find()
+            .filter(ai_question::Column::RunId.eq(run_id))
+            .filter(ai_question::Column::State.eq("open"))
+            .one(&session)
+            .await?
+            .is_some();
+        if run.state != "running" || run.paused || asks {
+            return Ok(Told::NotLive);
+        }
+        run
+    };
+    let stops = RT.is_cancelled(run_id) || RT.inner().restart_requests.contains_key(run_id);
+    let Some(proc) = RT.proc(run_id).filter(|p| !stops && p.live && p.input_open() && p.running()) else {
+        return Ok(Told::NotLive);
+    };
+    let line = match heading {
+        Heading::AsIs => text.to_string(),
+        Heading::Answers => format!("{by} answers on the ticket:\n{text}"),
+    };
+    if !proc.send(&line).await {
+        return Ok(Told::NotLive);
+    }
+    // the run has the words by now: what cannot be written down about them does not make them unsent
+    if let Err(err) = note_told(&run, text, by).await {
+        tracing::warn!(target: "kanban.ai.runs", "A line sent to run {run_id} is not on its record: {err}");
+    }
+    Ok(Told::Live)
+}
+
+/// Keeps what was just sent to a live run: the message, and its step on the run page.
+async fn note_told(run: &ai_run::Model, text: &str, by: &str) -> Result<(), RunError> {
+    let run_id = run.id.as_str();
+    let row_id = store_message(run_id, by, text).await?;
+    mark_delivered(&row_id).await?;
+    let step = json!({
+        "kind": "message",
+        "title": format!("From {by}: {}", clip(text, 140)),
+        "detail": {"direction": "in", "peer": by},
+    });
+    // the board's own line is no sign of life of the run
+    let mut fields = Map::new();
+    fields.insert("last_output_at".into(), json!(run.last_output_at));
+    super::append_steps(run_id, vec![step], steps::Extras { fields, ..steps::Extras::default() }).await?;
+    Ok(())
+}
+
+async fn mark_delivered(row_id: &str) -> Result<(), DbErr> {
+    let session = database::session();
+    if let Some(row) = ai_run_message::Entity::find_by_id(row_id).one(&session).await? {
+        let mut row = kb_db::edit(row);
+        row.delivered_at = Set(Some(now_iso()));
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    Ok(())
+}
+
 /// The board's notice of a stop for memory (Needs you, one row per ticket). A restart has none.
 async fn tell_memory(kind: &str, run: &ai_run::Model, title: String, body: String, data: Map<String, Value>) {
     let told: Result<(), kb_notify::NotifyError> = async {
@@ -273,7 +374,7 @@ async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) ->
                 ..audit::Entry::default()
             },
         )
-        .await?;
+        .await;
         let mut data = Map::new();
         data.insert("rss_mb".into(), rss_value);
         data.insert("limit_mb".into(), limit_value);
@@ -309,7 +410,7 @@ async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) ->
             ..audit::Entry::default()
         },
     )
-    .await?;
+    .await;
     let (text, why) = if by == "system" {
         // no notification for a restart (Notifications board, owner decision on PR #331): it is written on the run
         (
@@ -713,15 +814,7 @@ async fn deliver_inner(
             && matches!(state, "starting" | "running")
             && proc.send(&format!("{from} says:\n{text}")).await
         {
-            {
-                let session = database::session();
-                if let Some(row) = ai_run_message::Entity::find_by_id(row_id).one(&session).await? {
-                    let mut row = kb_db::edit(row);
-                    row.delivered_at = Set(Some(now_iso()));
-                    row.update(&session).await?;
-                    session.commit().await?;
-                }
-            }
+            mark_delivered(&row_id).await?;
             let step = json!({
                 "kind": "message",
                 "title": format!("From {from}: {}", clip(text, 140)),

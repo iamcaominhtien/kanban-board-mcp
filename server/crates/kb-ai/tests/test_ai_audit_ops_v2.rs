@@ -2,15 +2,16 @@
 //! (`services/ai/ops.py`), in one process with its own database. The two Python tests that go through HTTP routes and a
 //! team's run (`test_creating_a_team_and_running_it_leave_audit_entries`, `test_the_settings_route_saves_ops_and_reads_them_back`)
 //! wait for `teams`, `runs` and the REST routes. The rest of `audit` (chain check, filters, trace, retention) has no
-//! Python test of its own; `audit_chain_filters_trace_and_retention` covers it here.
+//! Python test of its own; `audit_chain_filters_and_trace` covers it here (retention: `test_audit_care`).
 
 mod common;
 
 use kb_ai::audit::{self, Entry, Filters};
+use kb_ai::audit_care;
 use kb_ai::ops;
 use kb_base::{activity, ctx};
 use kb_db::database;
-use kb_db::entities::{ai_audit, ai_project_settings};
+use kb_db::entities::{ai_audit, ai_audit_state, ai_project_settings};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
@@ -32,24 +33,30 @@ async fn record(project_id: &str, action: &str) -> ai_audit::Model {
 async fn test_entries_are_chained_by_hash_and_numbered() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let a = audit::record(
         &pid,
-        "x_one",
+        "team_created",
         "info",
         Entry { member_name: "Team".into(), target: Some("KAN-1".into()), ..Entry::default() },
     )
     .await
     .expect("record");
-    let b = audit::record(&pid, "x_two", "info", Entry { on_behalf_of: Some("An Nguyen".into()), ..Entry::default() })
-        .await
-        .expect("record");
+    let b = audit::record(
+        &pid,
+        "team_updated",
+        "info",
+        Entry { on_behalf_of: Some("An Nguyen".into()), ..Entry::default() },
+    )
+    .await
+    .expect("record");
     assert_eq!((a.seq, b.seq), (1, 2));
     assert!(a.prev_hash.is_empty() && !a.hash.is_empty());
     assert_eq!(b.prev_hash, a.hash);
     assert_ne!(b.hash, a.hash);
     let rows = entries(&pid).await;
-    assert_eq!(rows.iter().map(|r| r.action.as_str()).collect::<Vec<_>>(), ["x_one", "x_two"]);
+    assert_eq!(rows.iter().map(|r| r.action.as_str()).collect::<Vec<_>>(), ["team_created", "team_updated"]);
     assert_eq!(rows[1].on_behalf_of.as_deref(), Some("An Nguyen"));
     assert_eq!(rows[0].target.as_deref(), Some("KAN-1"));
 }
@@ -58,11 +65,12 @@ async fn test_entries_are_chained_by_hash_and_numbered() {
 async fn test_concurrent_records_keep_one_unbroken_chain() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let futs: Vec<_> = (0..8)
         .map(|i| {
             let pid = pid.clone();
-            async move { record(&pid, &format!("a{i}")).await }
+            async move { record(&pid, audit::ACTIONS[i].0).await }
         })
         .collect();
     let results = futures_join(futs).await;
@@ -93,7 +101,7 @@ async fn test_secrets_in_the_detail_are_masked_before_saving() {
     detail.insert("note".into(), json!(format!("used {token} here")));
     detail.insert("api_key".into(), json!("plain-value"));
     detail.insert("n".into(), json!(3));
-    let entry = audit::record(&pid, "x_secret", "info", Entry { detail, ..Entry::default() }).await.expect("record");
+    let entry = audit::record(&pid, "ask_person", "info", Entry { detail, ..Entry::default() }).await.expect("record");
     assert!(!entry.detail.contains(&token) && !entry.detail.contains("plain-value"));
     let stored: Value = serde_json::from_str(&entry.detail).expect("json");
     assert!(stored["note"].as_str().expect("text").contains("gh_") && stored["n"] == json!(3));
@@ -108,11 +116,13 @@ async fn test_an_mcp_origin_is_noted_in_the_detail() {
         let token = activity::set_origin(Some("mcp"));
         let mut a = serde_json::Map::new();
         a.insert("a".into(), json!(1));
-        let entry =
-            audit::record(&pid, "x_mcp", "info", Entry { detail: a, ..Entry::default() }).await.expect("record");
+        let entry = audit::record(&pid, "answer_question", "info", Entry { detail: a, ..Entry::default() })
+            .await
+            .expect("record");
         let mut v = serde_json::Map::new();
         v.insert("via".into(), json!("kept"));
-        let own = audit::record(&pid, "x_own", "info", Entry { detail: v, ..Entry::default() }).await.expect("record");
+        let own =
+            audit::record(&pid, "run_finished", "info", Entry { detail: v, ..Entry::default() }).await.expect("record");
         ctx::reset(token);
         (entry, own)
     })
@@ -179,9 +189,10 @@ async fn ops_are_saved_in_the_settings_row_and_read_back() {
 }
 
 #[tokio::test]
-async fn audit_chain_filters_trace_and_retention() {
+async fn audit_chain_filters_and_trace() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let (m, _t) = common::team(&pid, "Dev team", common::TeamOpts::default()).await;
     let tk = common::ticket(&pid, "Fix", "todo").await;
@@ -200,7 +211,7 @@ async fn audit_chain_filters_trace_and_retention() {
     detail.insert("key".into(), json!("sk-ant-abcdefgh12345"));
     let one = audit::record(
         &pid,
-        "tool_call",
+        "ticket_edited_during_run",
         "allowed",
         Entry {
             member_id: Some(m.id.clone()),
@@ -214,19 +225,17 @@ async fn audit_chain_filters_trace_and_retention() {
     .expect("record");
     let two = audit::record(
         &pid,
-        "injection_detected",
+        "run_failed",
         "blocked",
         Entry { on_behalf_of: Some("An Nguyen".into()), ..Entry::default() },
     )
     .await
     .expect("record");
-    let three = audit::record(&pid, "x_other", "approved", Entry::default()).await.expect("record");
+    let three = audit::record(&pid, "team_paused", "approved", Entry::default()).await.expect("record");
 
     let session = database::session();
-    assert_eq!(
-        audit::verify_chain(&session).await.expect("chain"),
-        json!({"ok": true, "broken_at": null, "checked": 3}).as_object().expect("object").clone()
-    );
+    let verdict = audit_care::verify(&session).await.expect("chain");
+    assert_eq!((verdict.broken, verdict.entries), (None, 3));
 
     let all = audit::list_entries(&session, &pid, &Filters::default(), 100, None).await.expect("list");
     assert_eq!(all.iter().map(|e| e.seq).collect::<Vec<_>>(), [3, 2, 1], "newest first");
@@ -245,7 +254,11 @@ async fn audit_chain_filters_trace_and_retention() {
     assert_eq!(by(Filters { result: Some("blocked".into()), ..Filters::default() }).await, [2]);
     assert_eq!(by(Filters { run_id: Some(run.id.clone()), ..Filters::default() }).await, [1]);
     assert_eq!(by(Filters { q: Some(" kan-9 ".into()), ..Filters::default() }).await, [1]);
-    assert_eq!(by(Filters { actions: vec!["x_other".into(), "tool_call".into()], ..Filters::default() }).await, [3, 1]);
+    assert_eq!(
+        by(Filters { actions: vec!["team_paused".into(), "ticket_edited_during_run".into()], ..Filters::default() })
+            .await,
+        [3, 1]
+    );
     assert_eq!(by(Filters { on_behalf_of: Some("An Nguyen".into()), ..Filters::default() }).await, [2]);
     assert_eq!(by(Filters { since: Some(two.created_at.clone()), ..Filters::default() }).await.first(), Some(&3));
     assert_eq!(by(Filters { until: Some(two.created_at.clone()), ..Filters::default() }).await, [1]);
@@ -283,26 +296,18 @@ async fn audit_chain_filters_trace_and_retention() {
     assert_eq!(audit::trace(&session, &two).await.expect("trace")[0]["chip"], json!("Blocked"));
     assert_eq!(
         audit::trace(&session, &three).await.expect("trace")[0],
-        json!({"text": "x_other", "trust": null, "chip": "Approval"})
+        json!({"text": "team_paused", "trust": null, "chip": "Approval"})
     );
+}
 
-    // a row edited behind the board's back breaks the chain at that row
-    let mut forged: ai_audit::ActiveModel = two.clone().into();
-    forged.result = Set("allowed".into());
-    forged.update(&session).await.expect("update");
-    session.commit().await.expect("commit");
-    let broken = audit::verify_chain(&database::session()).await.expect("chain");
-    assert_eq!(broken["ok"], json!(false));
-    assert_eq!(broken["broken_at"], json!(two.id));
-
-    // retention: nothing is removed while no project has a retention; then entries older than it go from the start of the
-    // chain, blocked ones stay a year at least
-    assert_eq!(audit::prune().await.expect("prune"), 0, "the project settings were never created");
-    let settings = kb_ai::store::get_settings(&session, &pid).await.expect("settings");
-    assert_eq!(settings.audit_retention_days, Some(90));
-    let later = chrono::Utc::now() + chrono::Duration::days(100);
-    assert_eq!(audit::prune_at(later).await.expect("prune"), 1, "the first entry is old enough, the blocked one stays");
-    assert_eq!(entries(&pid).await.iter().map(|e| e.seq).collect::<Vec<_>>(), [2, 3]);
-    let much_later = chrono::Utc::now() + chrono::Duration::days(400);
-    assert_eq!(audit::prune_at(much_later).await.expect("prune"), 2);
+/// A name the log has no sentence for is refused, so nobody adds an action without one.
+#[tokio::test]
+async fn an_action_that_is_not_listed_is_refused() {
+    let _lock = common::init().await;
+    common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
+    let (pid, _) = common::project().await;
+    let refused = audit::record(&pid, "team_renamed", "info", Entry::default()).await;
+    assert_eq!(refused, None);
+    assert!(entries(&pid).await.is_empty());
 }

@@ -33,6 +33,7 @@ chrono = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha1 = "0.10"
+sha2 = "0.10"
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -42,5 +43,5 @@ fake-claude = { path = "../fake-claude" }
 testkit = { workspace = true }
 # the same sqlx as testkit: tests add rows to the server's SQLite file where no ported route can
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
-sha2 = "0.10"
 tempfile = "3"
+futures = { workspace = true }

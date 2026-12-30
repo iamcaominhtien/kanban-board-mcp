@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::RawQuery;
 use axum::http::StatusCode;
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
-use kb_ai::store::{active_runs, get_profile, get_settings, loads};
+use kb_ai::store::{active_runs, change_settings, get_profile, get_settings, loads};
 use kb_ai::{budget as svc_budget, ops as svc_ops, steps as svc_steps};
 use kb_ai_know::roles as svc_roles;
 use kb_ai_run::runs::RunError;
@@ -19,7 +19,6 @@ use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson, pytext, time as kbtime};
 use kb_db::Session;
 use kb_db::entities::{ai_project_settings, ai_run, ai_run_message, ai_team, member, project};
-use kb_db::save_model;
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -419,7 +418,14 @@ fn set_column(settings: &mut ai_project_settings::Model, key: &str, value: &Valu
         "board_runs_per_day" => settings.board_runs_per_day = int_column(key, value)?,
         "board_at_cap" => settings.board_at_cap = text(),
         "run_memory_limit_mb" => settings.run_memory_limit_mb = int_column(key, value)?.unwrap_or_default(),
-        "audit_retention_days" => settings.audit_retention_days = int_column(key, value)?,
+        "audit_retention_days" => {
+            let days = int_column(key, value)?;
+            // another number than the one an admin agreed to: nothing is emptied until they agree again
+            if days != settings.audit_retention_days {
+                settings.audit_retention_confirmed = None;
+            }
+            settings.audit_retention_days = days;
+        }
         "permission_mode" => settings.permission_mode = text(),
         "lessons_mode" => settings.lessons_mode = text(),
         "lessons_max" => settings.lessons_max = int_column(key, value)?.unwrap_or_default(),
@@ -436,8 +442,6 @@ async fn patch_ai_settings(
     let data = fields(body, &SETTINGS_FIELDS)?;
     let session = kb_db::session();
     project_exists(&session, &project_id).await?;
-    let read = get_settings(&session, &project_id).await?;
-    let mut settings = read.clone();
     if !matches!(text_in(&data, "permission_mode"), None | Some("bypass" | "auto")) {
         return Err(ApiError::unprocessable("The permission mode is bypass or auto."));
     }
@@ -457,26 +461,34 @@ async fn patch_ai_settings(
     if let Some(why) = ops.and_then(svc_ops::refused) {
         return Err(ApiError::unprocessable(why));
     }
-    for (key, value) in &data {
-        if key == "deny_list" || key == "ops" {
-            continue;
+    // another number drops an admin's yes about old texts: only a person does that
+    let of_a_run = activity::current_ai().as_ref().is_some_and(kb_base::pyjson::truthy);
+    let settings = change_settings(&session, &project_id, |settings| {
+        let stored = settings.audit_retention_days.map(i64::from);
+        if of_a_run && data.get("audit_retention_days").is_some_and(|days| days.as_i64() != stored) {
+            return Err(ApiError::forbidden("Only a person can decide this."));
         }
-        set_column(&mut settings, key, value)?;
-    }
-    if let Some(list) = data.get("deny_list") {
-        // `[str(r).strip() for r in (data["deny_list"] or []) if str(r).strip()]`
-        let rules: Vec<String> = list
-            .as_array()
-            .map(|items| items.iter().filter_map(Value::as_str).map(|r| pytext::strip(r).to_string()).collect())
-            .unwrap_or_default();
-        let rules: Vec<String> = rules.into_iter().filter(|r| !r.is_empty()).collect();
-        settings.deny_list = pyjson::dumps(&json!(rules));
-    }
-    if let Some(Value::Object(patch)) = data.get("ops") {
-        svc_ops::update(&mut settings, patch);
-    }
-    let settings = save_model(&session, &read, settings).await?;
-    session.commit().await?;
+        for (key, value) in &data {
+            if key == "deny_list" || key == "ops" {
+                continue;
+            }
+            set_column(settings, key, value)?;
+        }
+        if let Some(list) = data.get("deny_list") {
+            // `[str(r).strip() for r in (data["deny_list"] or []) if str(r).strip()]`
+            let rules: Vec<String> = list
+                .as_array()
+                .map(|items| items.iter().filter_map(Value::as_str).map(|r| pytext::strip(r).to_string()).collect())
+                .unwrap_or_default();
+            let rules: Vec<String> = rules.into_iter().filter(|r| !r.is_empty()).collect();
+            settings.deny_list = pyjson::dumps(&json!(rules));
+        }
+        if let Some(Value::Object(patch)) = data.get("ops") {
+            svc_ops::update(settings, patch);
+        }
+        Ok::<_, ApiError>(())
+    })
+    .await?;
     invalidate().await;
     settings_view(&session, &settings).await
 }
@@ -498,17 +510,18 @@ fn yes() -> bool {
 async fn post_pause_all(Path(project_id): Path<String>, Body(body): Body<PauseAllBody>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
     project_exists(&session, &project_id).await?;
-    let read = get_settings(&session, &project_id).await?;
-    let mut settings = read.clone();
-    settings.paused_all = true;
-    settings.paused_at = Some(kbtime::now_iso());
     // `body.reason or f"Paused by {_by()}"`
-    settings.paused_reason = Some(match body.reason.as_deref() {
+    let why = match body.reason.as_deref() {
         Some(reason) if !reason.is_empty() => reason.to_string(),
         _ => format!("Paused by {}", by()),
-    });
-    let settings = save_model(&session, &read, settings).await?;
-    session.commit().await?;
+    };
+    let settings = change_settings(&session, &project_id, |settings| {
+        settings.paused_all = true;
+        settings.paused_at = Some(kbtime::now_iso());
+        settings.paused_reason = Some(why);
+        Ok::<_, ApiError>(())
+    })
+    .await?;
     let reason = settings.paused_reason.clone().unwrap_or_default();
     let mut detail = Map::new();
     detail.insert("reason".into(), json!(reason));
@@ -533,13 +546,13 @@ async fn post_pause_all(Path(project_id): Path<String>, Body(body): Body<PauseAl
 async fn post_resume_all(Path(project_id): Path<String>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
     project_exists(&session, &project_id).await?;
-    let read = get_settings(&session, &project_id).await?;
-    let mut settings = read.clone();
-    settings.paused_all = false;
-    settings.paused_at = None;
-    settings.paused_reason = None;
-    let settings = save_model(&session, &read, settings).await?;
-    session.commit().await?;
+    let settings = change_settings(&session, &project_id, |settings| {
+        settings.paused_all = false;
+        settings.paused_at = None;
+        settings.paused_reason = None;
+        Ok::<_, ApiError>(())
+    })
+    .await?;
     svc_touches::record_pause(&project_id, "project_resumed", &by(), None).await;
     svc_runs::RT.wake.set();
     invalidate().await;

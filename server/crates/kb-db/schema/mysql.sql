@@ -72,6 +72,8 @@ CREATE TABLE ai_audit (
 	reverted_by LONGTEXT, 
 	prev_hash LONGTEXT NOT NULL, 
 	hash LONGTEXT NOT NULL, 
+	content_hash VARCHAR(255), 
+	emptied_at VARCHAR(255), 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -81,7 +83,7 @@ CREATE INDEX ix_ai_audit_project_id ON ai_audit (project_id);
 
 CREATE INDEX ix_ai_audit_run_id ON ai_audit (run_id);
 
-CREATE INDEX ix_ai_audit_seq ON ai_audit (seq);
+CREATE UNIQUE INDEX ix_ai_audit_seq ON ai_audit (seq);
 
 CREATE TABLE ai_chat (
 	id VARCHAR(255) NOT NULL, 
@@ -337,6 +339,7 @@ CREATE TABLE ai_project_settings (
 	lessons_mode LONGTEXT NOT NULL, 
 	lessons_max INTEGER NOT NULL, 
 	ops LONGTEXT NOT NULL, 
+	audit_retention_confirmed LONGTEXT, 
 	PRIMARY KEY (project_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -468,6 +471,8 @@ CREATE TABLE ai_run_command (
 	payload LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
 	taken_at LONGTEXT, 
+	result LONGTEXT, 
+	expires_at LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1854,5 +1859,94 @@ CREATE TABLE release_driver (
 	id VARCHAR(255) NOT NULL, 
 	owner LONGTEXT NOT NULL, 
 	expires_at LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE board_round (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	kind VARCHAR(255) NOT NULL, 
+	started_at VARCHAR(255) NOT NULL, 
+	ended_at VARCHAR(255), 
+	found INTEGER NOT NULL, 
+	new INTEGER NOT NULL, 
+	resolved INTEGER NOT NULL, 
+	ai VARCHAR(255) NOT NULL, 
+	run_id VARCHAR(255), 
+	error LONGTEXT, 
+	beat_at VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);
+
+CREATE TABLE board_action (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	round_id VARCHAR(255), 
+	finding_id VARCHAR(255), 
+	kind VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	`change` LONGTEXT NOT NULL, 
+	reason LONGTEXT NOT NULL, 
+	`by` VARCHAR(255) NOT NULL, 
+	evidence LONGTEXT NOT NULL, 
+	checked LONGTEXT NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	decided_by VARCHAR(255), 
+	created_at VARCHAR(255) NOT NULL, 
+	decided_at VARCHAR(255), 
+	undone_at VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
+
+CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);
+
+CREATE TABLE board_checkin (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	run_id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	team VARCHAR(255) NOT NULL, 
+	asked_by VARCHAR(255), 
+	asked_at VARCHAR(255) NOT NULL, 
+	known LONGTEXT NOT NULL, 
+	question LONGTEXT NOT NULL, 
+	answer LONGTEXT, 
+	blocked BOOL, 
+	reason VARCHAR(255), 
+	state VARCHAR(255) NOT NULL, 
+	answered_at VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_checkin_project_id ON board_checkin (project_id, asked_at);
+
+CREATE INDEX ix_board_checkin_ticket_id ON board_checkin (ticket_id, asked_at);
+
+CREATE TABLE board_seen (
+	project_id VARCHAR(255) NOT NULL, 
+	member_id VARCHAR(255) NOT NULL, 
+	seen_at VARCHAR(255) NOT NULL, 
+	PRIMARY KEY (project_id, member_id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE ai_audit_state (
+	id VARCHAR(255) NOT NULL, 
+	baseline_seq INTEGER NOT NULL, 
+	last_seq INTEGER NOT NULL, 
+	last_hash VARCHAR(255) NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	checked_at VARCHAR(255), 
+	checked_entries INTEGER, 
+	failed_at VARCHAR(255), 
+	broken LONGTEXT, 
+	notified VARCHAR(255), 
+	running_at VARCHAR(255), 
+	check_day VARCHAR(255), 
+	empty_day VARCHAR(255), 
+	removed LONGTEXT NOT NULL, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;

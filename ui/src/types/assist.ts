@@ -1,4 +1,5 @@
 import type { AiProvider, AiStatus } from './ai';
+import type { AnswerOffer, AnswerSource, ChatBlocked } from './boardAnswer';
 
 export type AssistScope = 'ticket' | 'project' | 'all' | 'doc' | 'idea';
 export type FeatureKey = 'chat' | 'drafting' | 'health' | 'docs' | 'sketch';
@@ -11,6 +12,10 @@ export interface AssistFeature {
 }
 
 export interface HealthConfig {
+  /** False after "Not here". */
+  on?: boolean;
+  /** Whether Board AI asks a team that is quiet. */
+  askTeams: boolean;
   time: string;
   days: number[];
   stuckDays: number;
@@ -19,6 +24,116 @@ export interface HealthConfig {
   returnIfWorse: boolean;
   weekend: boolean;
   badgeToast: boolean;
+  /** Minutes between two looks at the board; 0 turns the looks off. */
+  everyMinutes: number;
+  /** Whether AI helps with the full round. */
+  ai: boolean;
+  model: 'haiku' | 'sonnet' | 'opus';
+  effort: 'low' | 'medium' | 'high';
+  /** What Board AI may do with each kind of change. */
+  may: Record<MayKey, MayChoice>;
+  /** The kind that went back to "Asks me" because it was undone often, and when; null while none did. */
+  learned: { kind: BoardActionKind; at: string } | null;
+}
+
+export type BoardActionKind =
+  | 'tag'
+  | 'link'
+  | 'comment'
+  | 'priority'
+  | 'due_date'
+  | 'assign'
+  | 'status'
+  | 'criteria'
+  | 'duplicate'
+  | 'start'
+  // what a check-in of a team asks of the owner
+  | 'answer'
+  | 'restart';
+
+export type MayChoice = 'does' | 'asks' | 'leaves';
+
+/** A kind as `may` is keyed: the client writes every key of an answer in camel case. */
+export type MayKey = Exclude<BoardActionKind, 'due_date'> | 'dueDate';
+
+/** The change of one row; which fields are set hangs on the kind. */
+export interface BoardChange {
+  field?: string;
+  old?: string | null;
+  new?: string;
+  tag?: string;
+  link?: { ticketId: string; type: string };
+  comment?: string;
+  criteria?: string[];
+  duplicateOf?: string;
+  oldStatus?: string;
+  runId?: string;
+  undoneBy?: string;
+  /** The team a check-in asked, and what it said or how far it was. */
+  team?: string;
+  answer?: string;
+  askedAt?: string;
+  answeredAt?: string;
+  lastStepAt?: string | null;
+  done?: number | null;
+  total?: number | null;
+  of?: string | null;
+}
+
+/** One thing Board AI changed, or suggests to change. */
+export interface BoardAction {
+  id: string;
+  projectId: string;
+  kind: BoardActionKind;
+  ticketId: string;
+  ticketTitle: string | null;
+  change: BoardChange;
+  reason: string;
+  by: 'rule' | 'ai';
+  /** The tickets the reason counts, with one line each. */
+  evidence: { ticketId: string; title: string; line: string }[];
+  state: 'suggested' | 'done' | 'undone' | 'refused' | 'gone';
+  /** Who said yes or no; null for what Board AI did by itself. */
+  decidedBy: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  undoneAt: string | null;
+  /** The last full round made it, or somebody answered or undid it since then. */
+  recent: boolean;
+  toMember: { id: string; name: string; kind: string } | null;
+  fromMember: { id: string; name: string; kind: string } | null;
+  runActive: boolean;
+  runSince: string | null;
+  /** The tags, or the linked tickets, the ticket has now; only for those two kinds. */
+  had: string[];
+  /** The ticket's status now; null once it is deleted. */
+  ticketStatus?: string | null;
+  /** The value the ticket has now in the field the kind changes: a priority, a date or a status. */
+  now?: string | null;
+  /** Who has the ticket now. */
+  holder?: string | null;
+}
+
+export interface BoardActions {
+  total: number;
+  items: BoardAction[];
+  /** Whether the person may answer, undo and say what Board AI may do. */
+  canChange: boolean;
+}
+
+/** One look or full round of Board AI, newest first in the panel. */
+export interface BoardRound {
+  id: string;
+  kind: 'look' | 'full';
+  startedAt: string;
+  endedAt: string | null;
+  found: number;
+  new: number;
+  resolved: number;
+  /** What became of the AI part. */
+  ai: 'used' | 'off' | 'nothing_new' | 'not_ready' | 'limit';
+  runId: string | null;
+  error: string | null;
 }
 
 export interface AssistState {
@@ -31,6 +146,8 @@ export interface AssistState {
     connection: 'local' | 'api_key' | 'inbox' | null;
     metered: boolean;
     status: AiStatus | null;
+    /** Why the chat cannot be asked at all; absent while it can. */
+    blocked?: ChatBlocked;
   };
   features: AssistFeature[];
   language: string;
@@ -97,6 +214,9 @@ export interface ContextSummary {
   team?: string;
   /** Set once the answer was posted as a comment. */
   posted?: { commentId: string; at: string; by: string };
+  /** Board AI's chat: what the answer was written from, and the button under it (issue #541). */
+  sources?: AnswerSource[];
+  offer?: AnswerOffer;
 }
 
 export type MessageState = 'queued' | 'thinking' | 'streaming' | 'done' | 'stopped' | 'error' | 'rate_limited';
@@ -390,7 +510,7 @@ export interface AssistDraft {
 export interface Insight {
   id: string;
   projectId: string;
-  kind: 'stuck' | 'wip' | 'chain' | 'unassigned' | 'at_risk' | 'priority';
+  kind: 'stuck' | 'wip' | 'chain' | 'unassigned' | 'at_risk' | 'priority' | 'ended' | 'question' | 'no_criteria';
   ticketId: string | null;
   title: string;
   detail: string;
@@ -416,15 +536,26 @@ export interface HealthPanel {
     blocked: string[];
     text: string;
     tickets: number;
-    /** One line per Docs page that may be out of date; only on the Monday digest (Docs AI). */
-    docs?: string[];
+    /** Docs pages that may be out of date; absent on a digest made before 5.13. */
+    stalePages?: number;
   } | null;
   needsAction: Insight[];
   snoozed: Insight[];
   dismissed: Insight[];
   unseen: number;
   drafts: AssistDraft[];
+  /** How many findings there are, when the panel shows fewer. */
+  foundTotal?: number;
+  /** Why the AI part of the last full round had nobody to ask. */
+  notReady?: { why: string; account: boolean };
+  /** A round of this project would ask the AI now, on the person's Claude plan. */
+  usesPlan?: boolean;
+  /** Everything AI of the project is paused. */
+  paused?: boolean;
   schedule: HealthConfig;
+  rounds: BoardRound[];
+  nextLook: string | null;
+  nextFull: string | null;
   boardAi: string | null;
   enabled: boolean;
 }
@@ -522,4 +653,78 @@ export interface ScopeState {
   estimate: CostEstimate | null;
   work: { allowed: boolean; estimate: CostEstimate | null };
   chatId: string | null;
+}
+
+/** One look of Board AI at a team, as `board_checkin` keeps it. */
+export interface Checkin {
+  id: string;
+  askedBy: string | null;
+  askedAt: string;
+  answeredAt: string | null;
+  answer: string | null;
+  blocked: boolean | null;
+  reason: 'command' | 'question' | 'paused' | 'ended' | 'not_live' | null;
+  state: 'asked' | 'answered' | 'no_answer' | 'not_needed';
+  known: { command: { name: string; since: string } | null };
+}
+
+/** What a ticket's "How it goes" shows. */
+export interface CheckinLine {
+  ticketId: string;
+  team: string | null;
+  checkin: Checkin | null;
+  answered: Checkin | null;
+  run: { id: string; state: string; endedAt: string | null } | null;
+  lastStep: { text: string; at: string } | null;
+  tasks: string | null;
+  tasksOf: string | null;
+  outside: { label: string; lastSeen: string } | null;
+  limitUntil: string | null;
+  /** Why "Ask the team" cannot be pressed. */
+  off: 'outside' | 'no_run' | 'not_started' | 'waits' | 'limit' | 'no_right' | null;
+  /** What makes a question needless now. */
+  explains: 'command' | 'question' | 'paused' | 'ended' | null;
+  /** Since when the command that still runs has run; null when none does. */
+  commandSince: string | null;
+  /** The run has done something since the newest question, or was started anew. */
+  moved: boolean;
+}
+
+/** What Board AI does in a project: the three choices of the first look. */
+export type BoardMode = 'tell' | 'help' | 'off';
+
+/** One answer of a team, under "What the teams say". */
+export interface DeskTeam {
+  id: string;
+  ticketId: string;
+  team: string;
+  at: string;
+  answer: string;
+  blocked: boolean;
+  /** What Board AI asked; empty when nobody had to be asked. */
+  question: string;
+}
+
+/** What the desk of Board AI adds to the findings and the suggestions: today, the teams and the choice. */
+export interface Desk {
+  day: {
+    text: string[];
+    greet: boolean;
+    byAi: boolean;
+    at: string | null;
+    nextLook: string | null;
+    nextFull: string | null;
+  };
+  done: { total: number; since: string };
+  teams: DeskTeam[];
+  mode: BoardMode | null;
+  /** When the choice of the first look was made; null before. */
+  chosen: string | null;
+  chosenBy: string | null;
+  canChange: boolean;
+  noTeam: boolean;
+  /** Whether the AI helps with the round. */
+  aiOn?: boolean;
+  /** The one line of what there is to say, as the morning note has it; null with nothing. */
+  line?: string | null;
 }

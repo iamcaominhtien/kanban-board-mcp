@@ -336,7 +336,7 @@ export default {
         s.note('clear-read cleared', r.body.cleared);
       });
 
-      await s.step('the day card: its preview says what it holds, writing it puts it first in Updates, and Board health is offered', async () => {
+      await s.step('the day card: its preview says what it holds, writing it puts it first in Updates, and Board AI is offered', async () => {
         const preview = await api('GET', '/notifications/day-card?preview=true');
         if (preview.status !== 200 || !preview.body.preview || !Array.isArray(preview.body.preview.lines)) throw new Error(`preview: ${JSON.stringify(preview)}`);
         const written = await api('POST', '/notifications/day-card');
@@ -350,7 +350,7 @@ export default {
         await centre().getByText('AI runs finished').first().waitFor();
         await centre().getByText('still wait for you').first().waitFor();
         await centre().getByText('Not metered').first().waitFor();
-        await centre().getByRole('button', { name: 'Board health' }).waitFor();
+        await centre().getByRole('button', { name: 'Board AI' }).waitFor();
         await centre().getByRole('button', { name: 'Open', exact: true }).first().waitFor();
         await closeCentre();
       });

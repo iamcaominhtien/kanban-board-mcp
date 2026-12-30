@@ -45,7 +45,24 @@
         }
       ],
       "health": {
+        "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
+        "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks",
+         "restart": "asks"
+        },
         "days": [
           0,
           1,
@@ -53,7 +70,10 @@
           3,
           4
         ],
+        "effort": "low",
+        "every_minutes": 60,
         "max_insights": 8,
+        "model": "haiku",
         "on": true,
         "return_if_worse": true,
         "stuck_days": 3,
@@ -63,6 +83,8 @@
       },
       "language": "English (US)",
       "last_check": null,
+      "next_full": "<time>",
+      "next_look": "<time>",
       "sent": {},
       "style_guide": "",
       "style_guide_max": 1000,
@@ -124,7 +146,24 @@
         }
       ],
       "health": {
+        "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
+        "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks",
+         "restart": "asks"
+        },
         "days": [
           0,
           1,
@@ -132,7 +171,10 @@
           3,
           4
         ],
+        "effort": "low",
+        "every_minutes": 60,
         "max_insights": 8,
+        "model": "haiku",
         "on": true,
         "return_if_worse": true,
         "stuck_days": 3,
@@ -142,6 +184,8 @@
       },
       "language": "English (US)",
       "last_check": null,
+      "next_full": "<time>",
+      "next_look": "<time>",
       "sent": {},
       "style_guide": "",
       "style_guide_max": 1000,
@@ -196,7 +240,24 @@
         }
       ],
       "health": {
+        "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
+        "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks",
+         "restart": "asks"
+        },
         "days": [
           0,
           1,
@@ -204,7 +265,10 @@
           3,
           4
         ],
+        "effort": "low",
+        "every_minutes": 60,
         "max_insights": 8,
+        "model": "haiku",
         "on": true,
         "return_if_worse": true,
         "stuck_days": 3,
@@ -214,6 +278,8 @@
       },
       "language": "Vietnamese",
       "last_check": null,
+      "next_full": "<time>",
+      "next_look": "<time>",
       "sent": {},
       "style_guide": "Short.",
       "style_guide_max": 1000,
@@ -268,7 +334,24 @@
         }
       ],
       "health": {
+        "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
+        "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks",
+         "restart": "asks"
+        },
         "days": [
           0,
           1,
@@ -276,7 +359,10 @@
           3,
           4
         ],
+        "effort": "low",
+        "every_minutes": 60,
         "max_insights": 8,
+        "model": "haiku",
         "on": true,
         "return_if_worse": true,
         "stuck_days": 3,
@@ -286,6 +372,8 @@
       },
       "language": "Vietnamese",
       "last_check": null,
+      "next_full": "<time>",
+      "next_look": "<time>",
       "sent": {},
       "style_guide": "Short.",
       "style_guide_max": 1000,
@@ -347,7 +435,24 @@
         }
       ],
       "health": {
+        "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
+        "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks",
+         "restart": "asks"
+        },
         "days": [
           0,
           1,
@@ -355,7 +460,10 @@
           3,
           4
         ],
+        "effort": "low",
+        "every_minutes": 60,
         "max_insights": 8,
+        "model": "haiku",
         "on": true,
         "return_if_worse": true,
         "stuck_days": 3,
@@ -365,6 +473,8 @@
       },
       "language": "Vietnamese",
       "last_check": null,
+      "next_full": "<time>",
+      "next_look": "<time>",
       "sent": {},
       "style_guide": "Short.",
       "style_guide_max": 1000,

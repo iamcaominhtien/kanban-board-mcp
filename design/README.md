@@ -11,6 +11,8 @@ Redesign reference for the Kanban Board app (React UI in `ui/`), exported from t
 
 > **Detailed design of the team's screens** (gh-487): every state and every move, playable, with exact values, in [`detail/README.md`](detail/README.md).
 
+> **Board AI at work** (gh-534): seven general boards (the owner saw them being drawn, liked the direction and left the approval to the agents), in [`board-ai/README.md`](board-ai/README.md).
+
 > The canvas also has a **Mobile** page (iOS-first designs for every screen). Those artboards are not exported to this folder yet.
 
 ## Implementing from these docs
@@ -25,6 +27,7 @@ Do not build from the Markdown and the PNGs alone. They are renders and extracte
 | `images/<doc-name>/` | 2x PNG renders of each visual block (real fonts) |
 | `source/*.dc.html` | Verbatim snapshots of the artboards; open directly in a browser. `source/support.js` runs the Home boards |
 | `home/`, `images/home/` | Home and lock screen: what each board shows, and its 2x WebP picture ([`home/README.md`](home/README.md)) |
+| `board-ai/`, `images/board-ai/` | Board AI: the script that writes its boards, and their 2x WebP pictures ([`board-ai/README.md`](board-ai/README.md)) |
 | `MANIFEST.json` | Canvas version + sha256 of every source file |
 | `scripts/export-mainboard-example.js` | Reference Playwright script used to render the images (paths are sandbox-specific) |
 

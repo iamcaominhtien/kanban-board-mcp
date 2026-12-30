@@ -61,14 +61,14 @@ struct CommentBody {
     text: String,
     #[serde(default = "default_author")]
     author: String,
-    /// What an @mention of an AI member means: ask (answer in a comment), work (assign + run) or notify
+    /// What an @mention of an AI member means: ask (answer in a comment), work (assign + run) or notify. With `work`
+    /// the caller hands the text to the team itself.
     #[serde(default)]
-    #[allow(dead_code)] // read by nothing in the Python route either: the body only checks it
     ai_intent: Option<AiIntent>,
     /// Fast for the AI this comment wakes (a quick answer or result of about the same quality); otherwise the run
     /// follows the ticket's pace
     #[serde(default)]
-    #[allow(dead_code)] // as `ai_intent`
+    #[allow(dead_code)] // read by nothing in the Python route either: the body only checks it
     ai_fast: Option<bool>,
     /// A reply under another comment; under an AI's comment it asks that AI again
     #[serde(default)]
@@ -104,6 +104,11 @@ async fn post_comment(Path(ticket_id): Path<String>, Body(body): Body<CommentBod
         return Err(not_found());
     };
     events::publish(events::INVALIDATE, &[COMMENTS_TOPIC]).await;
+    if !matches!(body.ai_intent, Some(AiIntent::Work)) {
+        if let Some(hook) = crate::hooks::comments() {
+            hook.commented(&ticket.id, &body.text, &body.author).await;
+        }
+    }
     let latest = loads_comments(&ticket).pop();
     if let Some(latest) = latest.filter(|latest| latest.get("notified").is_some_and(truthy)) {
         let Some(comment_id) = latest.get("id") else {

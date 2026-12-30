@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys } from '../../api/assist';
 import { extractError } from '../../api/extractError';
@@ -7,7 +7,10 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { AiAvatar, hhmm, secondsSince, useAiBoardState } from '../ai/aiUi';
 import { useAssist } from './AssistContext';
 import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
+import { BoardAnswer } from './BoardAnswer';
+import { withoutMarker } from './boardAnswerText';
 import { DoneReceipt } from './DoneReceipt';
+import { FadeAway } from './FadeAway';
 import { LineIcon } from '../ui/LineIcon';
 import { answerErrorText } from './errorText';
 
@@ -42,6 +45,59 @@ function useTick(active: boolean) {
   }, [active]);
 }
 
+/** What was asked: the message of the person before this answer. */
+function questionOf(chat: ChatDetail, msg: ChatMessage): string {
+  const at = chat.messages.findIndex((m) => m.id === msg.id);
+  return (
+    chat.messages
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .find((m) => m.role === 'user')?.text ?? ''
+  );
+}
+
+/** What a failed turn did, in the chats of a panel and of a page. */
+function ErrorHint({ msg }: Readonly<{ msg: ChatMessage }>) {
+  const changed = !!msg.context.receipt?.applied.length;
+  return (
+    <div className="ai-hint">
+      {answerErrorText(msg.error.message)}{' '}
+      {changed ? 'It had changed some things before it stopped: see below.' : 'Nothing was changed.'} Your message is
+      kept.
+    </div>
+  );
+}
+
+/**
+ * A failed turn of Board AI's chat about the board, as design/detail/answer.md draws it: one line that the question
+ * is still there. Why it failed is on the line, and is written out only when it says what the person can do.
+ */
+function BoardFailed({
+  msg,
+  retryRef,
+  busy,
+  onRetry,
+}: Readonly<{ msg: ChatMessage; retryRef: Ref<HTMLButtonElement>; busy: boolean; onRetry: () => void }>) {
+  const changed = !!msg.context.receipt?.applied.length;
+  const reason = answerErrorText(msg.error.message);
+  return (
+    <>
+      <div className="as-failed" role="alert" title={reason} data-testid="answer-error">
+        <LineIcon name="warning" size={13} />
+        <span className="as-held-words">Couldn’t answer. Your question is still here.</span>
+        {/* asking again would do the same work twice: after changes, the person writes a new message */}
+        {!changed && (
+          <button ref={retryRef} type="button" className="as-failed-link" disabled={busy} onClick={onRetry}>
+            Try again
+          </button>
+        )}
+      </div>
+      {/\btry again\.$/i.test(reason) && <p className="as-from">{reason}</p>}
+      {changed && <p className="as-from">It had changed some things before it stopped: see below.</p>}
+    </>
+  );
+}
+
 /** One Board AI answer in every state: thinking with steps, streaming, slow, done with sources and the receipt of what
  * it did, stopped, error, rate-limited; truncated context, injection and private-doc notices (B, G). */
 export function AnswerBlock({
@@ -71,7 +127,22 @@ export function AnswerBlock({
   const [keepWaiting, setKeepWaiting] = useState(false);
   const live = ['thinking', 'streaming', 'queued', 'rate_limited'].includes(msg.state);
   useTick(live);
+  // an answer that fails while the person waits for it puts the focus on the next thing to press
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const waitedFor = useRef(live);
   const projectId = chat.projectId;
+  // Board AI's chat about the board, as design/detail/answer.md draws it; the chats of a panel and of a page stay
+  const onBoard = !panel && (chat.scope === 'project' || chat.scope === 'all' || chat.scope === 'ticket');
+  const writtenByBoard = onBoard || !!msg.context.sources || !!msg.context.offer;
+  useEffect(() => {
+    if (live) waitedFor.current = true;
+    if (msg.state !== 'error' || !onBoard || !waitedFor.current) return;
+    // never from somebody who is writing the next message
+    const at = document.activeElement;
+    const chatField = at instanceof HTMLTextAreaElement && at.dataset.testid === 'assist-input' && !at.value;
+    // what is fading out, the Stop of the wait among it, is already gone for the person
+    if (at === document.body || at?.closest('.as-away') || chatField) retryRef.current?.focus();
+  }, [msg.state, live, onBoard]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -85,12 +156,22 @@ export function AnswerBlock({
     }
   };
   const stop = () => act(() => assistApi.stop(msg.id));
-  const retry = (sendAll = false) => act(() => assistApi.retry(msg.id, sendAll));
-  const goOn = () => act(() => assistApi.retry(msg.id, false, true));
+  // the chat is read only while an answer is being written, so a new try is read at once
+  const reread = () => qc.invalidateQueries({ queryKey: assistKeys.chat(chat.id) });
+  const retry = (sendAll = false) =>
+    act(async () => {
+      await assistApi.retry(msg.id, sendAll);
+      await reread();
+    });
+  const goOn = () =>
+    act(async () => {
+      await assistApi.retry(msg.id, false, true);
+      await reread();
+    });
   const undoAll = () =>
     act(async () => {
       await assistApi.undo(msg.id);
-      await qc.invalidateQueries({ queryKey: assistKeys.chat(chat.id) });
+      await reread();
     });
   const elapsed = secondsSince(msg.createdAt) ?? 0;
   const ctxInfo = msg.context;
@@ -110,6 +191,9 @@ export function AnswerBlock({
       </div>
     ) : null;
 
+  const waiting = (msg.state === 'thinking' || msg.state === 'queued') && !ctxInfo.team;
+  const failed = msg.state === 'error';
+
   let body;
   if ((msg.state === 'thinking' || msg.state === 'queued') && ctxInfo.team) {
     // a message to the team: its lead answers here when it reaches it, and keeps working meanwhile
@@ -125,9 +209,19 @@ export function AnswerBlock({
   } else if (msg.state === 'thinking' || msg.state === 'queued') {
     const slow = elapsed >= SLOW_AFTER_S && !keepWaiting;
     body = (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="answer-thinking">
-        <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
-        <Steps steps={msg.steps.length ? msg.steps : [{ text: 'Reading the board', at: msg.createdAt }]} live />
+      <div
+        className={onBoard ? 'as-drawn as-wait' : undefined}
+        style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        data-testid="answer-thinking"
+      >
+        {onBoard ? (
+          <output className="as-working">Reading what happened on the board</output>
+        ) : (
+          <>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
+            <Steps steps={msg.steps.length ? msg.steps : [{ text: 'Reading the board', at: msg.createdAt }]} live />
+          </>
+        )}
         {slow ? (
           <div className="as-tile as-tile-warn" data-testid="answer-slow">
             <div className="as-tile-title">
@@ -153,7 +247,7 @@ export function AnswerBlock({
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="ai-muted" style={{ flex: 1 }}>
-              Waiting for an answer…
+              {!onBoard && 'Waiting for an answer…'}
             </span>
             <button type="button" className="ai-btn ai-btn-sm" disabled={busy} onClick={() => void stop()}>
               Stop
@@ -164,10 +258,12 @@ export function AnswerBlock({
     );
   } else if (msg.state === 'streaming') {
     body = (
-      <div data-testid="answer-streaming">
-        <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
-          {msg.text}
-        </MarkdownRenderer>
+      <div className={onBoard ? 'as-drawn' : undefined} data-testid="answer-streaming">
+        <div className="as-words">
+          <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+            {writtenByBoard ? withoutMarker(msg.text) : msg.text}
+          </MarkdownRenderer>
+        </div>
         <div className="as-meta">
           <span className="ai-chip" style={{ background: '#EAF5ED', color: '#2E6F40' }}>
             <span className="ai-spin" style={{ width: 9, height: 9 }} /> Streaming
@@ -188,18 +284,19 @@ export function AnswerBlock({
         </div>
       </div>
     );
+  } else if (msg.state === 'error' && onBoard) {
+    body = (
+      <div className="as-drawn">
+        <BoardFailed msg={msg} retryRef={retryRef} busy={busy} onRetry={() => void retry()} />
+        {receiptBlock}
+      </div>
+    );
   } else if (msg.state === 'error') {
     body = (
       <div>
         <div className="as-tile as-tile-error" data-testid="answer-error">
           <div className="as-tile-title">Couldn’t get an answer</div>
-          <div className="ai-hint">
-            {answerErrorText(msg.error.message)}{' '}
-            {ctxInfo.receipt?.applied.length
-              ? 'It had changed some things before it stopped: see below.'
-              : 'Nothing was changed.'}{' '}
-            Your message is kept.
-          </div>
+          <ErrorHint msg={msg} />
           <div style={{ display: 'flex', gap: 8 }}>
             {/* asking again would do the same work twice: after changes, the person writes a new message */}
             {!ctxInfo.receipt?.applied.length && (
@@ -252,7 +349,10 @@ export function AnswerBlock({
     const trunc = ctxInfo.truncated;
     body = (
       <div data-testid="answer-done">
-        {msg.text && (
+        {(msg.text || msg.context.offer) && writtenByBoard && (
+          <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} drawn={onBoard} />
+        )}
+        {msg.text && !writtenByBoard && (
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">
             <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
@@ -360,6 +460,7 @@ export function AnswerBlock({
                       void act(async () => {
                         await assistApi.patchChat(chat.id, { includeDoc: p.id });
                         await assistApi.retry(msg.id);
+                        await reread();
                       })
                     }
                   >
@@ -486,7 +587,16 @@ export function AnswerBlock({
         <BoardAiAvatar size={26} />
       )}
       <div className="as-ai-body">
-        {body}
+        {onBoard ? (
+          <>
+            {/* the wait and the failed note leave by fading over what comes after them */}
+            <FadeAway>{waiting && body}</FadeAway>
+            <FadeAway>{failed && body}</FadeAway>
+            {!waiting && !failed && body}
+          </>
+        ) : (
+          body
+        )}
         {error && <div className="ai-error-text">{error}</div>}
       </div>
     </div>

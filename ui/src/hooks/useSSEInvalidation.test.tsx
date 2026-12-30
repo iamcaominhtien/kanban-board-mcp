@@ -72,3 +72,15 @@ describe('useSSEInvalidation', () => {
     expect(spy).toHaveBeenCalled();
   });
 });
+
+describe('useSSEInvalidation and the log', () => {
+  it('leaves the pages of the log being read alone, also when everything is asked for again', () => {
+    const qc = mount();
+    qc.setQueryData(['ailog', 'pages', 'p1', {}], 1);
+    qc.setQueryData(['ailog', 'head', 'p1', {}], 1);
+    FakeSource.last!.onmessage!({ data: 'invalidate' });
+    vi.advanceTimersByTime(1000);
+    expect(qc.getQueryState(['ailog', 'pages', 'p1', {}])?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(['ailog', 'head', 'p1', {}])?.isInvalidated).toBe(true);
+  });
+});

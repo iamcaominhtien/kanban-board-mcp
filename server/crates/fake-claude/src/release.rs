@@ -32,7 +32,7 @@ const PIXEL: &[u8] = &[
     0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
-fn scripted(name: &str) -> Option<String> {
+pub(super) fn scripted(name: &str) -> Option<String> {
     let value = env_set(name)?;
     match value.strip_prefix('@') {
         Some(path) => std::fs::read_to_string(path).ok().map(|text| text.trim().to_string()).filter(|t| !t.is_empty()),

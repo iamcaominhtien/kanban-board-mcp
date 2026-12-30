@@ -10,7 +10,7 @@
 //!   row as it was read, and its `update` drops every column that was set to the value it already had.
 //!
 //! Neither protects a read-modify-write of *one* column (a JSON list that is read, added to and written back):
-//! SQLAlchemy does not either.
+//! SQLAlchemy does not either. For that the row is read under the write lock, as `Session::change_row` does.
 
 use std::future::Future;
 use std::ops::{Deref, DerefMut};

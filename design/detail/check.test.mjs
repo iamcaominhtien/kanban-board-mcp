@@ -162,5 +162,59 @@ tests.push(['the settings of the bar go along to the page of another screen', ()
 tests.push(['“Before” of the driver shows the ticket for the states of its Run button', () => onPage('drive.html?state=drive.start.asks&before=1', async (page) => {
   assert.match(await page.textContent('.stage'), /Today “Run” starts at once/);
 })]);
+// a control that is drawn in a state, but not in the list of that state, still answers
+tests.push(['a control that the state does not list plays as in the state that lists it, and the bar says so', () => onPage('requests.html?state=requests.list.ten&motion=reduced', async (page) => {
+  await page.locator('.stage').getByRole('button', { name: /^Change/ }).first().click();
+  await page.waitForSelector('.stage[data-state="requests.card.changing"]');
+  assert.match(await page.textContent('.kb-info'), /is not in the list of requests\.list\.ten\. It plays as in requests\.list\.normal/);
+})]);
+tests.push(['a tab that the state does not list opens the page of the other screen', () => onPage('desk.html?state=desk.page.offline&motion=reduced', async (page) => {
+  await page.locator('.ai-nav').getByText('Log', { exact: true }).click();
+  await page.waitForURL(/log\.html/);
+  assert.equal(new URL(page.url()).searchParams.get('state'), 'log.page.normal');
+})]);
+tests.push(['a heading with a ticket key stays on one line at 1280', async () => {
+  for (const [address, heading] of [['suggestion.html?state=suggestion.open.priority', /^Give KAN-162/], ['log.html?state=log.entry.open', /^Board AI linked KAN-163/]]) {
+    await onPage(address, async (page) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const [height, line] = await page.locator('.stage :is(h2, h3)', { hasText: heading }).first().evaluate((e) => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)]);
+      assert.ok(height < line * 1.5, `${address}: the heading is ${height} px high`);
+    });
+  }
+}]);
+// the harmless words must never stand where texts are about to be emptied
+tests.push(['with older texts, every click on the days leads to the words for older texts, or keeps everything', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const days = /^(log\.check|aisettings\.log)\.\w+_old(_open)?$/;
+  const rows = list.filter((row) => days.test(row.id));
+  assert.ok(rows.length >= 14, `${rows.length} states with older texts`);
+  for (const row of rows) {
+    for (const move of row.moves.filter((m) => /click|Enter/.test(m.start))) {
+      assert.ok(days.test(move.to) || /\.(normal|saving|kept_all)$/.test(move.to), `${row.id}: ${move.start} leads to ${move.to}`);
+    }
+  }
+}]);
+tests.push(['the ways into older texts are there: after the save, after a failed one and from “Keep everything”', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const to = (id) => list.find((row) => row.id === id).moves.map((move) => move.to);
+  for (const part of ['log.check', 'aisettings.log']) {
+    for (const [from, end] of [['saving', 'kept_old'], ['save_failed', 'confirm_old'], ['kept_all_open', 'confirm_all_old']]) assert.ok(to(`${part}.${from}`).includes(`${part}.${end}`), `${part}.${from} has no way to ${end}`);
+  }
+}]);
+tests.push(['the list of the days, pressed in the page, stays with the words for older texts', async () => {
+  for (const part of ['log.check', 'aisettings.log']) {
+    for (const [control, end] of [['30 days', 'shorter_old'], ['180 days', 'longer_old'], ['Keep everything', 'kept_all'], ['', 'kept_old']]) {
+      await onPage(`${part.split('.')[0]}.html?state=${part}.kept_old_open&motion=reduced`, async (page) => {
+        const list = page.locator('.stage .ai-pick', { has: page.locator('[role="menu"]') });
+        await (control ? list.getByRole('menuitemradio', { name: control }) : list.locator('button.ai-list')).click();
+        await page.waitForSelector(`.stage[data-state="${part}.${end}"]`, { timeout: 5000 });
+      });
+    }
+  }
+}]);
+tests.push(['a control that nothing plays says so', () => onPage('desk.html?state=desk.panel.suggestion&motion=reduced', async (page) => {
+  await page.locator('.stage').getByRole('button', { name: /^Dismissed/ }).click();
+  assert.match(await page.textContent('.kb-info'), /is drawn here and not played/);
+})]);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

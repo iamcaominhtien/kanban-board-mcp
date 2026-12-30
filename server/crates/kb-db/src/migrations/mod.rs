@@ -48,6 +48,7 @@ mod m_a9c1e3f5b7d2_release_last_look;
 mod m_a9c3e5b7d1f4_add_idea_body_rev;
 mod m_b1c2d3e4f5a6_ai_board_assistant;
 mod m_b2c3d4e5f6a7_add_wont_do_reason;
+mod m_b2d4f6a8c1e3_board_round;
 mod m_b3c4d5e6f7a8_add_branches_column;
 mod m_b3d5f7a9c1e4_ai_v2_repair_columns;
 mod m_b3e1c9d7a5f2_ai_team_v2_repair;
@@ -73,6 +74,7 @@ mod m_c4d5e6f7a8b9_add_workspace_settings;
 mod m_c4e6a8b0d2f1_repair_docs_ai_ignore;
 mod m_c4e6a8b0d2f3_ai_session_history;
 mod m_c5d7e9f1a3b6_ai_team_manager;
+mod m_c5e7a9b1d3f5_board_action;
 mod m_c6d7e8f9a0b1_docs_title_aliases;
 mod m_c6f8a0b2d4e6_ai_run_details_removed_at;
 mod m_c8d9e0f1a2b3_ai_member_projects;
@@ -86,6 +88,7 @@ mod m_d4e6f8a0b123_ai_origin;
 mod m_d4f6b8a0c2e5_release;
 mod m_d5e6f7a8b9c0_add_project_repo_path;
 mod m_d5f7b9c1e3a4_ai_chat_seen_at;
+mod m_d6f8a0c2e4b6_board_checkin;
 mod m_d7a9c1e3f5b8_ai_memory_notes;
 mod m_d7e8f9a0b1c2_docs_seen_and_autosaves;
 mod m_d8a0c2e4f6b8_review_requested_from;
@@ -104,8 +107,10 @@ mod m_e6a8c0b2d4f6_release_goal;
 mod m_e6a8c0d2f4b6_docs_ai_v1_leftovers;
 mod m_e6f7a8b9c0d1_add_ticket_repo_path;
 mod m_e7f1a2b3c4d5_ai_run_context;
+mod m_e8b0c2d4f6a9_board_seen;
 mod m_e8b0d2f4a6c9_board_lookup_indexes;
 mod m_e8f9a0b1c2d3_ai_run_limit_defaults;
+mod m_f0a2c4e6b8d1_audit_care;
 mod m_f1a2b3c4d5e6_add_idea_ticket_table;
 mod m_f1c3e5a7b9d2_run_hold_index_on_servers;
 mod m_f3a4b5c6d7e8_diagrams;
@@ -350,6 +355,11 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "e6a8c0b2d4f6" => m_e6a8c0b2d4f6_release_goal::upgrade(conn).await,
         "f3b5d7a9c1e6" => m_f3b5d7a9c1e6_release_driver::upgrade(conn).await,
         "a9c1e3f5b7d2" => m_a9c1e3f5b7d2_release_last_look::upgrade(conn).await,
+        "b2d4f6a8c1e3" => m_b2d4f6a8c1e3_board_round::upgrade(conn).await,
+        "c5e7a9b1d3f5" => m_c5e7a9b1d3f5_board_action::upgrade(conn).await,
+        "d6f8a0c2e4b6" => m_d6f8a0c2e4b6_board_checkin::upgrade(conn).await,
+        "e8b0c2d4f6a9" => m_e8b0c2d4f6a9_board_seen::upgrade(conn).await,
+        "f0a2c4e6b8d1" => m_f0a2c4e6b8d1_audit_care::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -474,7 +484,12 @@ mod tests {
                 "d4f6b8a0c2e5",
                 "e6a8c0b2d4f6",
                 "f3b5d7a9c1e6",
-                "a9c1e3f5b7d2"
+                "a9c1e3f5b7d2",
+                "b2d4f6a8c1e3",
+                "c5e7a9b1d3f5",
+                "d6f8a0c2e4b6",
+                "e8b0c2d4f6a9",
+                "f0a2c4e6b8d1"
             ]
         );
     }

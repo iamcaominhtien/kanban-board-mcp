@@ -7,17 +7,22 @@
 //! (`docs`, `editor` and `ideas` are not ported yet).
 
 pub mod chat;
+pub mod checkin;
+pub mod desk;
 pub mod docs;
 pub mod drafts;
 pub mod editor;
 pub mod engine;
 pub mod errors;
+pub mod facts;
 pub mod health;
 pub mod idea_digest;
 pub mod ideas;
 pub mod receipt;
+pub mod round;
 pub mod sessions;
 pub mod settings;
 pub mod skills;
+pub mod tidy;
 
 pub use errors::AssistError;

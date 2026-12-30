@@ -168,24 +168,47 @@ export default {
       await p.getByTestId('assist-history').getByText('A slow question').waitFor({ state: 'detached' });
     });
 
+    // what the AI adds to what the board's own rules find, on tickets those findings name
     const HEALTH = {
+      order: [],
       insights: [
         { kind: 'stuck', ticket_id: 'ALP-1', title: 'ALP-1 has not moved for 6 days', detail: 'In backlog since Monday.', score: 90 },
-        { kind: 'unassigned', ticket_id: 'ALP-2', title: 'ALP-2 has nobody on it', detail: 'No assignee yet.', score: 70 },
         { kind: 'priority', ticket_id: 'ALP-2', title: 'ALP-2 may need a higher priority', detail: 'Other work waits on it.', score: 50 },
       ],
-      summary: 'Three things need a look.',
+      summary: 'Two things need a look.',
     };
     const panelOf = async () => get(`/projects/${ids.project}/ai/assist/health`);
-    const health = () => p.getByRole('dialog', { name: 'Board health' });
-    await s.step('Board health: Check now lists three insights', async () => {
+    const health = () => p.getByRole('dialog', { name: 'Board AI' });
+    // the findings the page counts
+    const found = (n) => health().getByTestId('found-count').getByText(new RegExp(`^${n}$`)).waitFor();
+    const yesterday = () => new Date(Date.now() - 36 * 3600 * 1000).toISOString().slice(0, 10);
+    const patchTicket = async (path, data) => {
+      const r = await send('PATCH', path, data);
+      if (r.status >= 300) throw new Error(`PATCH ${path} answered ${r.status}: ${JSON.stringify(r.body)}`);
+    };
+    await s.step('Board AI: AI help is turned on and "Check the board now" lists what the rules and the AI found', async () => {
       fake({ by: { 'board-health': HEALTH } });
+      // for the rules: one urgent ticket nobody has, and one that was due yesterday
+      const one = ids['Fix the login page'];
+      await patchTicket(`/tickets/${one}/status`, { status: 'todo' });
+      await patchTicket(`/tickets/${one}`, { priority: 'high' });
+      await patchTicket(`/tickets/${ids['Add paging to the API']}`, { due_date: yesterday() });
+      // past the first look: somebody chose "Only tell me" for this board
+      const chosen = await send('POST', `/projects/${ids.project}/board-ai/choose`, { mode: 'tell', first: true });
+      if (chosen.status !== 200) throw new Error('choose answered ' + chosen.status);
       await dock().getByRole('button', { name: 'Close Board AI' }).click();
-      await p.getByRole('button', { name: 'Board health' }).click();
+      await p.getByTestId('board-health-chip').click();
       const d = health();
-      await d.getByRole('button', { name: 'Check now' }).click();
+      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByRole('switch', { name: 'Let AI help with the round' }).click();
+      await d.getByRole('switch', { name: 'Let AI help with the round', checked: true }).waitFor();
+      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByTestId('health-settings').waitFor({ state: 'detached' });
+      await d.getByRole('button', { name: 'Check the board now' }).click();
       await d.getByText('ALP-1 has not moved for 6 days').waitFor({ timeout: 40000 });
-      await d.getByRole('button', { name: 'Needs action 3' }).waitFor();
+      await found(4);
+      await d.getByRole('button', { name: 'Check the board now' }).waitFor();
+      await d.getByText(/Last round today at .*, with AI\./).waitFor();
       const panel = await panelOf();
       s.note('needs action', panel.needs_action.map((i) => [i.kind, i.state]));
       ids.insights = Object.fromEntries(panel.needs_action.map((i) => [i.kind, i.id]));
@@ -194,34 +217,35 @@ export default {
       const d = health();
       const row = d.getByTestId('insight-stuck');
       const posted = p.waitForResponse((r) => /\/ai\/assist\/insights\/[^/]+\/snooze$/.test(r.url()) && r.request().method() === 'POST');
-      await row.getByRole('button', { name: 'Snooze' }).click();
-      await row.getByRole('button', { name: 'Snooze for a week' }).click();
+      await row.getByRole('button', { name: /^Snooze: / }).click();
+      await row.getByRole('menuitem', { name: 'For a week' }).click();
       if ((await posted).status() !== 200) throw new Error('snooze answered ' + (await posted).status());
       await row.waitFor({ state: 'detached' });
-      await d.getByRole('button', { name: 'Snoozed 1' }).click();
+      await d.getByRole('button', { name: '1 snoozed' }).click();
       const snoozed = d.getByTestId('insight-stuck');
       await snoozed.getByText('ALP-1 has not moved for 6 days').waitFor();
       const posted2 = p.waitForResponse((r) => /\/ai\/assist\/insights\/[^/]+\/restore$/.test(r.url()) && r.request().method() === 'POST');
-      await snoozed.getByRole('button', { name: 'Restore' }).click();
+      await snoozed.getByRole('button', { name: /^Restore: / }).click();
       if ((await posted2).status() !== 200) throw new Error('restore answered ' + (await posted2).status());
       await d.getByText('No snoozed insights.').waitFor();
-      await d.getByRole('button', { name: 'Needs action 3' }).waitFor();
+      await d.getByRole('button', { name: 'Back to today' }).click();
+      await found(4);
     });
     await s.step('an insight is dismissed (POST insights/:id/dismiss) and restored', async () => {
       const d = health();
-      await d.getByRole('button', { name: 'Needs action 3' }).click();
       const row = d.getByTestId('insight-priority');
       const posted = p.waitForResponse((r) => /\/ai\/assist\/insights\/[^/]+\/dismiss$/.test(r.url()) && r.request().method() === 'POST');
-      await row.getByRole('button', { name: 'Dismiss' }).click();
+      await row.getByRole('button', { name: /^Dismiss: / }).click();
       if ((await posted).status() !== 200) throw new Error('dismiss answered ' + (await posted).status());
-      await d.getByRole('button', { name: 'Dismissed 1' }).click();
+      await d.getByRole('button', { name: '1 dismissed' }).click();
       const gone = d.getByTestId('insight-priority');
       await gone.getByText('ALP-2 may need a higher priority').waitFor();
       const panel = await panelOf();
       if (panel.dismissed.length !== 1 || panel.dismissed[0].kind !== 'priority') throw new Error('dismissed: ' + JSON.stringify(panel.dismissed));
-      await gone.getByRole('button', { name: 'Restore' }).click();
+      await gone.getByRole('button', { name: /^Restore: / }).click();
       await d.getByText('No dismissed insights.').waitFor();
-      await d.getByRole('button', { name: 'Needs action 3' }).waitFor();
+      await d.getByRole('button', { name: 'Back to today' }).click();
+      await found(4);
     });
     await s.step('the insight "act" has no draft any more: the server answers 410', async () => {
       const r = await send('POST', `/ai/assist/insights/${ids.insights.stuck}/act`, { hours: 24 });
@@ -233,14 +257,19 @@ export default {
       await health().getByRole('button', { name: 'Close' }).click();
       await health().waitFor({ state: 'detached' });
     });
-    await s.step('the toast "Board health is ready": Snooze all (POST health/snooze-all)', async () => {
+    await s.step('the toast "Board AI checked the board": Snooze all (POST health/snooze-all)', async () => {
       // a new check while the panel is closed leaves insights nobody has seen
+      await createTicket(s, { title: 'Rotate the old keys' });
+      const made = (await get(`/projects/${ids.project}/tickets`));
+      const third = (made.tickets ?? made).find((t) => t.title === 'Rotate the old keys').id;
+      await patchTicket(`/tickets/${third}`, { due_date: yesterday() });
       const run = await send('POST', `/projects/${ids.project}/ai/assist/health/run`);
       if (run.status >= 300) throw new Error('health run answered ' + run.status);
       await home(s);
       const toast = p.getByTestId('health-toast');
       await toast.waitFor({ timeout: 30000 });
-      await toast.getByText(/need attention\. Nothing has been changed\./).waitFor();
+      await toast.getByText(/late\./).waitFor();
+      await toast.getByRole('button', { name: 'Open', exact: true }).waitFor();
       const posted = p.waitForResponse((r) => /\/health\/snooze-all$/.test(r.url()) && r.request().method() === 'POST');
       await toast.getByRole('button', { name: 'Snooze all' }).click();
       const res = await posted;

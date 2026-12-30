@@ -18,6 +18,7 @@ import { releaseApi, releaseKeys } from './api/aiReleases';
 import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT } from './components/aiteam/runLink';
 import { OPEN_TIMELINE_EVENT } from './components/aiteam/timelineLink';
 import { OPEN_SETTINGS_EVENT } from './components/aiteam/settingsLink';
+import { OPEN_LOG_EVENT } from './components/aiteam/logLink';
 import { RecycleBin } from './components/RecycleBin';
 import { useProjects, useCreateProject, useDeleteProject, useUpdateProject } from './api/projects';
 import { useMembers } from './api/members';
@@ -75,6 +76,7 @@ import { AssistDock } from './components/assist/AssistDock';
 import { AskAiButton, BoardHealthChip } from './components/assist/AssistEntry';
 import { KeepAwakeChip } from './components/ai/power/KeepAwakeChip';
 import { BoardHealthPanel, BoardHealthToast, InsightChipsProvider } from './components/assist/BoardHealth';
+import { sidebarUnseen } from './components/assist/roundText';
 import { useAssistState, useInsightChips } from './api/assist';
 import {
   NotificationBellButton,
@@ -98,7 +100,7 @@ function AssistOverlays() {
   if (!ctx?.projectId) return null;
   return (
     <>
-      {ctx.healthOpen && <BoardHealthPanel onClose={() => ctx.setHealthOpen(false)} />}
+      {ctx.healthOpen && <BoardHealthPanel key={ctx.projectId} onClose={() => ctx.setHealthOpen(false)} />}
       <BoardHealthToast />
     </>
   );
@@ -112,7 +114,7 @@ function useAskAiNav(projectId: string | null) {
   if (!ctx || (!st.data && !st.isError)) return null;
   const chat = st.data?.features.find((f) => f.key === 'chat');
   if (chat && !chat.on) return null;
-  return { onClick: ctx.toggle, unseen: st.data?.unseenInsights ?? 0, active: ctx.open };
+  return { onClick: ctx.toggle, unseen: sidebarUnseen(st.data), active: ctx.open };
 }
 
 /** The sidebar, given the Ask AI entry from the dock's state. */
@@ -706,7 +708,7 @@ export default function App() {
       url.searchParams.delete('ticket');
       window.history.replaceState({}, '', url.toString());
     };
-    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT];
+    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT, OPEN_LOG_EVENT];
     for (const link of links) window.addEventListener(link, open);
     return () => {
       for (const link of links) window.removeEventListener(link, open);
@@ -1186,6 +1188,13 @@ export default function App() {
               setActiveBoard('main');
               switchToProject(projectId);
               openDocsPage(pageId);
+            }}
+            onOpenBoard={(projectId) => {
+              setSettingsTarget(null);
+              setAiPage(null);
+              setNotifPage(false);
+              setActiveBoard('main');
+              switchToProject(projectId);
             }}
             onOpenAiTab={(tab, projectId) => {
               setSettingsTarget(null);

@@ -1,4 +1,7 @@
-import { useAssistState, useHealth } from '../../api/assist';
+import { useAssistState, useBoardActions, useHealth } from '../../api/assist';
+import type { HealthPanel } from '../../types/assist';
+import { LineIcon } from '../ui/LineIcon';
+import { clockText, dayText, isRunning } from './roundText';
 import { SparkleIcon } from '../ai/aiUi';
 import { shortcutLabel, useAssist } from './AssistContext';
 import { featureBlock } from './assistUi';
@@ -37,7 +40,21 @@ export function AskAiButton({ compact = false }: { compact?: boolean } = {}) {
   );
 }
 
-/** Header "Board health" chip (A2): opens the panel; shows how many insights need action. */
+/** What the chip says about the rounds, with the mark that goes with it (desk.chip.*). */
+function chipState(panel: HealthPanel | undefined, waits: number) {
+  const full = panel?.rounds.find((r) => r.kind === 'full' && r.endedAt);
+  const at = (time: string) => clockText(new Date(time));
+  if (panel?.schedule.on === false) return { icon: 'pause' as const, said: 'Off on this board', off: true };
+  if (panel && isRunning(panel.rounds)) return { busy: true, said: 'Looking at the board' };
+  if (full?.error && full.endedAt)
+    return { icon: 'warning' as const, said: `The round at ${at(full.endedAt)} did not finish` };
+  if (!waits && panel?.nextLook) return { said: `All quiet. Next look at ${at(panel.nextLook)}.` };
+  return {
+    said: full?.endedAt ? `Last check ${dayText(new Date(full.endedAt))} at ${at(full.endedAt)}` : 'Not checked yet',
+  };
+}
+
+/** Header "Board AI" chip: opens the page; shows how many things wait for a yes and how the rounds stand. */
 export function BoardHealthChip() {
   const ctx = useAssist();
   const st = useAssistState(ctx?.projectId);
@@ -45,9 +62,13 @@ export function BoardHealthChip() {
     !!st.data &&
     !!st.data.features.find((f) => f.key === 'health' && f.on) &&
     st.data.boardAi.state !== 'not_configured';
-  const panel = useHealth(ctx?.projectId, enabled);
+  const actions = useBoardActions(enabled ? ctx?.projectId : null);
+  const panel = useHealth(enabled ? (ctx?.projectId ?? '') : '');
   if (!ctx || !enabled) return null;
-  const n = panel.data?.needsAction.length ?? 0;
+  // the number is what waits for a yes, as on the page
+  const waits = actions.data?.items.filter((i) => i.state === 'suggested').length ?? 0;
+  const state = chipState(panel.data, waits);
+  const n = state.off ? 0 : waits;
   return (
     <button
       type="button"
@@ -63,8 +84,10 @@ export function BoardHealthChip() {
       }}
       onClick={() => ctx.setHealthOpen(true)}
       data-testid="board-health-chip"
+      title={state.said}
     >
-      Board health{n ? ` · ${n}` : ''}
+      {state.busy && <span className="bh-spin" aria-hidden="true" />}
+      {state.icon && <LineIcon name={state.icon} size={12} />} Board AI{n ? ` · ${n}` : ''}
     </button>
   );
 }

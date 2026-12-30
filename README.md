@@ -40,7 +40,7 @@ real run with a real AI on a made-up sample app, with the waiting cut short.
 - **Idea Space**: quick capture, Inbox triage, assumptions and evidence, readiness, and promote-to-ticket.
 - **Sketch and Canvas**: offline drawing (`/draw` anywhere you write) and a large plane for HTML frames, pictures and notes. Details: [Sketch](docs/specs/sketch-tool.md), [Canvas](docs/specs/canvas.md).
 - **AI members and Board AI**: add Claude Code or an API-key model as a member and assign it tickets; it runs with live steps, asks back when it needs a decision, and stops at Review, under permissions, approvals, budgets, a kill switch and an audit log. Ask AI (Ctrl/Cmd+J), AI in every editor, Docs AI and scheduled AI runs, all switchable per project. Details: [AI where you work](docs/specs/ai-where-you-work.md).
-- **MCP server**: 14 tools over stdio or HTTP, with annotations and fix-it error messages.
+- **MCP server**: 15 tools over stdio or HTTP, with annotations and fix-it error messages.
 - **Local-first**: SQLite by default, or PostgreSQL 14+ / MySQL 8 / MariaDB 10.6+ with a verified move between them ([guide](docs/guideline/databases.md)). Also packaged as an Electron desktop app.
 
 ## Screenshots
@@ -89,7 +89,7 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 
 ## MCP Tools
 
-14 tools (19 with the Idea Space tools). Each write tool covers one area and takes an `action`; the tool description lists every action's parameters, and a wrong call is answered with what it accepts. Code: `server/crates/kb-mcp/`; the AI team lives in the `server/crates/kb-ai*` crates.
+15 tools (20 with the Idea Space tools). Each write tool covers one area and takes an `action`; the tool description lists every action's parameters, and a wrong call is answered with what it accepts. Code: `server/crates/kb-mcp/`; the AI team lives in the `server/crates/kb-ai*` crates.
 
 | Tool | R/W | What it does |
 |---|---|---|
@@ -98,6 +98,7 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 | `get_ticket` | read | One ticket with recent activity (`activity_limit`, `activity_since`, `view='comments'`) |
 | `docs_read` | read | Page tree, pages and sections, search, versions, comments, links check, diagrams and sketches |
 | `board_wait` | read | Wait for board events after `since` instead of polling |
+| `board_ai` | read | What the board knows for sure, for Board AI's own chat only; other callers are refused |
 | `manage_project` | write | Create, update, add or remove members |
 | `manage_ticket` | write | Create (with sub-tickets), update, delete, block, link, workspace, link docs |
 | `ticket_items` | write | Comments, work log, acceptance criteria, sub-tasks, test cases |
@@ -105,6 +106,7 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 | `docs_write` | write | Create, update (stale `base_version` rejected), edit sections, move, import, upload, diagrams, sketches |
 | `knowledge` | write | Knowledge base and project memory |
 | `ai_run` | write | Only inside an AI team run: ask a person, message another team, report |
+| `ask_person` | write | For an AI the board did not start: ask a person on a ticket, read the answer later |
 | `ai_schedules` | destructive | List, create, update, preview, pause, resume, delete, run AI schedules |
 
 **Idea Space tools** (off by default; `KANBAN_MCP_IDEA_TOOLS=1` exposes 5): `list_idea_tickets`, `get_idea_ticket`, `list_idea_assumptions`, `get_idea_activity_trail` and `create_idea_ticket` (lands in the Inbox as suggested by AI; only a person moves, merges or promotes ideas).

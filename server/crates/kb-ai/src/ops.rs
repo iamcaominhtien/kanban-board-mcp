@@ -271,7 +271,7 @@ pub fn max_tickets(settings: &ai_project_settings::Model) -> usize {
 }
 
 /// Merge `patch` into the stored settings (only known keys); returns the full result. The caller saves
-/// `settings.ops` (it is changed here, as the Python function changes the row).
+/// `settings.ops` with `store::change_settings` (it is changed here, as the Python function changes the row).
 pub fn update(settings: &mut ai_project_settings::Model, patch: &Map<String, Value>) -> Map<String, Value> {
     let known = defaults();
     let stored = stored_of(Some(&settings.ops));

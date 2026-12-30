@@ -1,11 +1,15 @@
 //! Ticket activity log entries: who changed what, and when.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use serde_json::{Map, Value, json};
 
 use crate::{ctx, pyjson, time};
 
 pub const HUMAN_ACTOR: &str = "user";
 pub const AGENT_ACTOR: &str = "agent";
+/// The actor of what the board's own Board AI writes on a ticket.
+pub const BOARD_AI: &str = "Board AI";
 pub const MAX_TEXT: usize = 200;
 
 /// Where the request came from when it is not a person at the board: "mcp" for a tool acting for a person (MCP full
@@ -26,6 +30,39 @@ struct Origin(Option<String>);
 /// Set while an AI from outside the board's teams acts: the name it shows.
 #[derive(Clone)]
 struct Client(Option<String>);
+/// Set while Board AI changes a ticket: the sentence that says why, kept on every entry.
+#[derive(Clone)]
+struct Reason(Option<String>);
+/// Set while an Undo of Board AI writes: the entries say that something was put back.
+#[derive(Clone)]
+struct PutBack;
+
+/// The short fields of a ticket whose old and new value a writer tells whoever called it.
+const TOLD: [&str; 6] = ["status", "priority", "start_date", "due_date", "assignee", "tags"];
+
+/// What the writes of one call changed on tickets, as each write saw it under its own lock: one list for each write,
+/// in order. Put one in the context with `ctx::set` to collect them.
+#[derive(Clone, Default)]
+pub struct Changes(Arc<Mutex<Vec<(String, Vec<Value>)>>>);
+
+impl Changes {
+    /// What the first write of this ticket changed, as activity entries (`field`, `from`, `to`); empty when nothing
+    /// wrote it. Later writes are not the call's own: they come from what the first one set off.
+    pub fn first_of(&self, ticket_id: &str) -> Vec<Value> {
+        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.iter().find(|(id, _)| id == ticket_id).map(|(_, told)| told.clone()).unwrap_or_default()
+    }
+}
+
+/// Tells the collector of the call, if there is one, what a write of `ticket_id` changed: `entries` are the activity
+/// entries the write added, of which only the short fields are kept (never a text). Call it for every write, also one
+/// that changed none of them, and only after its commit.
+pub fn note_changes(ticket_id: &str, entries: &[Value]) {
+    let Some(Changes(all)) = ctx::get::<Changes>() else { return };
+    let short = |e: &&Value| e["field"].as_str().is_some_and(|f| TOLD.contains(&f));
+    let told = entries.iter().filter(short).cloned().collect();
+    all.lock().unwrap_or_else(PoisonError::into_inner).push((ticket_id.to_string(), told));
+}
 
 /// Mark the changes of the current task as made by the AI from outside called `label`; returns a token for
 /// `ctx::reset`.
@@ -51,6 +88,21 @@ pub fn current_origin() -> Option<String> {
 /// Mark the changes of the current task as suggested by the Board AI; returns a token for `ctx::reset`.
 pub fn set_suggested(name: Option<&str>) -> ctx::Token {
     ctx::set(Suggested(name.map(str::to_string)))
+}
+
+/// Keep `reason` on the changes of the current task; returns a token for `ctx::reset`.
+pub fn set_reason(reason: Option<&str>) -> ctx::Token {
+    ctx::set(Reason(reason.map(str::to_string)))
+}
+
+/// Mark the changes of the current task as putting back what Board AI changed; returns a token for `ctx::reset`.
+pub fn set_put_back() -> ctx::Token {
+    ctx::set(PutBack)
+}
+
+/// Whether the change being made takes an earlier one back.
+pub fn putting_back() -> bool {
+    ctx::get::<PutBack>().is_some()
 }
 
 /// Mark the current task as acting for an AI member; returns a token for `ctx::reset`.
@@ -128,6 +180,12 @@ pub fn entry(
     if let Some(label) = current_client() {
         out.insert("client_label".into(), json!(label));
     }
+    if let Some(reason) = ctx::get::<Reason>().and_then(|r| r.0).filter(|r| !r.is_empty()) {
+        out.insert("reason".into(), json!(clip_str(&reason)));
+    }
+    if putting_back() {
+        out.insert("put_back".into(), json!(true));
+    }
     Value::Object(out)
 }
 
@@ -156,6 +214,25 @@ pub fn author_actor(author: Option<&str>) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_task_of_its_own_does_not_tell_the_call_that_started_it_what_it_changes() {
+        ctx::scope(async {
+            let changes = Changes::default();
+            let token = ctx::set(changes.clone());
+            let told = |field: &str| entry(field, json!("a"), json!("b"), None, None, Some("t"));
+            let other = told("status");
+            ctx::spawn(async move { note_changes("T-1", &[other]) }).await.expect("the task");
+            note_changes("T-1", &[told("priority"), told("description")]);
+            note_changes("T-1", &[told("tags")]);
+            ctx::reset(token);
+            // the first write of this call, without the text
+            let fields: Vec<Value> = changes.first_of("T-1").iter().map(|e| e["field"].clone()).collect();
+            assert_eq!(fields, [json!("priority")]);
+            assert_eq!(changes.first_of("T-2"), Vec::<Value>::new());
+        })
+        .await;
+    }
 
     #[tokio::test]
     async fn entries_carry_the_actor_and_the_ai() {

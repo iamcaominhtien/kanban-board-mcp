@@ -6,11 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** A POSIX `TZ` value in which it is about nine in the morning now (its sign is the other way round). */
+/**
+ * A POSIX `TZ` value in which it is about nine in the morning now (its sign is the other way round). Never UTC
+ * itself: the browsers run in UTC, and the scenarios check what a screen says when the server's clock is another one.
+ */
 function morningZone() {
   const hour = new Date().getUTCHours();
   let east = 9 - hour;
   if (east < -12) east += 24;
+  if (east === 0) east = 1;
   return `KBT${-east}`;
 }
 
@@ -85,7 +89,7 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
     PYTHONUNBUFFERED: '1',
     // From 18:00 on a working day the board writes each person's card of the day into the notifications, by the
     // computer's clock: the servers run in a zone where it is about nine in the morning, whenever the check runs
-    // (the same rule as `testkit::morning_zone` of the Rust tests).
+    // (the rule of `testkit::morning_zone` of the Rust tests, except that it is never UTC: see `morningZone`).
     TZ: morningZone(),
   });
   // a clock the scenario moves (`clock: true` on it): the file holds the seconds the server adds to the real time

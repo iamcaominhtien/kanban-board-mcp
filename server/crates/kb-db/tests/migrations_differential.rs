@@ -71,7 +71,10 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
 
 /// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
 /// what the column adds to the table's SQL on SQLite.
-const POST_PYTHON: [(&str, &str, &str); 7] = [
+const POST_PYTHON: [(&str, &str, &str); 12] = [
+    ("ai_audit", "content_hash", ", content_hash VARCHAR"),
+    ("ai_audit", "emptied_at", ", emptied_at VARCHAR"),
+    ("ai_project_settings", "audit_retention_confirmed", ", audit_retention_confirmed VARCHAR"),
     ("idea_advice", "facts", ", facts VARCHAR"),
     ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
@@ -79,6 +82,8 @@ const POST_PYTHON: [(&str, &str, &str); 7] = [
     ("idea_ai_settings", "weekly_grooming_at", ", weekly_grooming_at VARCHAR"),
     ("ai_account_state", "keep_five_hour", ", keep_five_hour INTEGER DEFAULT 25 NOT NULL"),
     ("ai_account_state", "keep_week", ", keep_week INTEGER DEFAULT 10 NOT NULL"),
+    ("ai_run_command", "result", ", result VARCHAR"),
+    ("ai_run_command", "expires_at", ", expires_at VARCHAR"),
 ];
 
 /// Tables a migration after the Python server made: asserted, then stripped like the request keys' table.
@@ -92,6 +97,11 @@ fn strip_post_python_tables(dump: &mut Value) {
         "release_ticket",
         "release",
         "release_driver",
+        "board_round",
+        "board_action",
+        "board_checkin",
+        "board_seen",
+        "ai_audit_state",
     ] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");
@@ -106,6 +116,42 @@ fn strip_post_python_tables(dump: &mut Value) {
         }
         dump["schema"].as_object_mut().expect("schema by kind").remove(table);
     }
+}
+
+/// The `ops` of a settings row without the round's settings, parsed: a dump holds it as a quoted SQL string.
+fn ops_without_round(literal: &str) -> Value {
+    let text = literal.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).unwrap_or(literal).replace("''", "'");
+    let mut ops: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if let Some(map) = ops.as_object_mut() {
+        map.remove("board_ai");
+        // nothing else is in it: the column was NULL before
+        if map.is_empty() {
+            return Value::Null;
+        }
+    }
+    ops
+}
+
+/// The round's settings per project came after the Python server: the migration puts them into
+/// `ai_project_settings.ops` and makes a row for a project that had none. Both are taken out before comparing.
+fn strip_round_settings(actual: &mut Value, expected: &mut Value) {
+    let column = |dump: &Value, name: &str| {
+        let columns = dump["data"]["ai_project_settings"]["columns"].as_array()?;
+        columns.iter().position(|c| c == name)
+    };
+    let (Some(project), Some(ops)) = (column(actual, "project_id"), column(actual, "ops")) else { return };
+    let Some(expected_rows) = expected["data"]["ai_project_settings"]["rows"].as_array_mut() else { return };
+    let mut had = Vec::new();
+    for row in expected_rows.iter_mut() {
+        had.push(row[project].clone());
+        row[ops] = ops_without_round(row[ops].as_str().unwrap_or_default());
+    }
+    let rows = actual["data"]["ai_project_settings"]["rows"].as_array_mut().expect("rows of the settings");
+    rows.retain_mut(|row| {
+        row[ops] = ops_without_round(row[ops].as_str().unwrap_or_default());
+        // a row the migration made holds nothing but the round's settings
+        had.contains(&row[project]) || !row[ops].is_null()
+    });
 }
 
 /// Asserts that the request keys' own table is there, then strips it: it is no part of the 4.x schema.
@@ -142,6 +188,7 @@ fn strip_post_python_columns(dump: &mut Value) {
             }
         }
     }
+    restore_log_number_index(dump);
     if let Some(entry) = dump["data"].get_mut("alembic_version") {
         let quoted_head = format!("'{}'", schema::head_revision());
         let quoted_py = format!("'{}'", differential::PYTHON_HEAD);
@@ -155,6 +202,18 @@ fn strip_post_python_columns(dump: &mut Value) {
             }
         }
     }
+}
+
+/// f0a2c4e6b8d1 makes the log's `seq` index unique: asserted here, then put back as the 4.x baseline has it.
+fn restore_log_number_index(dump: &mut Value) {
+    let indexes = dump["schema"]["indexes"].as_array_mut().expect("indexes");
+    let index = indexes
+        .iter_mut()
+        .filter_map(Value::as_array_mut)
+        .find(|r| r.iter().any(|v| v == "ai_audit") && r.iter().any(|v| v == "ix_ai_audit_seq"))
+        .expect("ix_ai_audit_seq");
+    assert_eq!(index[2], "1", "one number per entry");
+    index[2] = Value::String("0".into());
 }
 
 /// c1e3a5b7d9f2 turns weekly grooming off in every row, which the Python server never did.
@@ -265,6 +324,7 @@ async fn every_revision_upgrades_to_what_the_python_server_made_of_it() {
             if from_python { expected_from_python(&packed) } else { differential::expected("sqlite", name) };
         normalize(&mut actual);
         normalize(&mut expected);
+        strip_round_settings(&mut actual, &mut expected);
         let differences = differential::differences(&expected, &actual);
         if !differences.is_empty() {
             failures.push(format!("{name}:\n    {}", differences.join("\n    ")));

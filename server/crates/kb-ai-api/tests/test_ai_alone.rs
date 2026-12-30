@@ -163,3 +163,61 @@ async fn test_a_viewer_reads_the_values_and_changes_none() {
         }
     }
 }
+
+/// gh-536: every writer of the project's settings changes only its own value on what is stored then, so saves made at
+/// the same moment all stay.
+#[tokio::test]
+async fn test_settings_saved_at_the_same_moment_all_stay() {
+    const SAVES: i64 = 8;
+    let Some(f) = start("alone_parallel", true, &[]).await else { return };
+    let (pid, _) = project(&f.c).await;
+    let base = format!("/projects/{pid}/ai");
+    // one writer per value, each saving its own again and again: (route, the body for the n-th save)
+    type Body = fn(i64) -> Value;
+    let writers: [(&str, Body); 10] = [
+        ("settings", |n| json!({"ops": {"lessons_in_prompt": n}})),
+        ("settings", |n| json!({"ops": {"check_minutes": n}})),
+        ("settings", |n| json!({"board_max_parallel": n})),
+        ("settings", |n| json!({"lessons_max": n})),
+        ("alone", |n| json!({"question_wait_minutes": n})),
+        ("alone", |n| json!({"max_tickets": if n == 8 { 2 } else { 1 }})),
+        ("alone", |n| json!({"morning_note": format!("07:0{n}")})),
+        ("assist", |n| json!({"health": {"stuck_days": n}})),
+        ("assist", |n| json!({"health": {"wip_limit": n}})),
+        ("pause", |n| json!({"reason": format!("stop {n}"), "cancel_running": false})),
+    ];
+    let calls = writers.map(|(route, body)| {
+        let (c, base) = (f.c.clone(), base.clone());
+        tokio::spawn(async move {
+            for n in 1..=SAVES {
+                let answer = match route {
+                    "pause" => c.post(&format!("{base}/pause-all"), body(n)).await,
+                    _ => c.patch(&format!("{base}/{route}"), body(n)).await,
+                };
+                answer.assert_status(200);
+            }
+        })
+    });
+    for call in calls {
+        call.await.expect("the writer ran");
+    }
+
+    let column = async |name: &str| {
+        scalar(&f.server, &format!("SELECT {name} FROM ai_project_settings WHERE project_id = ?"), &[json!(pid)]).await
+    };
+    let ops: Value = serde_json::from_str(column("ops").await.as_str().expect("ops")).expect("json");
+    let kept = [
+        &ops["lessons_in_prompt"],
+        &ops["check_minutes"],
+        &ops["question_wait_minutes"],
+        &ops["max_tickets"],
+        &ops["morning_note"],
+        &ops["board_ai"]["stuck_days"],
+        &ops["board_ai"]["wip_limit"],
+    ];
+    let last = [json!(SAVES), json!(SAVES), json!(SAVES), json!(2), json!("07:08"), json!(SAVES), json!(SAVES)];
+    assert_eq!(kept.map(Clone::clone), last, "{ops}");
+    assert_eq!(column("board_max_parallel").await, json!(SAVES));
+    assert_eq!(column("lessons_max").await, json!(SAVES));
+    assert_eq!(column("paused_reason").await, json!("stop 8"));
+}

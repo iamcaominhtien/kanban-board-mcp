@@ -72,6 +72,8 @@ CREATE TABLE ai_audit (
 	reverted_by VARCHAR, 
 	prev_hash VARCHAR NOT NULL, 
 	hash VARCHAR NOT NULL, 
+	content_hash VARCHAR, 
+	emptied_at VARCHAR, 
 	PRIMARY KEY (id)
 );
 
@@ -81,7 +83,7 @@ CREATE INDEX ix_ai_audit_project_id ON ai_audit (project_id);
 
 CREATE INDEX ix_ai_audit_run_id ON ai_audit (run_id);
 
-CREATE INDEX ix_ai_audit_seq ON ai_audit (seq);
+CREATE UNIQUE INDEX ix_ai_audit_seq ON ai_audit (seq);
 
 CREATE TABLE ai_chat (
 	id VARCHAR NOT NULL, 
@@ -337,6 +339,7 @@ CREATE TABLE ai_project_settings (
 	lessons_mode VARCHAR NOT NULL, 
 	lessons_max INTEGER NOT NULL, 
 	ops VARCHAR NOT NULL, 
+	audit_retention_confirmed VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 
@@ -468,6 +471,8 @@ CREATE TABLE ai_run_command (
 	payload VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
 	taken_at VARCHAR, 
+	result VARCHAR, 
+	expires_at VARCHAR, 
 	PRIMARY KEY (id)
 );
 
@@ -1854,5 +1859,94 @@ CREATE TABLE release_driver (
 	id VARCHAR NOT NULL, 
 	owner VARCHAR NOT NULL, 
 	expires_at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+CREATE TABLE board_round (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	started_at VARCHAR NOT NULL, 
+	ended_at VARCHAR, 
+	found INTEGER NOT NULL, 
+	new INTEGER NOT NULL, 
+	resolved INTEGER NOT NULL, 
+	ai VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	error VARCHAR, 
+	beat_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);
+
+CREATE TABLE board_action (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	round_id VARCHAR, 
+	finding_id VARCHAR, 
+	kind VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	"change" VARCHAR NOT NULL, 
+	reason VARCHAR NOT NULL, 
+	"by" VARCHAR NOT NULL, 
+	evidence VARCHAR NOT NULL, 
+	checked VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	decided_by VARCHAR, 
+	created_at VARCHAR NOT NULL, 
+	decided_at VARCHAR, 
+	undone_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
+
+CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);
+
+CREATE TABLE board_checkin (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	team VARCHAR NOT NULL, 
+	asked_by VARCHAR, 
+	asked_at VARCHAR NOT NULL, 
+	known VARCHAR NOT NULL, 
+	question VARCHAR NOT NULL, 
+	answer VARCHAR, 
+	blocked BOOLEAN, 
+	reason VARCHAR, 
+	state VARCHAR NOT NULL, 
+	answered_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_checkin_project_id ON board_checkin (project_id, asked_at);
+
+CREATE INDEX ix_board_checkin_ticket_id ON board_checkin (ticket_id, asked_at);
+
+CREATE TABLE board_seen (
+	project_id VARCHAR NOT NULL, 
+	member_id VARCHAR NOT NULL, 
+	seen_at VARCHAR NOT NULL, 
+	PRIMARY KEY (project_id, member_id)
+);
+
+CREATE TABLE ai_audit_state (
+	id VARCHAR NOT NULL, 
+	baseline_seq INTEGER NOT NULL, 
+	last_seq INTEGER NOT NULL, 
+	last_hash VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	checked_at VARCHAR, 
+	checked_entries INTEGER, 
+	failed_at VARCHAR, 
+	broken VARCHAR, 
+	notified VARCHAR, 
+	running_at VARCHAR, 
+	check_day VARCHAR, 
+	empty_day VARCHAR, 
+	removed VARCHAR NOT NULL, 
 	PRIMARY KEY (id)
 );

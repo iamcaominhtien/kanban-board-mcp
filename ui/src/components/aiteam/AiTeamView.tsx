@@ -5,15 +5,17 @@ import { ResourcesTab } from './ResourcesTab';
 import { useKnowledge } from '../../api/aiKnowledge';
 import { KnowledgeSection, memoryWaiting } from '../ai/knowledge/KnowledgeSection';
 import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT, takePendingRun } from './runLink';
+import { OPEN_LOG_EVENT } from './logLink';
 import { TeamPage } from './TeamPage';
 import { FlowTab } from './FlowTab';
 import { SteppedInTab } from './SteppedInTab';
 import { HealthTab } from './HealthTab';
+import { LogTab } from './LogTab';
 import { useTouches } from '../../api/aiTouches';
 import { OPEN_TIMELINE_EVENT, parseTimelineLink, takePendingTimeline, type TimelineLink } from './timelineLink';
 import './aiTeam.css';
 
-type Tab = 'now' | 'flow' | 'history' | 'stepped' | 'health' | 'resources' | 'memory';
+type Tab = 'now' | 'flow' | 'history' | 'stepped' | 'health' | 'resources' | 'memory' | 'log';
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'now', label: 'Now', hint: 'What each team is doing, and what needs you' },
@@ -32,6 +34,8 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'resources', label: 'Resources', hint: 'The machine, the runs on it and its limits' },
   // what the AIs remember, and what waits for a person there (issue #274)
   { id: 'memory', label: 'Memory', hint: 'What the AIs learned on this project' },
+  // what every AI did (#538); with #540 it moves to Board AI
+  { id: 'log', label: 'Log', hint: 'What every AI did, newest first' },
 ];
 
 interface Props {
@@ -51,7 +55,11 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
     const link = takePendingTimeline() ?? parseTimelineLink(window.location.search);
     return link ? { link, key: Date.now() } : null;
   });
-  const [tab, setTab] = useState<Tab>(runId ? 'history' : flowLink ? 'flow' : 'now');
+  const [tab, setTab] = useState<Tab>(() => {
+    if (runId) return 'history';
+    if (flowLink) return 'flow';
+    return new URLSearchParams(window.location.search).get('aiteam') === 'log' ? 'log' : 'now';
+  });
   useEffect(() => {
     const open = () => {
       const link = takePendingTimeline();
@@ -71,6 +79,17 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
     };
     window.addEventListener(OPEN_RUN_EVENT, open);
     return () => window.removeEventListener(OPEN_RUN_EVENT, open);
+  }, []);
+  // A link to a filter or an entry of the log: the tab reads the address again
+  const [logKey, setLogKey] = useState(0);
+  useEffect(() => {
+    const open = () => {
+      setTeamId(null);
+      setTab('log');
+      setLogKey((n) => n + 1);
+    };
+    window.addEventListener(OPEN_LOG_EVENT, open);
+    return () => window.removeEventListener(OPEN_LOG_EVENT, open);
   }, []);
   // Health sends a person to the avoidable touches: the tab opens with that mark chosen
   const [steppedMark, setSteppedMark] = useState<'avoidable' | undefined>(undefined);
@@ -113,7 +132,7 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
               onClick={() => {
                 setSteppedMark(undefined);
                 setTab(t.id);
-                if (t.id === 'now') setTeamId(null);
+                if (t.id === 'now' || t.id === 'log') setTeamId(null);
                 // leaving Flow forgets the request it was opened with: the tab opens on its default next time
                 if (t.id !== 'flow') setFlowLink(null);
               }}
@@ -142,6 +161,9 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
         </div>
       </div>
 
+      {tab === 'log' ? (
+        <LogTab key={`${projectId}:${logKey}`} projectId={projectId} onOpenTicket={onOpenTicket} />
+      ) : null}
       {tab === 'flow' ? (
         <FlowTab
           key={flowLink?.key ?? 0}
@@ -186,7 +208,7 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
           onOpenResources={actions.onOpenResources}
         />
       ) : (
-        <NowTab projectId={projectId} actions={actions} />
+        tab !== 'log' && <NowTab projectId={projectId} actions={actions} />
       )}
     </div>
   );

@@ -396,6 +396,10 @@ pub struct TurnOpts<'a> {
     pub access: Access,
     /// The name the CLI session is kept under, when it is not `name`.
     pub session_key: Option<&'a str>,
+    /// The model of the turn, when it is not the team's.
+    pub model: Option<&'a str>,
+    /// The effort of the turn, when it is not the team's.
+    pub effort: Option<&'a str>,
 }
 
 impl<'a> TurnOpts<'a> {
@@ -416,6 +420,8 @@ impl<'a> TurnOpts<'a> {
             depth: 0,
             access: Access::Board,
             session_key: None,
+            model: None,
+            effort: None,
         }
     }
 }
@@ -512,6 +518,8 @@ pub async fn turn(project_id: &str, opts: TurnOpts<'_>) -> Result<Turn, Error> {
         depth,
         access,
         session_key,
+        model,
+        effort,
     } = opts;
     let kind = name.split(':').next().unwrap_or("");
     let member_name = name_of(kind);
@@ -557,14 +565,9 @@ pub async fn turn(project_id: &str, opts: TurnOpts<'_>) -> Result<Turn, Error> {
     row.started_by = Set(by.to_string());
     row.instruction = Set(first_chars(&instruction, 2000));
     row.session_name = Set(Some(name.to_string()));
-    row.model = Set(Some(
-        profile
-            .as_ref()
-            .and_then(|p| p.model.clone())
-            .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
-    ));
-    row.effort = Set(profile.as_ref().and_then(|p| p.effort.clone()));
+    let model = model.map(str::to_string).or_else(|| profile.as_ref().and_then(|p| p.model.clone()));
+    row.model = Set(Some(model.filter(|m| !m.is_empty()).unwrap_or_else(|| DEFAULT_MODEL.to_string())));
+    row.effort = Set(effort.map(str::to_string).or_else(|| profile.as_ref().and_then(|p| p.effort.clone())));
     row.account_id = Set(profile.as_ref().and_then(|p| p.account_id.clone()));
     row.started_at = Set(Some(now_iso()));
     row.last_output_at = Set(Some(now_iso()));

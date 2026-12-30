@@ -268,7 +268,8 @@
         "reverted_at": null,
         "reverted_by": null,
         "prev_hash": "",
-        "hash": "<hash>"
+        "hash": "<hash>",
+        "content_hash": "<hash>"
       },
       {
         "id": "aud_<6>",
@@ -286,7 +287,8 @@
         "reverted_at": null,
         "reverted_by": null,
         "prev_hash": "<hash>",
-        "hash": "<hash>"
+        "hash": "<hash>",
+        "content_hash": "<hash>"
       },
       {
         "id": "aud_<7>",
@@ -304,7 +306,8 @@
         "reverted_at": null,
         "reverted_by": null,
         "prev_hash": "<hash>",
-        "hash": "<hash>"
+        "hash": "<hash>",
+        "content_hash": "<hash>"
       }
     ],
     "ai_account_state": [

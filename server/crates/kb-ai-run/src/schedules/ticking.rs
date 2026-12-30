@@ -34,8 +34,10 @@ pub fn start_scheduler() {
     }
 }
 
-/// Stop the loop.
+/// Stop the loop, between two ticks: a tick saves that a slot ended before it tells it (the feed line and the
+/// notification), so one that was cut in the middle would lose the news for good.
 pub async fn stop_scheduler() {
+    let _between_ticks = RT.lock.lock().await;
     let task = RT.inner().task.take();
     if let Some(task) = task {
         if !task.is_finished() {
@@ -923,4 +925,30 @@ pub async fn for_tickets(session: &Session, project_id: &str) -> Result<Map<Stri
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stop_waits_for_the_tick_that_runs() {
+        let told = Arc::new(AtomicBool::new(false));
+        let tells = told.clone();
+        let (inside, is_inside) = tokio::sync::oneshot::channel();
+        // stands for a tick: it holds the lock from the saved state to the news of it
+        RT.inner().task = Some(tokio::spawn(async move {
+            let _tick = RT.lock.lock().await;
+            inside.send(()).expect("the test waits");
+            tokio::time::sleep(StdDuration::from_millis(50)).await;
+            tells.store(true, Ordering::SeqCst);
+        }));
+        is_inside.await.expect("the tick began");
+        stop_scheduler().await;
+        assert!(told.load(Ordering::SeqCst), "the tick was cut before it told its news");
+        assert!(!RT.running());
+    }
 }

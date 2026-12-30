@@ -344,6 +344,7 @@ pub async fn update_ticket(
     }
 
     let mut activity = loads(&ticket.activity_log)?;
+    let known = activity.len();
     let previous_status = ticket.status.clone();
 
     for (field, new_val) in &update_data {
@@ -406,6 +407,8 @@ pub async fn update_ticket(
     }
 
     session.commit().await?;
+    // before the hooks below: what they write is not this change
+    act::note_changes(ticket_id, &activity[known..]);
     if ticket.r#type == "release" && ticket.description != stored.description {
         if let Some(ai) = hooks::ai_runs() {
             ai.release_goal_changed(&ticket.id).await;

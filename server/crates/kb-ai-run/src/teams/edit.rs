@@ -174,7 +174,7 @@ pub async fn create(
         "info",
         audit_entry(&member.id, &name, by, json!({"pack": profile.pack_key, "model": profile.model})),
     )
-    .await?;
+    .await;
     Ok(member)
 }
 
@@ -304,7 +304,7 @@ pub async fn update(
         "info",
         audit_entry(member_id, &member.name, by, json!({"fields": fields})),
     )
-    .await?;
+    .await;
     Ok(profile)
 }
 
@@ -343,7 +343,7 @@ pub async fn set_paused(
         "info",
         audit_entry(member_id, &member.name, by, json!({"cancel_current": cancel_current})),
     )
-    .await?;
+    .await;
     if paused && cancel_current {
         for r in active_runs(session, Some(member_id), None).await? {
             if matches!(r.state.as_str(), "starting" | "running") {
@@ -437,7 +437,7 @@ pub async fn remove(
     }
     session.commit().await?;
     audit::record(&member.project_id, "team_removed", "info", audit_entry(member_id, &member.name, by, json!({})))
-        .await?;
+        .await;
     let mut out = Map::new();
     out.insert("removed".into(), json!(true));
     Ok(out)

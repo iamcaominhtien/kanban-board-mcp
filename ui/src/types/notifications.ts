@@ -23,7 +23,8 @@ export type NotificationKind =
   /** Once for a release: a joined ticket has a picture (target: the release; `data.picture` names the ticket). */
   | 'first_part'
   /** A workflow step cannot start, or a ticket reached its token cap (target: the flag; `data.flag` says which). */
-  | 'workflow_blocked';
+  | 'workflow_blocked'
+  | 'log_broken';
 
 /** One event inside a grouped row. */
 export interface NotificationItem {

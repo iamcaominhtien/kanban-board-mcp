@@ -1,4 +1,5 @@
-//! The 14 tools the agent sees (12, plus ai_run for runs the board started and ask_person for the others). Each is a family of related operations
+//! The 15 tools the agent sees (12, plus ai_run for runs the board started, ask_person for the others and board_ai for
+//! Board AI's chat). Each is a family of related operations
 //! picked with `action`.
 //!
 //! Why so few: an agent pays for every tool description and schema on every session. Grouping by noun keeps all the
@@ -19,6 +20,7 @@
 //! 4. Add its calls to a differential test like `tests/mcp_tool_calls.rs` and record what Python answers.
 
 pub mod ai_run;
+pub mod board_ai;
 pub mod branches;
 pub mod docs;
 pub mod ideas;
@@ -70,6 +72,8 @@ pub const CORE_TOOL_TABLE: &[Tool] = &[
     // only inside a run the board started: ask a person, message a ticket's team, report
     tool!(ai_run, ai_run::ai_run),
     tool!(ask_person, outside::ask_person),
+    // only for Board AI's chat: what the board knows for sure (today, log, rounds, changes, check-ins)
+    tool!(board_ai, board_ai::board_ai),
 ];
 
 /// The Idea Space tools are hidden from the MCP tool list for now (about a quarter of its size). They are fully

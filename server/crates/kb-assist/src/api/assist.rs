@@ -13,11 +13,12 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::api::{Failure, Res, assist_error, assist_failure, bool_map, by, put, sent};
+use crate::api::{Failure, Res, assist_error, assist_failure, board_ai, bool_map, by, put, sent};
 use crate::assistant::chat::{self as svc_chat, NewChat, SendOpts};
 use crate::assistant::errors::AssistError;
 use crate::assistant::{
-    drafts as svc_drafts, editor as svc_editor, engine, health as svc_health, settings as svc_settings,
+    drafts as svc_drafts, editor as svc_editor, engine, facts as svc_facts, health as svc_health, round as svc_round,
+    settings as svc_settings,
 };
 
 /// `DRAFTS_GONE`.
@@ -57,6 +58,7 @@ pub fn routes() -> Routes {
         .get("/projects/{project_id}/ai/assist/similar", get_similar)
         .get("/projects/{project_id}/ai/assist/assignees", get_assignees)
         .get("/tickets/{ticket_id}/ai/assist/coverage", get_coverage)
+        .get("/projects/{project_id}/board-ai/rounds", get_rounds)
         .get("/projects/{project_id}/ai/assist/health", get_health)
         .get("/projects/{project_id}/ai/assist/chips", get_chips)
         .post("/projects/{project_id}/ai/assist/health/run", post_health_run)
@@ -108,6 +110,10 @@ async fn assist_state(project_id: &str) -> Res<Map<String, Value>> {
                 }),
             );
         }
+        // left out while the chat can be asked: the two states of the window that say why it cannot
+        if let Some(blocked) = svc_facts::blocked(project_id).await? {
+            board_ai.insert("blocked".into(), blocked);
+        }
     }
     let panel = svc_health::panel(&session, project_id).await?;
     out.insert("unseen_insights".into(), panel.get("unseen").cloned().unwrap_or(Value::Null));
@@ -116,6 +122,9 @@ async fn assist_state(project_id: &str) -> Res<Map<String, Value>> {
         _ => Value::Null,
     };
     out.insert("last_check".into(), last_check);
+    let (next_look, next_full) = svc_round::next_times(&session, project_id).await?;
+    out.insert("next_look".into(), next_look);
+    out.insert("next_full".into(), next_full);
     let count = ticket::Entity::find().filter(ticket::Column::ProjectId.eq(project_id)).count(&session).await?;
     out.insert("ticket_count".into(), json!(count));
     Ok(out)
@@ -126,7 +135,7 @@ async fn get_assist(Path(project_id): Path<String>) -> Res<Json<Value>> {
     ok(assist_state(&project_id).await?)
 }
 
-/// Board-wide Board AI settings.
+/// Board AI settings: the board's, and under `health` those of this project's rounds.
 #[derive(Debug, Deserialize)]
 struct AssistSettingsBody {
     #[serde(default, deserialize_with = "sent")]
@@ -141,22 +150,48 @@ struct AssistSettingsBody {
     health: Option<Option<Map<String, Value>>>,
 }
 
-/// Change the board-wide settings.
+/// Change the settings.
 async fn patch_assist(Path(project_id): Path<String>, Body(body): Body<AssistSettingsBody>) -> Res<Json<Value>> {
     if let Some(Some(features)) = &body.features {
         bool_map(features, &["body", "features"])?;
     }
     let session = kb_db::session();
     project_of(&session, &project_id).await?;
+    // a wrong value of the round refuses the whole change
+    let round = match &body.health {
+        Some(Some(health)) => Some(svc_round::config::check(health)?),
+        _ => None,
+    };
+    // Board health says what Board AI may do and what it spends: a person's choice, one who may change the project
+    if round.as_ref().is_some_and(|values| !values.is_empty()) {
+        board_ai::refuse_unless_may_change(&session, &project_id).await?;
+    }
     let mut data = Map::new();
     put(&mut data, "features", &body.features);
     put(&mut data, "language", &body.language);
     put(&mut data, "tone", &body.tone);
     put(&mut data, "style_guide", &body.style_guide);
-    put(&mut data, "health", &body.health);
     svc_settings::update(&session, &data).await.map_err(assist_failure)?;
+    if let Some(values) = round {
+        svc_round::config::save(&session, &project_id, values).await?;
+    }
     events::publish(events::INVALIDATE, &[]).await;
     ok(assist_state(&project_id).await?)
+}
+
+/// How many rounds to list: the newest ones.
+#[derive(Debug, Deserialize)]
+struct RoundsQuery {
+    limit: Option<i64>,
+}
+
+/// The project's rounds, newest first: at most `limit` (20 unless said, from 1 to 100).
+async fn get_rounds(Path(project_id): Path<String>, Query(query): Query<RoundsQuery>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    project_of(&session, &project_id).await?;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100).unsigned_abs();
+    let rows = svc_round::list(&session, &project_id, limit).await?;
+    Ok(Json(Value::Array(rows.iter().map(svc_round::round_out).collect())))
 }
 
 // --------------------------------------------------------------------------- chat

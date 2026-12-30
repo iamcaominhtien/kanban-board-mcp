@@ -12,7 +12,7 @@ use common::{call, call_err, tools};
 use serde_json::{Map, Value, json};
 use testkit::{Options, Server, Target, target};
 
-const CORE: [&str; 14] = [
+const CORE: [&str; 15] = [
     "get_projects",
     "list_tickets",
     "get_ticket",
@@ -27,6 +27,7 @@ const CORE: [&str; 14] = [
     "board_wait",
     "ai_run",
     "ask_person",
+    "board_ai",
 ];
 const IDEAS: [&str; 5] =
     ["list_idea_tickets", "get_idea_ticket", "list_idea_assumptions", "get_idea_activity_trail", "create_idea_ticket"];
@@ -72,7 +73,7 @@ async fn test_every_registered_tool_is_in_the_table_and_vice_versa() {
     let (plain, full) = (common::start().await, full_mcp().await);
     assert_eq!(names(&tools(&plain.mcp()).await), expected(&CORE));
     assert_eq!(names(&tools(&full.mcp()).await), [expected(&CORE), expected(&IDEAS)].concat());
-    assert!(CORE.len() == 14 && IDEAS.len() == 5);
+    assert!(CORE.len() == 15 && IDEAS.len() == 5);
 }
 
 #[tokio::test]
@@ -94,7 +95,7 @@ async fn test_idea_space_tools_are_hidden_by_default_and_can_be_switched_on() {
 
 #[tokio::test]
 async fn test_every_tool_has_annotations_that_match_its_name() {
-    let reads = ["get_projects", "list_tickets", "get_ticket", "docs_read", "board_wait"];
+    let reads = ["get_projects", "list_tickets", "get_ticket", "docs_read", "board_wait", "board_ai"];
     // a tool that has a `delete` / `remove` / `unlink` action is destructive as a whole
     let destructive = [
         "manage_project",
@@ -217,9 +218,10 @@ async fn test_the_tool_list_stays_compact() {
     // Ticket gh-492 (the `ask_person` tool and its parameters, about +1,900): 56,559 measured.
     // Ticket gh-495 (the goal of a release: item='goal' with read and write, and `goal`, `said` and `points`, about
     // +1,050): 57,610 measured.
+    // Ticket gh-541 (the `board_ai` read tool of Board AI's chat, about +1,600): 59,233 measured.
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 58_000, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 60_900, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 59_600, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 62_500, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds
@@ -286,7 +288,7 @@ async fn test_schema_enums_match_the_services() {
         assert_eq!(statuses, sorted(&kb_mcp::common::BRANCH_STATUSES));
     }
     if let Some(actions) = enum_set("ai_run", "action") {
-        assert_eq!(actions, sorted(&["ask", "message", "reply", "history", "team", "runs", "report"]));
+        assert_eq!(actions, sorted(&["ask", "message", "reply", "status", "history", "team", "runs", "report"]));
     }
 }
 

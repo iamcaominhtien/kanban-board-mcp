@@ -1,0 +1,34 @@
+[
+ [
+  "plain='#AEB9CF')",
+  "plain='#AEB9CF',keeper='#38C79B')"
+ ],
+ [
+  "u='#7A5527')",
+  "u='#7A5527',q='#5DB36B',o='#F59A2E')"
+ ],
+ [
+  "plain='AI')",
+  "plain='AI',keeper='AI')"
+ ],
+ [
+  "    elif w=='plain': top(",
+  "    elif w=='keeper': top('.LLLLL. LLLLLLL',-.4,z,Y4);top('ttttttttttttt tbbbwooowqqqt tbbbwooowqqqt twwwwwwwwwwwt tbbbwwwwwqqqt tbbbwwwwwqqqt ttttttttttttt',-.4,z+1.55,Y1,.68)\n    elif w=='plain': top("
+ ],
+ [
+  "     plain=('.',(0,0),.8,{},0))",
+  "     keeper=('..n.. ..n.. ..n.. ..n.. ..n.. ..n.. ..n.. ..n.. .rrr. .yyy. yyyyy yyyyy yyYyy yYyYy',(2,5.2),.72,dict(n=1.1,r=1.6,y=2.2,Y=2.2),-1.1),\n     plain=('.',(0,0),.8,{},0))"
+ ],
+ [
+  "        elif w=='guest': X.x+=.1;",
+  "        elif w=='keeper': X.x+=.35+.35*S(2);X.z=Z+.35*up2;R.y=.02+.2*S(2);R.x=-.12\n        elif w=='guest': X.x+=.1;"
+ ],
+ [
+  "1.6 if w in('reviewer','devops','triage')",
+  "1.6 if w in('reviewer','devops','triage','keeper')"
+ ],
+ [
+  "if w in('dev','reviewer','ba','data','triage','security','guest')",
+  "if w in('dev','reviewer','ba','data','triage','security','guest','keeper')"
+ ]
+]

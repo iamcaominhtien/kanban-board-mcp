@@ -1,6 +1,26 @@
 {
  "tables": [
   {
+   "table": "ai_audit_state",
+   "where": null
+  },
+  {
+   "table": "board_seen",
+   "where": "board_seen.project_id = 'P'"
+  },
+  {
+   "table": "board_checkin",
+   "where": "board_checkin.project_id = 'P'"
+  },
+  {
+   "table": "board_action",
+   "where": "board_action.project_id = 'P'"
+  },
+  {
+   "table": "board_round",
+   "where": "board_round.project_id = 'P'"
+  },
+  {
    "table": "release_driver",
    "where": null
   },

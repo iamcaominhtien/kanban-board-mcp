@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { buildLogLink } from '../aiteam/logAddress';
 import { requestAnswerFocus } from '../ai/answerFocus';
 import { requestPictureFocus } from '../release/page/focusPicture';
 import camelcaseKeys from 'camelcase-keys';
@@ -98,6 +99,7 @@ export function NotificationsHost({
   onOpenAiMember,
   onOpenPage,
   onOpenSettings,
+  onOpenBoard,
 }: Readonly<{
   children: ReactNode;
   onOpenTicket: (ticketId: string) => void;
@@ -107,14 +109,24 @@ export function NotificationsHost({
   onOpenAiMember: (memberId?: string | null, projectId?: string | null) => void;
   onOpenPage: () => void;
   onOpenSettings: () => void;
+  /** Shows the board of this project: the page of Board AI opens over it. */
+  onOpenBoard?: (projectId?: string | null) => void;
 }>) {
   const assist = useAssist();
   const counts = useNotificationCounts().data;
   const [panelOpen, setPanelOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>('needs');
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
-  const props = useRef({ onOpenTicket, onOpenDoc, onOpenAiTab, onOpenAiMember, onOpenPage, onOpenSettings });
-  props.current = { onOpenTicket, onOpenDoc, onOpenAiTab, onOpenAiMember, onOpenPage, onOpenSettings };
+  const props = useRef({
+    onOpenTicket,
+    onOpenDoc,
+    onOpenAiTab,
+    onOpenAiMember,
+    onOpenPage,
+    onOpenSettings,
+    onOpenBoard,
+  });
+  props.current = { onOpenTicket, onOpenDoc, onOpenAiTab, onOpenAiMember, onOpenPage, onOpenSettings, onOpenBoard };
   const canvas = useCanvas();
   const canvasRef = useRef(canvas);
   canvasRef.current = canvas;
@@ -135,6 +147,10 @@ export function NotificationsHost({
     const p = props.current;
     const ticket = extra?.ticketId ?? row.ticketId;
     setPanelOpen(false);
+    const openBoardAi = () => {
+      p.onOpenBoard?.(row.projectId);
+      assistRef.current?.setHealthOpen(true);
+    };
     switch (actionId) {
       case 'open_ticket':
       case 'open_run_log':
@@ -156,7 +172,7 @@ export function NotificationsHost({
         p.onOpenPage();
         break;
       case 'board_health':
-        assistRef.current?.setHealthOpen(true);
+        openBoardAi();
         break;
       case 'reschedule': {
         // a skipped scheduled run: the schedule's editor, to plan it again
@@ -171,6 +187,11 @@ export function NotificationsHost({
         if (row.kind === 'first_part' && ticket && typeof row.data?.picture === 'string')
           requestPictureFocus(ticket, row.data.picture);
         if (row.kind === 'day_card') p.onOpenPage();
+        // the morning note: its block of Board AI leads to the page
+        else if (row.data?.board) openBoardAi();
+        // a wrong entry of the log: the Log tab, where the check says what it found
+        else if (row.targetKind === 'log' && row.projectId)
+          window.location.assign(buildLogLink(row.projectId, { filters: {}, entry: null }));
         else if (row.targetKind === 'canvas_thread' && typeof row.data?.canvasId === 'string')
           canvasRef.current.present({
             id: row.data.canvasId,

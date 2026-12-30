@@ -44,6 +44,15 @@ pub struct Fixture {
 /// Start a server with `FAKE_CLAUDE_MODE=assistant` (the autouse fixture of the Python files) and `extra` variables.
 /// None when the Rust server is not built (the test is skipped).
 pub async fn start(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
+    start_with(name, extra, false).await
+}
+
+/// [`start`] with a clock the test can move ([`Server::clock`]); the loops of the server then look once a second.
+pub async fn start_clocked(name: &str) -> Option<Fixture> {
+    start_with(name, &[], true).await
+}
+
+async fn start_with(name: &str, extra: &[(&str, &str)], clock: bool) -> Option<Fixture> {
     if !skip_unless_available(name) {
         return None;
     }
@@ -79,7 +88,7 @@ pub async fn start(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
         ("FAKE_CLAUDE_MODE".into(), "assistant".into()),
     ];
     env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-    let server = Server::start_with(Options { env, ..Options::default() }).await;
+    let server = Server::start_with(Options { env, clock, ..Options::default() }).await;
     let c = server.client();
     Some(Fixture { server, c, repo, tmp: root, ctl, set: Mutex::new(BTreeMap::new()), _dir: dir })
 }
@@ -476,6 +485,12 @@ fn prefixed_id() -> &'static Regex {
 /// `testkit` normalizer). Costs, durations and the folders of a run are not compared (they are the stand-in's and the
 /// machine's); see `scrub`.
 pub fn tidy(value: &Value) -> Value {
+    /// What follows the date in the id of a full round (`full-2026-12-29-<project>`).
+    fn of_a_full_round(id: &str) -> Option<&str> {
+        let (day, rest) = id.strip_prefix("full-")?.split_at_checked(10)?;
+        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+        rest.strip_prefix('-')
+    }
     fn sorted(v: &Value) -> Value {
         match v {
             Value::Object(m) => {
@@ -491,6 +506,9 @@ pub fn tidy(value: &Value) -> Value {
                     {
                         // the date of a board digest is the day the check runs
                         out.insert(k.clone(), Value::String("<day>".to_string()));
+                    } else if let Some(rest) = m[k].as_str().filter(|_| k == "id").and_then(of_a_full_round) {
+                        // and so is the date in the id of a full round
+                        out.insert(k.clone(), Value::String(format!("full-<day>-{rest}")));
                     } else {
                         out.insert(k.clone(), sorted(&m[k]));
                     }

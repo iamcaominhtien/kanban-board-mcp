@@ -68,7 +68,12 @@ pub async fn add_comment(
     let mut comments = loads(&ticket.comments)?;
     let comment_id = time::uuid4();
     let mentions = mention_ids(&text);
-    let notified = comment_recipients(session, &ticket, &comments, author, &mentions).await?;
+    // what Board AI writes by itself notifies nobody (issue #536)
+    let notified = if author == act::BOARD_AI {
+        Vec::new()
+    } else {
+        comment_recipients(session, &ticket, &comments, author, &mentions).await?
+    };
     let mut comment = Map::new();
     comment.insert("id".into(), json!(comment_id));
     comment.insert("text".into(), json!(text));
@@ -117,6 +122,11 @@ pub async fn delete_comment(
         if field(c, "id").as_str() == Some(comment_id) && !truthy(field(c, "deleted_at")) {
             put(c, "deleted_at", json!(now));
             record_doc_refs(&mut ticket, field(c, "text").as_str(), None, "a comment")?;
+            // only an Undo writes a line: the thread itself shows a comment a person deleted
+            if act::putting_back() {
+                let text = field(c, "text").clone();
+                act::record(&mut ticket.activity_log, "comment", text, Value::Null, Some(comment_id), None);
+            }
             break;
         }
     }

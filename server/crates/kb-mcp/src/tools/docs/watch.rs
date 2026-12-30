@@ -16,6 +16,12 @@ use crate::common::arg_text;
 /// Actions after which there is nothing left to listen to.
 const REMOVES_THE_TARGET: [&str; 2] = ["delete", "canvas_delete"];
 
+/// The page of the thread or comment a `docs_write` call names, when it names one. Read before the call runs: a comment
+/// that is deleted says nothing afterwards.
+pub(crate) async fn page_of_comment_call(args: &Map<String, Value>) -> Option<String> {
+    Change::before(args).await.page_of_comment
+}
+
 /// What a call was about, read from its arguments before it runs.
 pub struct Change {
     action: String,

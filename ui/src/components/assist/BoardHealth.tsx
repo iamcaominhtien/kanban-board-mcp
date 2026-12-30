@@ -1,96 +1,79 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { assistApi, useAssistState, useHealth } from '../../api/assist';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { assistApi, useAssistState, useBoardActions, useDesk, useHealth } from '../../api/assist';
+import { createBatcher } from '../../hooks/invalidationBatcher';
+import { topicsOf } from '../../hooks/invalidationTopics';
+import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
-import type { HealthConfig, Insight, InsightChip } from '../../types/assist';
-import { Toggle } from '../ai/aiUi';
+import type { BoardAction, BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
+import { AiBoardContext } from '../ai/aiUi';
+import { LogBrokenLine } from '../aiteam/LogBrokenLine';
+import { buildLogLink } from '../aiteam/logAddress';
+import { AskBar, BoardSettings, ChoseOff, DayLines, FirstLook, TeamsSay } from './BoardDesk';
 import { useAssist } from './AssistContext';
-import { BoardAiAvatar, DraftTag, TicketPill, usd } from './assistUi';
+import boardAiFace from '../../assets/boardai_work.webp';
+import { TicketPill } from './assistUi';
+import { AskOnce, kept, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
+import { useSuggestionAnswers } from './useSuggestionAnswers';
+import { PickButton } from './PickButton';
+import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
 import './assist.css';
-import { toggleNumber } from '../../utils/sorted';
+import './boardHealth.css';
 import { LineIcon } from '../ui/LineIcon';
 
-const KIND: Record<Insight['kind'], { label: string; bg: string; color: string }> = {
-  stuck: { label: 'Stuck', bg: '#FFF1E2', color: '#B4541A' },
-  wip: { label: 'WIP overload', bg: '#FDECEA', color: '#B23A28' },
-  chain: { label: 'Blocked chain', bg: '#FDECEA', color: '#B23A28' },
-  unassigned: { label: 'Unassigned', bg: '#EAF1FB', color: '#2F5FA8' },
-  at_risk: { label: 'At risk', bg: '#FFF1E2', color: '#B4541A' },
-  priority: { label: 'Priority', bg: '#F1EEFB', color: '#6B5BD2' },
-};
-
 const SEEN_KEY = (pid: string) => `kb-health-toast-${pid}`;
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** Text with ticket keys turned into pills. */
-export function WithPills({ text, prefix }: { text: string; prefix?: string }) {
+export function WithPills({ text, prefix, beforeOpen }: { text: string; prefix?: string; beforeOpen?: () => void }) {
   const re = new RegExp(`\\b(${prefix ?? '[A-Z][A-Z0-9]{1,5}'}-\\d+)\\b`, 'g');
   const parts: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (m.index > last) parts.push(text.slice(last, m.index));
-    parts.push(<TicketPill key={`${m.index}`} id={m[1]} />);
+    parts.push(<TicketPill key={`${m.index}`} id={m[1]} beforeOpen={beforeOpen} />);
     last = m.index + m[1].length;
   }
   if (last < text.length) parts.push(text.slice(last));
   return <>{parts}</>;
 }
 
-function Pills({ ids, red, max = 3 }: { ids: string[]; red?: boolean; max?: number }) {
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-      {ids.slice(0, max).map((id) => (
-        <TicketPill key={id} id={id} red={red} />
-      ))}
-      {ids.length > max && <span className="ai-muted">+{ids.length - max}</span>}
-    </div>
-  );
-}
+const SNOOZES = [
+  { id: '1', text: '1 hour' },
+  { id: '4', text: '4 hours' },
+  { id: '24', text: 'Until tomorrow' },
+  { id: '168', text: 'For a week' },
+];
 
-function SnoozeMenu({ onPick }: { onPick: (hours: number) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span style={{ position: 'relative' }}>
-      <button type="button" className="ai-btn ai-btn-sm" aria-label="Snooze" onClick={() => setOpen((v) => !v)}>
-        <LineIcon name="clock" size={13} /> <LineIcon name="chevronDown" size={12} />
-      </button>
-      {open && (
-        <div className="as-menu" style={{ right: 0, top: 34 }}>
-          {(
-            [
-              [1, '1 hour'],
-              [4, '4 hours'],
-              [24, 'Until tomorrow'],
-              [168, 'For a week'],
-            ] as const
-          ).map(([h, label]) => (
-            <button
-              key={h}
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onPick(h);
-              }}
-            >
-              Snooze {label.toLowerCase()}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
+const SLEEPS: Record<string, string> = {
+  '1': 'for 1 hour',
+  '4': 'for 4 hours',
+  '24': 'until tomorrow',
+  '168': 'for a week',
+};
 
-function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void }) {
+/** One finding: the ticket, one sentence, and Snooze and Dismiss (or Restore). */
+function InsightRow({
+  ins,
+  asked,
+  onChanged,
+  onLeave,
+}: {
+  ins: Insight;
+  /** A suggestion about its ticket waits above. */
+  asked: boolean;
+  /** Reads the list again; `said` is what happened to the finding. */
+  onChanged: (said?: string) => void;
+  onLeave: () => void;
+}) {
+  const ctx = useAssist();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const k = KIND[ins.kind];
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, said?: string) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      onChanged();
+      onChanged(said);
     } catch (e) {
       setError(extractError(e));
     } finally {
@@ -98,186 +81,475 @@ function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void })
     }
   };
   const restorable = ins.state === 'snoozed' || ins.state === 'dismissed';
+  const ticket = ins.ticketId;
+  const name = ticket ?? ins.title;
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: '130px 1fr',
-        gap: 12,
-        padding: '14px 18px',
-        borderTop: '1px solid #EDF1EE',
-      }}
-      data-testid={`insight-${ins.kind}`}
-    >
-      <div>
-        <span className="as-kind" style={{ background: k.bg, color: k.color }}>
-          {k.label}
-        </span>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.6 }}>
-              <WithPills text={ins.title} />
-            </div>
-            <div className="ai-hint" style={{ fontSize: 13 }}>
-              {ins.detail}
-            </div>
-          </div>
-          {restorable ? (
-            <button
-              type="button"
-              className="ai-btn ai-btn-sm"
-              disabled={busy}
-              onClick={() => void run(() => assistApi.insight(ins.id, 'restore'))}
-            >
-              Restore
-            </button>
-          ) : (
+    <li className="bh-row" data-testid={`insight-${ins.kind}`}>
+      <div className="bh-words">
+        <p>
+          {ticket && !ins.title.includes(ticket) && (
             <>
-              <SnoozeMenu onPick={(h) => void run(() => assistApi.insight(ins.id, 'snooze', h))} />
               <button
                 type="button"
-                className="ai-icobtn"
-                aria-label="Dismiss"
-                title="Dismiss"
-                disabled={busy}
-                onClick={() => void run(() => assistApi.insight(ins.id, 'dismiss'))}
+                className="bh-key"
+                title={`Open ${ticket}`}
+                onClick={() => {
+                  onLeave();
+                  ctx?.onOpenTicket(ticket);
+                }}
               >
-                <LineIcon name="close" size={14} />
-              </button>
+                {ticket}
+              </button>{' '}
             </>
           )}
-        </div>
-        {error && <div className="ai-error-text">{error}</div>}
+          <span className="bh-name">
+            <WithPills text={ins.title} beforeOpen={onLeave} />
+          </span>
+        </p>
+        <p className="bh-muted">
+          {ins.detail}
+          {asked && ' I ask above.'}
+        </p>
+        {error && <p className="bh-wrong">{error}</p>}
       </div>
-    </div>
+      {restorable ? (
+        <button
+          type="button"
+          className="bh-btn"
+          aria-label={`Restore: ${ins.title}`}
+          disabled={busy}
+          onClick={() => void run(() => assistApi.insight(ins.id, 'restore'))}
+        >
+          Restore
+        </button>
+      ) : (
+        <>
+          <PickButton
+            name="Snooze"
+            label={`Snooze: ${ins.title}`}
+            className="bh-btn"
+            options={SNOOZES}
+            onChoose={(h) =>
+              void run(() => assistApi.insight(ins.id, 'snooze', Number(h)), `${name} sleeps ${SLEEPS[h]}.`)
+            }
+          >
+            <LineIcon name="clock" size={13} /> Snooze
+          </PickButton>
+          <button
+            type="button"
+            className="bh-btn"
+            aria-label={`Dismiss: ${ins.title}`}
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => assistApi.insight(ins.id, 'dismiss'),
+                `${name} is dismissed. It comes back only if it gets worse.`,
+              )
+            }
+          >
+            Dismiss
+          </button>
+        </>
+      )}
+    </li>
   );
 }
 
-function ScheduleSettings({ projectId, cfg }: { projectId: string; cfg: HealthConfig }) {
-  const [error, setError] = useState<string | null>(null);
-  const save = async (health: Partial<HealthConfig>) => {
-    setError(null);
-    try {
-      await assistApi.updateSettings(projectId, { health });
-    } catch (e) {
-      setError(extractError(e));
-    }
-  };
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const row = (label: string, on: boolean, key: keyof HealthConfig) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <span style={{ flex: 1, fontSize: 13 }}>{label}</span>
-      <Toggle on={on} label={label} onChange={(v) => void save({ [key]: v })} />
-    </div>
-  );
+/** What the last full round has to say about itself: it failed, or it had to do without AI. */
+function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry: () => void; onConnect: () => void }) {
+  const retry = useRef<HTMLButtonElement>(null);
+  const last = lastFull(panel.rounds);
+  const failed = !!last?.error;
+
+  useEffect(() => {
+    if (failed) retry.current?.focus();
+  }, [failed]);
+
+  if (panel.paused && !failed) {
+    return (
+      <div className="bh-note bh-note-warn">
+        <LineIcon name="warning" size={13} />
+        <span>
+          This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.
+        </span>
+      </div>
+    );
+  }
+  if (!last?.endedAt) return null;
+  if (failed) {
+    // the AI part failed, or the round itself did: then nothing may have been counted
+    const why =
+      last.ai === 'used'
+        ? `Couldn't finish the AI part of the round at ${clockText(new Date(last.endedAt))}. What I counted is here. Nothing is lost.`
+        : last.error;
+    return (
+      <div className="bh-note bh-note-bad bh-note-in" role="alert">
+        <LineIcon name="warning" size={13} />
+        <span>{why}</span>
+        <button ref={retry} type="button" className="bh-link" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return <LeftOutNote panel={panel} ai={last.ai} onConnect={onConnect} />;
+}
+
+/** Why the last round did without AI, when that is something the person can act on or wait for. */
+function LeftOutNote({ panel, ai, onConnect }: { panel: HealthPanel; ai: BoardRound['ai']; onConnect: () => void }) {
+  // nothing to say once somebody has signed in: the next round can ask
+  if (ai === 'not_ready' && panel.notReady) {
+    // signing in helps, or something else is missing and the server says what
+    const other = panel.notReady.account ? null : panel.notReady.why;
+    return (
+      <div className="bh-note bh-note-warn">
+        <LineIcon name="warning" size={13} />
+        <span>
+          {other ? `${other} Until then I only count.` : 'No Claude account is connected, so I can only count.'}
+        </span>
+        {!other && (
+          <button type="button" className="bh-link" onClick={onConnect}>
+            Connect an account
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (ai === 'limit') {
+    const next = panel.nextFull ? new Date(panel.nextFull) : null;
+    return (
+      <div className="bh-note bh-note-warn">
+        <LineIcon name="warning" size={13} />
+        <span>
+          Held back by your limit. I counted without AI.
+          {next && ` It is tried again ${dayText(next)} at ${clockText(next)}.`}
+        </span>
+      </div>
+    );
+  }
+  return null;
+}
+
+/** The four numbers of the daily digest. */
+function Numbers({ digest }: { digest: NonNullable<HealthPanel['digest']> }) {
   return (
-    <div
-      style={{
-        padding: '14px 18px',
-        borderTop: '1px solid #EDF1EE',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}
-      data-testid="health-settings"
-    >
-      <div style={{ fontWeight: 700 }}>Schedule and delivery</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span className="ai-hint">Daily at</span>
-        <input
-          type="time"
-          className="ai-input"
-          style={{ width: 110 }}
-          defaultValue={cfg.time}
-          onBlur={(e) => void save({ time: e.target.value })}
-          aria-label="Time"
-        />
-        <div className="ai-seg">
-          {DAYS.map((d, i) => (
-            <button
-              key={d}
-              type="button"
-              className={cfg.days.includes(i) ? 'ai-seg-on' : ''}
-              onClick={() =>
-                void save({
-                  days: toggleNumber(cfg.days, i),
-                })
-              }
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-        <span className="ai-muted">{tz}</span>
-      </div>
-      <div className="as-label" style={{ margin: 0 }}>
-        Delivery
-      </div>
-      <div className="ai-hint">Board health panel · always</div>
-      {row('Badge on the sidebar item and a toast when new insights arrive', cfg.badgeToast, 'badgeToast')}
-      <div className="as-label" style={{ margin: 0 }}>
-        Noise controls
-      </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <label className="ai-hint">
-          Stuck after{' '}
-          <input
-            className="ai-input"
-            type="number"
-            min={1}
-            max={60}
-            style={{ width: 64 }}
-            defaultValue={cfg.stuckDays}
-            onBlur={(e) => void save({ stuckDays: Number(e.target.value) })}
-          />{' '}
-          days
-        </label>
-        <label className="ai-hint">
-          WIP limit{' '}
-          <input
-            className="ai-input"
-            type="number"
-            min={1}
-            max={20}
-            style={{ width: 64 }}
-            defaultValue={cfg.wipLimit}
-            onBlur={(e) => void save({ wipLimit: Number(e.target.value) })}
-          />{' '}
-          per person
-        </label>
-        <label className="ai-hint">
-          At most{' '}
-          <input
-            className="ai-input"
-            type="number"
-            min={1}
-            max={20}
-            style={{ width: 64 }}
-            defaultValue={cfg.maxInsights}
-            onBlur={(e) => void save({ maxInsights: Number(e.target.value) })}
-          />{' '}
-          insights a day, highest impact first
-        </label>
-      </div>
-      {row('A dismissed insight returns only if it gets worse', cfg.returnIfWorse, 'returnIfWorse')}
-      {row('Send a weekend digest', cfg.weekend, 'weekend')}
-      {error && <div className="ai-error-text">{error}</div>}
-    </div>
+    <section className="bh-section" data-testid="health-digest">
+      <h3 className="bh-h">Yesterday in numbers</h3>
+      <dl className="bh-facts">
+        {(
+          [
+            ['Done', digest.done.length],
+            ['In progress', digest.inProgress.length],
+            ['Blocked', digest.blocked.length],
+            ['Docs pages out of date', digest.stalePages ?? 0],
+          ] as const
+        ).map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
-/** Board health panel with the standup digest and insights; each insight: Snooze, Dismiss (D). */
+type Tab = 'needs' | 'snoozed' | 'dismissed';
+
+/** "1 snoozed, 2 dismissed", which opens those lists. */
+function HiddenFindings({ panel, onTab }: { panel: HealthPanel; onTab: (tab: Tab) => void }) {
+  const hidden = (
+    [
+      ['snoozed', panel.snoozed.length],
+      ['dismissed', panel.dismissed.length],
+    ] as const
+  ).filter(([, n]) => n > 0);
+  if (!hidden.length) return null;
+  return (
+    <p>
+      {hidden.map(([tab, n], i) => (
+        <span key={tab}>
+          {i > 0 && ', '}
+          <button type="button" className="bh-why" onClick={() => onTab(tab)}>
+            {n} {tab}
+          </button>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** When the person looked at the desk before this time; a first look shows the last day. */
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Notes the visit and returns where "Done for you" starts: the person's visit before this one. Null until the answer
+ * is there, so that nothing is read with the visit that was just noted.
+ */
+function useVisit(projectId: string): string | null {
+  const [since, setSince] = useState<string | null>(null);
+  const noted = useRef<string>('');
+  useEffect(() => {
+    if (!projectId || noted.current === projectId) return;
+    noted.current = projectId;
+    const dayAgo = () => new Date(Date.now() - DAY_MS).toISOString();
+    assistApi.visit(projectId).then(
+      (seen) => setSince(seen.since ?? dayAgo()),
+      () => setSince(dayAgo()),
+    );
+  }, [projectId]);
+  return since;
+}
+
+/** How long "Checked just now" stands. */
+const NEWS_MS = 10000;
+
+/**
+ * How many suggestions a full round brought while the page was open, for ten seconds after it ended. `end`: when the
+ * last full round ended; undefined while that is not known.
+ */
+function useNews(items: BoardAction[] | undefined, end: string | null | undefined): number {
+  const seen = useRef<{ ids: Set<string>; end: string | null } | null>(null);
+  const [news, setNews] = useState(0);
+  useEffect(() => {
+    if (!items || end === undefined) return;
+    const ids = items.filter((i) => i.state === 'suggested').map((i) => i.id);
+    const was = seen.current;
+    const fresh = was ? ids.filter((id) => !was.ids.has(id)).length : 0;
+    // suggestions are written before their round ends: they are held against what was there at the end before
+    if (was && (was.end === end || !fresh)) return;
+    seen.current = { ids: new Set(ids), end };
+    if (fresh) setNews(fresh);
+  }, [items, end]);
+  useEffect(() => {
+    if (!news) return;
+    const timer = setTimeout(() => setNews(0), NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [news]);
+  return news;
+}
+
+const newsText = (news: number) =>
+  `Checked just now. ${news} new ${news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.`;
+
+/**
+ * A held Enter presses one button of the page, not also the one that takes its place: opening, answering and
+ * going on to the next suggestion move the focus to a button each time.
+ */
+function pressOnce(e: Event) {
+  const { key, repeat, target } = e as KeyboardEvent;
+  if (repeat && key === 'Enter' && target instanceof HTMLButtonElement) e.preventDefault();
+}
+
+/** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
+function headingKey(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const page = (e.currentTarget as HTMLElement).closest('dialog');
+  const key = e.key.toLowerCase();
+  // the newest row may have nothing to undo: the first one that has
+  const row =
+    key === 'u'
+      ? page?.querySelector<HTMLElement>('[data-row="done"] [data-key="u"]')?.closest<HTMLElement>('[data-row]')
+      : page?.querySelector<HTMLElement>('[data-row="ask"]');
+  if (!row) return;
+  if (key === 'arrowdown') {
+    // the answer of the row first: a ticket key stands before it in the row
+    (row.querySelector<HTMLButtonElement>('[data-key="y"]') ?? row.querySelector('button'))?.focus();
+  } else if (key === 'y' || key === 'n' || key === 'u') {
+    row.querySelector<HTMLButtonElement>(`[data-key="${key}"]:not([data-leads])`)?.click();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+/** Whether the board has nothing to tell yet: no full round, and no look found anything. */
+function noneYet(panel: HealthPanel): boolean {
+  return !lastFull(panel.rounds) && !panel.digest && !panel.needsAction.length;
+}
+
+/** What the body of the panel shows while the settings are closed. */
+function PanelBody({
+  panel,
+  tab,
+  running,
+  onChanged,
+  onRetry,
+  onConnect,
+  onLeave,
+  cards,
+  asked,
+  desk,
+  onTab,
+  onSettings,
+  counted,
+  news,
+}: {
+  panel: HealthPanel;
+  /** The suggestions a round just brought. */
+  news: number;
+  /** "Check the board now" was pressed on a board that is off. */
+  counted: boolean;
+  tab: Tab;
+  running: boolean;
+  /** What Board AI did and asks, above the numbers. */
+  cards: ReactNode;
+  /** The tickets a suggestion waits for. */
+  asked: ReadonlySet<string>;
+  /** Today, the teams and the choice. */
+  desk: Desk;
+  onTab: (tab: Tab) => void;
+  onSettings: () => void;
+  onChanged: () => void;
+  onRetry: () => void;
+  onConnect: () => void;
+  /** Closes the panel, which lies over the ticket a row opens. */
+  onLeave: () => void;
+}) {
+  const placed = useRef<string[]>([]);
+  const rows = kept(
+    { needs: panel.needsAction, snoozed: panel.snoozed, dismissed: panel.dismissed }[tab],
+    placed.current,
+  );
+  useEffect(() => {
+    placed.current = rows.map((row) => row.id);
+  });
+  const [said, setSaid] = useState<string | null>(null);
+  const off = desk.mode === 'off' && !!desk.chosen;
+  const findings = useRef<HTMLElement>(null);
+  // the button of a finding goes with its row: the focus stays in the list
+  useEffect(() => {
+    if (said && document.activeElement === document.body) findings.current?.querySelector('button')?.focus();
+  }, [said, panel.needsAction]);
+  const nothingYet = noneYet(panel) && !running;
+  const list = (
+    <ul className="bh-rows">
+      {rows.map((ins) => (
+        <InsightRow
+          key={ins.id}
+          ins={ins}
+          asked={tab === 'needs' && !!ins.ticketId && asked.has(ins.ticketId)}
+          onChanged={(words) => {
+            setSaid(words ?? null);
+            onChanged();
+          }}
+          onLeave={onLeave}
+        />
+      ))}
+    </ul>
+  );
+  if (tab !== 'needs') {
+    return (
+      <section className="bh-section">
+        <button type="button" className="bh-why" onClick={() => onTab('needs')}>
+          Back to today
+        </button>
+        {rows.length ? list : <p className="bh-muted">No {tab} insights.</p>}
+      </section>
+    );
+  }
+  let found: ReactNode = (
+    <section className="bh-section" ref={findings}>
+      <div className="bh-top">
+        <h3 className="bh-h">What I found</h3>
+        <span className="bh-count" data-testid="found-count">
+          {panel.foundTotal ? `${rows.length} of ${panel.foundTotal}` : rows.length}
+        </span>
+      </div>
+      {said && <output className="bh-small-text bh-name bh-line">{said}</output>}
+      {rows.length ? list : <p className="bh-muted">Nothing is stuck, late or missing.</p>}
+      <HiddenFindings panel={panel} onTab={onTab} />
+    </section>
+  );
+  if (nothingYet) {
+    found = (
+      <section className="bh-section">
+        <h3 className="bh-h">Nothing to show yet</h3>
+        <p>Press “Check the board now” when you do not want to wait.</p>
+      </section>
+    );
+  }
+  if (off && !counted) found = <ChoseOff desk={desk} onSettings={onSettings} />;
+  return (
+    <>
+      <DayLines desk={desk} />
+      {off && counted && (
+        <output className="bh-small-text bh-name">Counted just now, without AI. Nothing was changed.</output>
+      )}
+      {!off && desk.chosen && desk.aiOn === false && (
+        <div className="bh-note bh-note-warn" data-testid="no-ai">
+          <LineIcon name="warning" size={13} />
+          <span>AI help with the round is off. I count what is stuck and late, and I do not tag or link.</span>
+          <button type="button" className="bh-link" onClick={onSettings}>
+            Turn it on in Settings
+          </button>
+        </div>
+      )}
+      {running && <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>}
+      {!running && !off && (
+        <>
+          <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} />
+          <p className="bh-when">
+            {/* on the same line, so that what is read below does not move */}
+            {whenText(panel)} {news > 0 && <output>{newsText(news)}</output>}
+          </p>
+        </>
+      )}
+      {cards}
+      {found}
+      <TeamsSay desk={desk} onLeave={onLeave} />
+      {!off && panel.digest && <Numbers digest={panel.digest} />}
+    </>
+  );
+}
+
+/** How long the settings take to close. */
+const CLOSE_MS = 180;
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+/**
+ * The page "Board AI": today in three lines, what needs a yes, what was done, what the teams say and what was found,
+ * with the settings of its round. Before somebody chose for the project it shows the first look.
+ */
 export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   const ctx = useAssist();
   const projectId = ctx?.projectId ?? '';
-  const st = useAssistState(projectId);
+  const { openAiTab } = useContext(AiBoardContext);
   const panel = useHealth(projectId);
-  const [tab, setTab] = useState<'needs' | 'snoozed' | 'dismissed'>('needs');
-  const [settings, setSettings] = useState(false);
-  const [running, setRunning] = useState(false);
+  const actions = useBoardActions(projectId);
+  const refetchActions = actions.refetch;
+  const since = useVisit(projectId);
+  const desk = useDesk(projectId, since);
+  const refetchDesk = desk.refetch;
+  // a yes, a no and an undo change the lines of today too
+  const reread = useCallback(async () => {
+    await Promise.all([refetchActions(), refetchDesk()]);
+  }, [refetchActions, refetchDesk]);
+  const answers = useSuggestionAnswers(reread);
+  const { openId, asking, close: closeSuggestion, cancelAsk } = answers;
+  const [tab, setTab] = useState<Tab>('needs');
+  const [settings, setSettings] = useState<'closed' | 'open' | 'closing'>('closed');
+  const [pressing, setPressing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [counted, setCounted] = useState(false);
+  // what had the focus before the page: it gets it back
+  const [asker] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      const free = !document.activeElement || document.activeElement === document.body;
+      if (free && asker instanceof HTMLElement && asker.isConnected) asker.focus();
+    },
+    [asker],
+  );
+  const retry = useRef<HTMLButtonElement>(null);
+  const loadFailed = (!panel.data && panel.isError) || (!desk.data && desk.isError);
+  useEffect(() => {
+    if (loadFailed) retry.current?.focus();
+  }, [loadFailed]);
+  const news = useNews(actions.data?.items, panel.data && (lastFull(panel.data.rounds)?.endedAt ?? null));
+  const heading = useRef<HTMLHeadingElement>(null);
+  const gear = useRef<HTMLButtonElement>(null);
+  const refetch = panel.refetch;
 
   useEffect(() => {
     if (!projectId) return;
@@ -289,190 +561,351 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
     }
   }, [projectId]);
 
+  useEffect(() => {
+    const title = heading.current;
+    const page = title?.closest('dialog');
+    title?.addEventListener('keydown', headingKey);
+    page?.addEventListener('keydown', pressOnce);
+    return () => {
+      title?.removeEventListener('keydown', headingKey);
+      page?.removeEventListener('keydown', pressOnce);
+    };
+  }, []);
+
+  useEffect(() => {
+    // the heading takes the focus, unless "Try again" already has it
+    const dialog = heading.current?.closest('dialog');
+    if (!dialog?.contains(document.activeElement)) heading.current?.focus();
+  }, []);
+
+  // a round that starts or ends somewhere else shows at once
+  useEffect(
+    () =>
+      subscribeSSE((data) => {
+        if (!data.includes(projectId)) return;
+        if (data.includes('board_ai.round')) void refetch();
+        // a round writes its suggestions before it ends, and another window may answer one
+        if (data.includes('board_ai.round') || data.includes('board_ai.action')) void reread();
+      }),
+    [projectId, refetch, reread],
+  );
+
+  // while a suggestion is open, a change of a ticket can change what it says; such an announcement names no project,
+  // and a run sends many
+  useEffect(() => {
+    if (!openId) return;
+    const burst = createBatcher(() => void refetchActions());
+    const stop = subscribeSSE((data) => {
+      if (topicsOf(data)?.includes('tickets')) burst.push(['tickets']);
+    });
+    return () => {
+      burst.cancel();
+      stop();
+    };
+  }, [openId, refetchActions]);
+
+  useEffect(() => {
+    if (settings !== 'closing') return;
+    const timer = setTimeout(() => setSettings('closed'), reducedMotion() ? 0 : CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [settings]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Esc closes what lies on top: the question, the open suggestion, the settings, then the panel
+      if (asking) return cancelAsk();
+      if (openId) return closeSuggestion();
+      if (settings !== 'open') return onClose();
+      gear.current?.focus();
+      setSettings('closing');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [settings, onClose, asking, openId, cancelAsk, closeSuggestion]);
+
   const p = panel.data;
-  const list = tab === 'needs' ? p?.needsAction : tab === 'snoozed' ? p?.snoozed : p?.dismissed;
-  const updated = p?.digest ? new Date(p.digest.createdAt) : null;
+  const running = pressing || isRunning(p?.rounds ?? []);
+  const opened = actions.data?.items.find((i) => i.id === openId);
+  const nextUp = actions.data?.items.find((i) => i.id !== openId && i.state === 'suggested');
+  const asked = new Set(waiting(actions.data, answers).map((i) => i.ticketId));
+  const d = desk.data;
+  const firstLook = !!d && d.chosen === null;
+
+  const logHref = buildLogLink(projectId, { filters: { member: 'board-ai' }, entry: null });
+  const check = async () => {
+    if (running) return;
+    setPressing(true);
+    setSettings('closed');
+    setTab('needs');
+    closeSuggestion();
+    setError(null);
+    try {
+      await assistApi.runHealth(projectId);
+      await Promise.all([refetch(), reread()]);
+      setCounted(desk.data?.mode === 'off');
+    } catch (e) {
+      setError(extractError(e));
+    } finally {
+      setPressing(false);
+    }
+  };
+
   return (
-    <div className="ai-overlay" style={{ zIndex: 1050 }} onClick={onClose} role="presentation">
-      <div
-        className="ai-modal ai-root"
-        style={{ width: 'min(960px, 94vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label="Board health"
+    <div
+      className="ai-overlay"
+      // the page stands beside the chat while there is room for both, as the ticket window does
+      style={{ zIndex: 1050, paddingRight: 'calc(20px + var(--as-chat-w, 0px))' }}
+      // only a click beside the page closes it
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="presentation"
+    >
+      {/* not modal: the chat beside it stays usable, and what closes on a key knows it by data-over-board */}
+      <dialog
+        open
+        className="ai-modal ai-root bh-panel"
+        aria-label="Board AI"
         data-testid="board-health"
+        data-over-board
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            padding: '16px 18px',
-            borderBottom: '1px solid #EDF1EE',
-          }}
-        >
-          <BoardAiAvatar size={34} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>Board health</div>
-            <div className="ai-muted" style={{ fontSize: 12 }}>
-              {updated
-                ? `Updated ${updated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} ${
-                    updated.toDateString() === new Date().toDateString() ? 'today' : updated.toLocaleDateString()
-                  }`
-                : 'Not checked yet'}{' '}
-              · {p?.boardAi ?? 'Board AI'} · {ctx?.projectName}
-            </div>
+        <header className="bh-head">
+          <span className="bh-face" aria-hidden="true">
+            <img src={boardAiFace} alt="" />
+          </span>
+          <div className="bh-title">
+            <h2 ref={heading} tabIndex={-1}>
+              Board AI
+            </h2>
+            <p>
+              {p && `${updatedText(noneYet(p) ? [] : p.rounds)} · `}
+              {p?.boardAi ?? 'Board AI'} · {ctx?.projectName}
+            </p>
           </div>
-          {(
-            [
-              ['needs', `Needs action ${p?.needsAction.length ?? 0}`],
-              ['snoozed', `Snoozed ${p?.snoozed.length ?? 0}`],
-              ['dismissed', `Dismissed ${p?.dismissed.length ?? 0}`],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className="ai-btn ai-btn-sm"
-              style={
-                tab === k ? { borderColor: '#2E6F40', background: '#F1F8F3', color: '#1E2A22' } : { borderRadius: 999 }
-              }
-              onClick={() => setTab(k)}
-            >
-              {label}
+          <div className="bh-tools">
+            {/* the first look is a page of its own: nothing but its three choices and the way out */}
+            {!firstLook && (
+              <>
+                <button
+                  type="button"
+                  className={settings !== 'open' ? 'bh-small is-here' : 'bh-small'}
+                  aria-current={settings !== 'open' ? 'page' : undefined}
+                  onClick={() => {
+                    setTab('needs');
+                    setSettings('closed');
+                    closeSuggestion();
+                  }}
+                >
+                  Today
+                </button>
+                <a className="bh-small" href={logHref}>
+                  Log
+                </a>
+                {p?.usesPlan && <span className="bh-plan">Uses your Claude plan</span>}
+                <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
+                  {running && <span className="bh-spin" aria-hidden="true" />}
+                  {running ? 'Checking the board' : 'Check the board now'}
+                </button>
+                <button
+                  ref={gear}
+                  type="button"
+                  className="bh-small"
+                  aria-expanded={settings === 'open'}
+                  onClick={() => {
+                    closeSuggestion();
+                    setSettings((v) => (v === 'open' ? 'closing' : 'open'));
+                  }}
+                >
+                  Settings
+                </button>
+              </>
+            )}
+            <button type="button" className="bh-small" onClick={onClose}>
+              Close
             </button>
-          ))}
-          <button
-            type="button"
-            className="ai-btn ai-btn-sm"
-            disabled={running}
-            onClick={async () => {
-              setRunning(true);
-              setError(null);
-              try {
-                await assistApi.runHealth(projectId);
-                await panel.refetch();
-              } catch (e) {
-                setError(extractError(e));
-              } finally {
-                setRunning(false);
-              }
-            }}
-          >
-            {running ? 'Checking…' : 'Check now'}
-          </button>
-          <button
-            type="button"
-            className="ai-icobtn"
-            aria-label="Schedule and noise controls"
-            onClick={() => setSettings((v) => !v)}
-          >
-            <LineIcon name="settings" size={14} />
-          </button>
-          <button type="button" className="ai-icobtn" aria-label="Close" onClick={onClose}>
-            <LineIcon name="close" size={14} />
-          </button>
-        </div>
-        <div style={{ overflowY: 'auto', flex: 1 }}>
-          {settings && p && <ScheduleSettings projectId={projectId} cfg={p.schedule} />}
-          {p?.digest && tab === 'needs' && (
+          </div>
+        </header>
+        {/* outside the part that scrolls, so that a failed press or save is seen */}
+        {error && (
+          <p className="bh-wrong bh-failed" role="alert">
+            {error}
+          </p>
+        )}
+        {!firstLook && settings === 'closed' && !opened && (
+          <LogBrokenLine projectId={projectId} className="bh-failed" />
+        )}
+        <div className="bh-body">
+          {p && settings !== 'closed' && (
             <div
-              style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}
-              data-testid="health-digest"
+              className={settings === 'closing' ? 'bh-schedule is-closing' : 'bh-schedule'}
+              data-testid="health-settings"
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontWeight: 700 }}>
-                  <LineIcon name="sparkle" size={13} /> Standup summary ·{' '}
-                  {new Date(p.digest.day).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
-                </span>
-                {p.digest.text && <DraftTag>AI summary</DraftTag>}
-                <span style={{ flex: 1 }} />
-                <span className="as-cost">
-                  {st.data?.boardAi.metered ? usd(p.digest.cost) : 'Not metered'} · {p.digest.tickets} tickets
-                </span>
+              <div>
+                <BoardSettings
+                  projectId={projectId}
+                  mode={d?.mode ?? null}
+                  cfg={p.schedule}
+                  nextFull={p.nextFull}
+                  canChange={actions.data?.canChange ?? false}
+                  onSaved={async () => {
+                    await Promise.all([refetch(), refetchDesk()]);
+                  }}
+                  onError={setError}
+                />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-                {(
-                  [
-                    ['Done yesterday', p.digest.done, '#2E6F40', false],
-                    ['In progress', p.digest.inProgress, '#3B6FB6', false],
-                    ['Blocked', p.digest.blocked, '#C4432A', true],
-                  ] as const
-                ).map(([label, ids, color, red]) => (
-                  <div key={label} className="as-tile">
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                      <span style={{ fontSize: 26, fontWeight: 800, color }}>{ids.length}</span>
-                      <span style={{ fontSize: 14 }}>{label}</span>
-                    </div>
-                    <Pills ids={[...ids]} red={red} />
-                  </div>
-                ))}
-              </div>
-              {p.digest.text && (
-                <div className="ai-hint" style={{ fontSize: 13 }}>
-                  {p.digest.text}
-                </div>
-              )}
-              {!!p.digest.docs?.length && (
-                <div className="as-tile" data-testid="health-digest-docs">
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Docs that may be out of date</div>
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
-                    {p.digest.docs.map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
           )}
-          {!p?.digest && tab === 'needs' && (
-            <div className="ai-hint" style={{ padding: '14px 18px' }}>
-              The first check runs at {p?.schedule.time ?? '09:00'} on the chosen days, or press Check now.
-            </div>
+          {opened && settings === 'closed' && (
+            <SuggestionOpen
+              key={opened.id}
+              next={nextUp}
+              item={opened}
+              canChange={actions.data?.canChange ?? false}
+              paused={p?.paused ?? false}
+              updatedAt={actions.dataUpdatedAt}
+              answers={answers}
+              onLeave={onClose}
+              onSettings={() => {
+                closeSuggestion();
+                setSettings('open');
+              }}
+            />
           )}
-          {list?.map((ins) => (
-            <InsightRow key={ins.id} ins={ins} onChanged={() => void panel.refetch()} />
-          ))}
-          {list && !list.length && (
-            <div className="ai-muted" style={{ padding: '18px' }}>
-              {tab === 'needs' ? 'Nothing needs attention right now.' : `No ${tab} insights.`}
-            </div>
+          {firstLook && settings === 'closed' && (
+            <FirstLook
+              projectId={projectId}
+              canChange={d.canChange}
+              noTeam={d.noTeam}
+              nextFull={d.day.nextFull}
+              onChosen={async () => {
+                await Promise.all([refetch(), refetchDesk()]);
+                // the button that was pressed goes with the first look
+                heading.current?.focus();
+              }}
+            />
           )}
-          {error && (
-            <div className="ai-error-text" style={{ padding: '0 18px 14px' }}>
-              {error}
+          {/* held until the desk answered: a board nobody chose for starts with the first look */}
+          {p && d && settings === 'closed' && !opened && !firstLook && (
+            <PanelBody
+              desk={d}
+              counted={counted}
+              news={news}
+              onTab={setTab}
+              onSettings={() => setSettings('open')}
+              asked={asked}
+              cards={
+                !actions.data && (actions.isError || actions.isPending) ? (
+                  <SuggestionsAbsent failed={actions.isError} onRetry={() => void refetchActions()} />
+                ) : (
+                  <SuggestionCards
+                    data={actions.data}
+                    checked={!!lastFull(p.rounds)?.endedAt}
+                    paused={p.paused ?? false}
+                    updatedAt={actions.dataUpdatedAt}
+                    answers={answers}
+                    onLeave={onClose}
+                    onSettings={() => setSettings('open')}
+                    since={since ?? undefined}
+                    logHref={logHref}
+                    off={d.mode === 'off' && !!d.chosen}
+                  />
+                )
+              }
+              panel={p}
+              tab={tab}
+              running={running}
+              onChanged={() => void refetch()}
+              onRetry={() => void check()}
+              onLeave={onClose}
+              onConnect={() => {
+                onClose();
+                openAiTab?.('accounts');
+              }}
+            />
+          )}
+          {loadFailed && (
+            <div className="bh-note bh-note-bad" role="alert">
+              <LineIcon name="warning" size={13} />
+              <span>Couldn&apos;t load Board AI. {extractError(panel.error ?? desk.error)}</span>
+              <button
+                ref={retry}
+                type="button"
+                className="bh-link"
+                onClick={() => void Promise.all([refetch(), refetchDesk()])}
+              >
+                Try again
+              </button>
             </div>
           )}
         </div>
-      </div>
+        {d && !firstLook && settings === 'closed' && (
+          <AskBar
+            onAsk={(text) => {
+              onClose();
+              // from the desk a new chat opens, about this project
+              ctx?.ask({ scope: 'project', text, fresh: true });
+            }}
+          />
+        )}
+        {asking && <AskOnce asking={asking} answers={answers} />}
+      </dialog>
     </div>
   );
 }
 
-/** "Board health is ready" toast with Open Board health and Snooze all (F3). */
+/** "Board AI checked the board" toast with what it counted, Open and Snooze all; gone after ten seconds. */
 export function BoardHealthToast() {
   const ctx = useAssist();
   const projectId = ctx?.projectId ?? '';
   const st = useAssistState(projectId);
-  const [hidden, setHidden] = useState(false);
+  // the round whose toast was closed: the next round brings its own
+  const [closed, setClosed] = useState<string | null>(null);
   const last = st.data?.lastCheck ?? null;
   const unseen = st.data?.unseenInsights ?? 0;
   const enabled = !!st.data?.health.badgeToast;
+  const answered = !!st.data;
+  // a full round that found nothing new is over with: what a later look finds brings no toast
+  useEffect(() => {
+    if (!answered || !last || unseen) return;
+    try {
+      const seen = localStorage.getItem(SEEN_KEY(projectId));
+      if (!seen || seen < last) localStorage.setItem(SEEN_KEY(projectId), last);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [answered, projectId, last, unseen]);
   let seenAt: string | null = null;
   try {
     seenAt = localStorage.getItem(SEEN_KEY(projectId));
   } catch {
     seenAt = null;
   }
-  if (!ctx || ctx.healthOpen || !enabled || hidden || !last || !unseen || (seenAt && seenAt >= last)) return null;
-  const done = () => {
+  const shown =
+    !!ctx &&
+    !ctx.healthOpen &&
+    enabled &&
+    !!last &&
+    closed !== `${projectId}:${last}` &&
+    !!unseen &&
+    !(seenAt && seenAt >= last);
+  // only the line of counts is read from the desk
+  const [since] = useState(() => new Date().toISOString());
+  const desk = useDesk(projectId, shown ? since : null);
+  const done = useCallback(() => {
     try {
-      localStorage.setItem(SEEN_KEY(projectId), last);
+      if (last) localStorage.setItem(SEEN_KEY(projectId), last);
     } catch {
       /* storage unavailable */
     }
-    setHidden(true);
-  };
+    setClosed(`${projectId}:${last}`);
+  }, [projectId, last]);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(done, NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [shown, done]);
+  if (!ctx || !shown) return null;
   return (
     <div
       className="ai-root as-tile"
@@ -492,9 +925,9 @@ export function BoardHealthToast() {
           <LineIcon name="check" size={14} />
         </span>
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 700 }}>Board health is ready</div>
+          <div style={{ fontWeight: 700 }}>Board AI checked the board</div>
           <div className="ai-hint">
-            {unseen} thing{unseen !== 1 ? 's need' : ' needs'} attention. Nothing has been changed.
+            {desk.data?.line ?? `${unseen} thing${unseen !== 1 ? 's need' : ' needs'} attention.`}
           </div>
         </div>
         <button type="button" className="ai-icobtn" aria-label="Close" onClick={done}>
@@ -510,7 +943,7 @@ export function BoardHealthToast() {
             ctx.setHealthOpen(true);
           }}
         >
-          Open Board health
+          Open
         </button>
         <button
           type="button"

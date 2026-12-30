@@ -14,10 +14,11 @@
 mod common;
 
 use kb_assist::assistant::chat::{self, NewChat, SendOpts};
-use kb_assist::assistant::{engine, health, settings};
+use kb_assist::assistant::{engine, health, round, settings};
 use kb_db::database;
 use kb_db::entities::{ai_run, ai_usage, ticket};
-use kb_db::sea_orm::EntityTrait;
+use kb_db::sea_orm::ActiveValue::Set;
+use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
 
 const BY: &str = "user";
@@ -123,6 +124,8 @@ async fn test_board_health_keeps_insights() {
     let _guard = common::init().await;
     let (pid, _team) = common::board().await;
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    // critical and nobody has it: a finding of the rules, so the AI is told about the ticket
+    make_critical(&tid).await;
     let insight = json!({
         "kind": "stuck",
         "ticket_id": tid,
@@ -132,18 +135,23 @@ async fn test_board_health_keeps_insights() {
     });
     common::fake(&[(
         "FAKE_CLAUDE_ASSISTANT_JSON",
-        &json!({"insights": [insight], "summary": "One ticket is stuck."}).to_string(),
+        &json!({"order": [], "insights": [insight], "summary": "One ticket is stuck."}).to_string(),
     )]);
+    ai_on(&pid).await;
     let p = health::check(&pid, BY).await.expect("the check");
-    assert!(p["needs_action"].as_array().expect("list").len() == 1 && p["unseen"] == 1);
+    assert!(p["needs_action"].as_array().expect("list").len() == 2 && p["unseen"] == 2, "{p:?}");
     assert_eq!(p["digest"]["text"], "One ticket is stuck.");
+    let kinds: Vec<&str> =
+        p["needs_action"].as_array().expect("list").iter().map(|i| i["kind"].as_str().expect("kind")).collect();
+    assert_eq!(kinds, ["stuck", "unassigned"]);
     let iid = p["needs_action"][0]["id"].as_str().expect("id").to_string();
     let s = database::session();
     assert_eq!(health::chips(&s, &pid).await.expect("chips")[0]["ticket_id"], tid.as_str());
     let again = health::check(&pid, BY).await.expect("the check again");
     let ids: Vec<&str> =
         again["needs_action"].as_array().expect("list").iter().map(|i| i["id"].as_str().expect("id")).collect();
-    assert_eq!(ids, [iid.as_str()]);
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&iid.as_str()), "{again:?}");
     health::mark_seen(&s, &pid).await.expect("seen");
     assert_eq!(health::panel(&s, &pid).await.expect("panel")["unseen"], 0);
     assert_eq!(health::set_state(&s, &iid, "snooze", 2).await.expect("snooze")["state"], "snoozed");
@@ -151,8 +159,45 @@ async fn test_board_health_keeps_insights() {
     // the route answers 410 for this code
     let act = health::set_state(&s, &iid, "act", 24).await.expect_err("drafts are gone");
     assert!(act.code() == Some("gone") && kb_assist::assistant::errors::status("gone") == Some(410));
-    common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &json!({"insights": []}).to_string())]);
-    assert_eq!(health::check(&pid, BY).await.expect("the check")["needs_action"], json!([]));
+    let empty = json!({"order": [], "insights": [], "summary": "Nothing."});
+    common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &empty.to_string())]);
+    // nothing new since the last round: the AI is not asked again, so what it found stays
+    let quiet = health::check(&pid, BY).await.expect("the check");
+    assert_eq!(quiet["rounds"][0]["ai"], "nothing_new");
+    assert_eq!(quiet["needs_action"].as_array().expect("list").len(), 2);
+    touch(&tid).await;
+    let asked = health::check(&pid, BY).await.expect("the check after a change");
+    assert_eq!(asked["rounds"][0]["ai"], "used");
+    let left = asked["needs_action"].as_array().expect("list");
+    assert!(left.len() == 1 && left[0]["kind"] == "unassigned", "{asked:?}");
+}
+
+async fn make_critical(ticket_id: &str) {
+    let session = database::session();
+    let row = ticket::Entity::find_by_id(ticket_id).one(&session).await.expect("read").expect("ticket");
+    let mut row = row.into_active_model();
+    row.priority = Set("critical".to_string());
+    row.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
+}
+
+/// Lets AI help with the project's round (it is off until someone turns it on).
+async fn ai_on(project_id: &str) {
+    let session = database::session();
+    let mut cfg = round::config::stored(&session, project_id).await.expect("settings");
+    cfg.insert("ai".into(), json!(true));
+    round::config::save(&session, project_id, cfg).await.expect("save");
+    session.commit().await.expect("commit");
+}
+
+/// A person changes the ticket: something new for the next round.
+async fn touch(ticket_id: &str) {
+    let session = database::session();
+    let row = ticket::Entity::find_by_id(ticket_id).one(&session).await.expect("read").expect("ticket");
+    let mut row = row.into_active_model();
+    row.updated_at = Set(kb_base::time::now_iso());
+    row.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
 }
 
 #[tokio::test]

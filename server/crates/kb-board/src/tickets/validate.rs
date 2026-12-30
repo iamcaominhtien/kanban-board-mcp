@@ -133,7 +133,7 @@ pub(crate) fn clean_title(value: Option<&str>) -> Result<String, Error> {
 }
 
 /// Accept an ISO date (or datetime); empty/None clears the field.
-pub(crate) fn clean_date(value: Option<&str>, label: &str) -> Result<Option<String>, Error> {
+pub fn clean_date(value: Option<&str>, label: &str) -> Result<Option<String>, Error> {
     let raw = pytext::strip(value.unwrap_or(""));
     if raw.is_empty() {
         return Ok(None);

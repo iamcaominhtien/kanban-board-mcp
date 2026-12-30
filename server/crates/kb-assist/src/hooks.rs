@@ -21,7 +21,7 @@ use kb_db::sea_orm::DbErr;
 use kb_docs::hooks::{AssignHook, DocsAiHook, RunBrief, TicketBrief};
 use serde_json::{Map, Value, json};
 
-use crate::assistant::docs;
+use crate::assistant::{checkin, docs};
 use crate::docs_ai::errors::Error;
 use crate::docs_ai::handoff::{self, SendOpts};
 use crate::docs_ai::jobs::{self, NewJob};
@@ -95,6 +95,24 @@ impl seams::Runs for CoreRuns {
                 tracing::error!("waking the new assignee of {ticket_id} failed: {err}");
                 None
             }
+        }
+    }
+}
+
+/// The `kb_board::hooks::CommentHook` this crate registers: a team that waits for an answer is told what a person
+/// writes on its ticket.
+pub struct Comments;
+
+#[async_trait]
+impl kb_board::hooks::CommentHook for Comments {
+    async fn commented(&self, ticket_id: &str, text: &str, author: &str) {
+        let (ticket, text, author) = (ticket_id.to_string(), text.to_string(), author.to_string());
+        // a task of its own: a dropped request does not lose what the person wrote for the run
+        let heard = tokio::spawn(async move { checkin::hear(&ticket, &text, &author).await });
+        match heard.await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => tracing::warn!("a comment on {ticket_id} did not reach the team that waits: {err}"),
+            Err(err) => tracing::error!("telling the team of {ticket_id} about a comment failed: {err}"),
         }
     }
 }

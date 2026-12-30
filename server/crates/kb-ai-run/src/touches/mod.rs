@@ -176,7 +176,7 @@ pub async fn record_edit(session: &Session, ticket_id: &str, by: Option<&str>, w
                 detail,
             },
         )
-        .await?;
+        .await;
         written += 1;
     }
     Ok(written)
@@ -207,7 +207,7 @@ pub async fn record_signin(session: &Session, account: &ai_account::Model, by: &
                 "info",
                 audit::Entry { on_behalf_of: Some(by.to_string()), detail, ..Default::default() },
             )
-            .await?;
+            .await;
         }
         Ok::<i64, DbErr>(by_project.len() as i64)
     };
@@ -221,13 +221,11 @@ pub async fn record_signin(session: &Session, account: &ai_account::Model, by: &
 }
 
 /// The whole project's AI was paused or resumed by a person (the teams' own pauses are recorded by `teams`). The
-/// audit entry must never undo the pause: a failure is logged.
+/// audit entry never undoes the pause: [`audit::record`] only logs when it fails.
 pub async fn record_pause(project_id: &str, action: &str, by: &str, detail: Option<Map<String, Value>>) {
     let entry =
         audit::Entry { on_behalf_of: Some(by.to_string()), detail: detail.unwrap_or_default(), ..Default::default() };
-    if let Err(err) = audit::record(project_id, action, "info", entry).await {
-        tracing::error!(target: "kanban.ai.touches", "Could not record {action} as a touch: {err}");
-    }
+    audit::record(project_id, action, "info", entry).await;
 }
 
 /// `loads(text, {}) or {}` as an object.

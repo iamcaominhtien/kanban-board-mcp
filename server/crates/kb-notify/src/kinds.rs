@@ -44,6 +44,7 @@ pub static KINDS: &[Kind] = &[
     kind("window_urgent", "Urgent work waits for a usage window", true, true, true),
     kind("workflow_step", "A workflow waits for you (the design to approve)", true, true, false),
     kind("workflow_blocked", "A workflow step cannot start, or a ticket reached its token cap", true, true, false),
+    kind("log_broken", "The log of the AIs is not in order", true, true, true),
     // For information: never interrupts.
     kind("ai_finished", "An AI finished work", false, false, false),
     kind("schedule", "A scheduled run finished or was skipped", false, false, false),

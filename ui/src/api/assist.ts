@@ -5,6 +5,13 @@ import type {
   AssistDraft,
   AssistErrorBody,
   AssistState,
+  BoardAction,
+  BoardActionKind,
+  BoardActions,
+  BoardMode,
+  Checkin,
+  CheckinLine,
+  Desk,
   ChatDetail,
   ChatMessage,
   Chat,
@@ -22,12 +29,25 @@ export const assistKeys = {
   message: (id: string) => ['assist', 'message', id] as const,
   draft: (id: string) => ['assist', 'draft', id] as const,
   health: (projectId: string) => ['assist', 'health', projectId] as const,
+  desk: (projectId: string, since: string) => ['assist', 'desk', projectId, since] as const,
   chips: (projectId: string) => ['assist', 'chips', projectId] as const,
+  actions: (projectId: string) => ['assist', 'actions', projectId] as const,
+  checkin: (ticketId: string) => ['assist', 'checkin', ticketId] as const,
   docDrafts: (projectId: string, docId: string) => ['assist', 'doc-drafts', projectId, docId] as const,
   scope: (kind: string, id: string) => ['assist', 'scope', kind, id] as const,
 };
 
 const ACTIVE_MSG = ['queued', 'thinking', 'streaming', 'rate_limited'];
+
+/** "How it goes" on a ticket; the board announces a change, and the time it tells of moves on by itself. */
+export function useCheckinLine(ticketId: string) {
+  return useQuery({
+    queryKey: assistKeys.checkin(ticketId),
+    queryFn: async () => (await client.get<CheckinLine>(`/tickets/${ticketId}/ask-team`)).data,
+    enabled: !!ticketId,
+    refetchInterval: (q) => (q.state.data?.checkin?.state === 'asked' ? 5000 : 30000),
+  });
+}
 
 /** Board AI state for a project: Board AI, features, budget, unseen insights (dock, settings, entry points). */
 export function useAssistState(projectId: string | null | undefined) {
@@ -80,7 +100,33 @@ export function useHealth(projectId: string | null | undefined, enabled = true) 
     queryKey: assistKeys.health(projectId ?? ''),
     queryFn: async () => (await client.get<HealthPanel>(`/projects/${projectId}/ai/assist/health`)).data,
     enabled: !!projectId && enabled,
-    refetchInterval: (q) => (q.state.data?.drafts.some((d) => d.status === 'pending') ? 600 : 60000),
+    refetchInterval: (q) => {
+      if (q.state.data?.drafts.some((d) => d.status === 'pending')) return 600;
+      // a round that is being made ends with an event; this is for a page that missed it
+      return q.state.data?.rounds?.some((r) => r.kind === 'full' && !r.endedAt) ? 2000 : 60000;
+    },
+  });
+}
+
+/** The desk of Board AI. `since`: where "Done for you" starts; while it is not known nothing is read. */
+export function useDesk(projectId: string | null | undefined, since: string | null) {
+  return useQuery({
+    queryKey: assistKeys.desk(projectId ?? '', since ?? ''),
+    queryFn: async () =>
+      (await client.get<Desk>(`/projects/${projectId}/board-ai`, { params: { since: since ?? undefined } })).data,
+    enabled: !!projectId && !!since,
+    placeholderData: (before) => before,
+    refetchInterval: 60000,
+  });
+}
+
+/** What Board AI changed and suggests on this board. */
+export function useBoardActions(projectId: string | null | undefined) {
+  return useQuery({
+    queryKey: assistKeys.actions(projectId ?? ''),
+    queryFn: async () => (await client.get<BoardActions>(`/projects/${projectId}/board-ai/actions`)).data,
+    enabled: !!projectId,
+    refetchInterval: 60000,
   });
 }
 
@@ -187,7 +233,26 @@ export const assistApi = {
         params: { text: params.text, ticket_id: params.ticketId },
       })
     ).data,
+  /** Yes to a suggestion; `always` sets its kind to "Does it" when the change worked. */
+  /** `confirmed`: the person was asked once more, so a team may start. */
+  boardYes: async (id: string, always = false, confirmed = false) =>
+    (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always, confirmed })).data,
+  /** "Ask the team": looks and asks at once. */
+  askTeam: async (ticketId: string) => (await client.post<Checkin>(`/tickets/${ticketId}/ask-team`)).data,
+  boardNo: async (id: string) => (await client.post<BoardAction>(`/board-ai/actions/${id}/no`)).data,
+  /** Takes a change back; `learned` is the kind that went back to "Asks me" by it. */
+  boardUndo: async (id: string, confirmed = false) => {
+    const url = `/board-ai/actions/${id}/undo`;
+    return (await client.post<{ action: BoardAction; learned: BoardActionKind | null }>(url, { confirmed })).data;
+  },
   runHealth: async (projectId: string) => (await client.post(`/projects/${projectId}/ai/assist/health/run`)).data,
+  /** Notes that the person looks at the desk and returns when they did before. */
+  visit: async (projectId: string) =>
+    (await client.post<{ since: string | null }>(`/projects/${projectId}/board-ai/visit`)).data,
+  /** One of the three choices. `first`: from the first look, where the choice of somebody else stands. */
+  choose: async (projectId: string, mode: BoardMode, first: boolean) => {
+    await client.post(`/projects/${projectId}/board-ai/choose`, { mode, first });
+  },
   healthSeen: async (projectId: string) => {
     await client.post(`/projects/${projectId}/ai/assist/health/seen`);
   },

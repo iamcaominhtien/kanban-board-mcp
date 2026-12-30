@@ -7,6 +7,7 @@ use kb_ai_run::runs::{self, RunError};
 use kb_ai_run::session_history;
 use kb_ai_run::{messaging, teams};
 use kb_assist::assistant::chat as ticket_chat;
+use kb_assist::assistant::checkin;
 use kb_base::pytext;
 use serde_json::{Map, Value, json};
 
@@ -47,6 +48,14 @@ fn chat_error(err: kb_assist::assistant::errors::Error) -> ToolError {
         Error::Value(text) => ToolError::Value(text),
         Error::Db(err) => err.into(),
         Error::Other(text) => ToolError::Other(text),
+    }
+}
+
+/// A refused status is a refused call.
+fn checkin_error(err: checkin::Error) -> ToolError {
+    match err {
+        checkin::Error::Refused(why) => ToolError::Value(why),
+        checkin::Error::Db(err) => err.into(),
     }
 }
 
@@ -120,6 +129,20 @@ pub async fn ai_run(args: Map<String, Value>) -> ToolResult {
                 .await
                 .map_err(run_error)?;
             Ok(Value::Object(out))
+        }
+        "status" => {
+            let own = ctx.ticket_id.as_deref().filter(|t| !t.is_empty());
+            let named = arg_str(&args, "to").unwrap_or_default();
+            let named = pytext::strip(&named);
+            if let Some(own) = own.filter(|own| !named.is_empty() && *own != named) {
+                return Err(ToolError::Value(format!(
+                    "A status is about your own ticket ({own}). For another ticket's team use action='message'."
+                )));
+            }
+            let text = arg_str(&args, "text").unwrap_or_default();
+            let blocked = args.get("blocked").and_then(Value::as_bool).unwrap_or(false);
+            checkin::status(&ctx.run_id, &text, blocked).await.map_err(checkin_error)?;
+            Ok(json!({"state": "answered"}))
         }
         "history" => {
             let given = arg_str(&args, "to").filter(|t| !t.is_empty());

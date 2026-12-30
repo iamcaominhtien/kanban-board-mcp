@@ -106,6 +106,9 @@ describe('notificationUi helpers', () => {
     expect(openActionOf(row({ actions: [{ id: 'open_ai', label: 'R' }] }))).toBe('open_ai');
     expect(openActionOf(row({ ticketId: 'K-1' }))).toBe('open_ticket');
     expect(openActionOf(row({ kind: 'day_card' }))).toBe('open');
+    // the morning note with a block of Board AI leads to its page
+    expect(openActionOf(row({ kind: 'morning_note', data: { board: true } }))).toBe('open');
+    expect(openActionOf(row({ kind: 'morning_note', data: {} }))).toBeNull();
     expect(openActionOf(row())).toBeNull();
   });
 
@@ -209,7 +212,7 @@ describe('DayCard', () => {
     expect(onAction).toHaveBeenCalledWith(expect.anything(), 'retry_failed');
     const done = screen.getByRole('button', { name: 'Retried 2' }) as HTMLButtonElement;
     expect(done.disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Board health' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Board AI' }));
     expect(onAction).toHaveBeenCalledWith(expect.anything(), 'board_health');
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(onAction).toHaveBeenCalledWith(expect.anything(), 'open');
@@ -232,7 +235,7 @@ describe('DayCard', () => {
     );
     expect(screen.getByText('A quiet day')).toBeTruthy();
     expect(screen.queryByText('AI runs finished')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Board health' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Board AI' })).toBeNull();
   });
 });
 
