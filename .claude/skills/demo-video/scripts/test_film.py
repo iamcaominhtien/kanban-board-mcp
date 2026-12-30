@@ -119,7 +119,7 @@ def says_what_was_shortened(folder: Path):
     assert at(2, 2.5)["fast"] == "Tua nhanh ×3", at(2, 2.5)["fast"]
     assert at(2, 6.5)["fast"] == "v1.1", at(2, 6.5)["fast"]
     assert at(3, 2.5)["fast"] == "Tua nhanh ×1,5", at(3, 2.5)["fast"]
-    assert at(0, 0.5)["clock"] == "🕒 05:13", at(0, 0.5)["clock"]
+    assert at(0, 0.5)["clock"] == "Giờ thật 05:13", at(0, 0.5)["clock"]
     assert at(0, 3.0)["cursor"], "no hand at the click"
 
 def main():

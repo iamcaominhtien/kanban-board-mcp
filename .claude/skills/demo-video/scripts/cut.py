@@ -219,7 +219,7 @@ class Edit:
             fade = (self.raw.frame(old.b), round(1 - (t - shot.start) / 0.3, 3))
             if old.cam != shot.cam or shot.jump: fade = None   # a fade between two framings would show a double picture
         return {"frame": self.raw.frame(at), "cam": cam, "spot": spot, "cursor": cursor, "ripple": ripple,
-                "clock": "🕒 " + clock, "fast": fast, "fade": fade, "banner": None, "outro": None}
+                "clock": "Giờ thật " + clock, "fast": fast, "fade": fade, "banner": None, "outro": None}
 
     def state(self, t: float) -> dict:
         if t < self.intro_end:
