@@ -148,10 +148,10 @@ interface FieldProps {
 
 /** The field of a question without options. It takes the focus only when it is clicked. */
 function Field({ card, typed, drafts, value = '', focused }: FieldProps) {
-  const [text, setOwn] = useState(() => drafts.get(card.id) ?? value);
-  const setText = (next: string) => {
+  const [text, setText] = useState(() => drafts.get(card.id) ?? value);
+  const keep = (next: string) => {
     drafts.set(card.id, next);
-    setOwn(next);
+    setText(next);
   };
   const words = text.trim();
   const send = () => {
@@ -171,7 +171,7 @@ function Field({ card, typed, drafts, value = '', focused }: FieldProps) {
         placeholder="Your answer"
         rows={1}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => keep(e.target.value)}
         onKeyDown={onKeyDown}
       />
       <button type="button" className="bt" aria-disabled={!words || undefined} onClick={send}>
@@ -258,10 +258,10 @@ function Card({ card, at, room, lines, actions, drafts, look }: CardProps) {
         )}
       </div>
       <p className="call-sub">{card.sub}</p>
+      {/* kept while empty: its room is part of the card that is still reading why the question is over */}
       <div
         ref={scroll}
         className="call-scroll"
-        hidden={!card.text}
         // a long question is reached with the keyboard, to be scrolled with the arrows
         {...(long ? { tabIndex: 0, role: 'region', 'aria-label': 'The whole question' } : {})}
       >
@@ -330,9 +330,13 @@ function Row({ row, more, off, at, actions, look }: RowProps) {
   );
 }
 
-/** A key held down answers once: it must not go on to press the Undo that then has the focus. */
-const noRepeat = (e: KeyboardEvent<HTMLButtonElement>) => {
-  if (e.repeat) e.preventDefault();
+/** How long a key does nothing on an Undo the focus was just moved to: a second Enter was meant for the answer. */
+const SETTLE_MS = 1000;
+
+/** A held key, or a key pressed again right after answering, must not take the answer back. */
+const guardUndo = (e: KeyboardEvent<HTMLButtonElement>) => {
+  const given = Number(e.currentTarget.dataset.given);
+  if (e.repeat || Date.now() - given < SETTLE_MS) e.preventDefault();
 };
 
 function UndoButton({ line, undo, paint }: { line: LineView; undo: CallActions['undo']; paint?: string }) {
@@ -341,7 +345,9 @@ function UndoButton({ line, undo, paint }: { line: LineView; undo: CallActions['
       type="button"
       className={paint ?? 'bt'}
       data-undo={line.id}
-      onKeyDown={noRepeat}
+      onKeyDown={guardUndo}
+      // Space presses a button when it is let go
+      onKeyUp={guardUndo}
       onClick={() => undo(line.id)}
     >
       Undo
@@ -360,14 +366,24 @@ function Count({ seconds }: { seconds: number }) {
 }
 
 /** The answers on their way, the newest on top, each with its own Undo; from four they are one box that scrolls. */
+/** How high the rows of the box of answers may be while a card stands under it (`design/detail/call.html`, `sending`). */
+function sentRoom(at: Places, top: number) {
+  return at.upright ? 196 : Math.max(120, Math.min(196, at.card[1] - top - 120));
+}
+
 function Lines({
   lines,
   at,
+  head,
+  card,
   waitLine,
   actions,
 }: {
   lines: LineView[];
   at: Places;
+  head: number;
+  /** A question stands, or its caller is on the way: the box keeps its rows low. */
+  card: boolean;
   waitLine: string | null;
   actions: CallActions;
 }) {
@@ -396,15 +412,16 @@ function Lines({
       </>
     );
   }
+  const top = Math.max(24, head - 62);
   return (
     <section
       className="call-panel call-sent"
-      style={{ left: at.list[0], top: Math.max(24, y - 36) }}
+      style={{ left: at.list[0], top }}
       aria-label={`${lines.length} answers sent`}
     >
       <h2 className="call-title">{lines.length} answers sent</h2>
-      <p className="call-line">Undo within {Math.max(...lines.map((l) => l.seconds))} s</p>
-      <div className="call-rows call-rows-sent call-rows-more">
+      {!card && <p className="call-line">Undo within {Math.max(...lines.map((l) => l.seconds))} s</p>}
+      <div className="call-rows call-rows-more" style={card ? { maxHeight: sentRoom(at, top) } : undefined}>
         {lines.map((line) => (
           <div key={line.id} className="call-item">
             <p>
@@ -574,7 +591,10 @@ function useFocusOnUndo(lines: LineView[]) {
     if (!line || document.activeElement !== document.body) return;
     owed.current = new Set();
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[data-undo]')];
-    buttons.find((button) => button.dataset.undo === line.id)?.focus();
+    const mine = buttons.find((button) => button.dataset.undo === line.id);
+    if (!mine) return;
+    mine.dataset.given = String(Date.now());
+    mine.focus();
   });
   return useCallback((ids: string[]) => {
     const inCall = document.activeElement?.closest('[data-call-focus]') !== null;
@@ -583,7 +603,10 @@ function useFocusOnUndo(lines: LineView[]) {
 }
 
 /** Who asks and about what: the same team asking again is heard again. */
-const said = (card: CardView): string => `${card.who} asks${card.sub ? `: ${card.sub}` : ''}`;
+function said(card: CardView): string {
+  const about = card.sub ? `: ${card.sub}` : '';
+  return `${card.who} asks${about}`;
+}
 
 /** Draws the call as it stands, over Home. */
 export function CallStage({ view, panel, room, actions, quiet = false, look = {} }: CallStageProps) {
@@ -615,7 +638,8 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
   };
   return (
     <>
-      {card && <div className={view.dim ? 'call-dim' : 'call-dim is-off'} aria-hidden="true" />}
+      {/* Home dims as the caller runs in, before its card is there */}
+      {(card || caller) && <div className={view.dim ? 'call-dim' : 'call-dim is-off'} aria-hidden="true" />}
       {caller && (
         <Caller
           key={`caller-${caller.id}`}
@@ -649,7 +673,14 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
           Take all {view.takeAll} suggestions
         </button>
       )}
-      <Lines lines={lines} at={at} waitLine={view.waitLine} actions={actions} />
+      <Lines
+        lines={lines}
+        at={at}
+        head={room.head}
+        card={card !== null || caller !== null}
+        waitLine={view.waitLine}
+        actions={actions}
+      />
       {view.partly && (
         <output className="call-toast" style={{ left: at.line[0], top: at.line[1] + lines.length * at.step }}>
           <span>{view.partly}</span>
@@ -659,7 +690,11 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
         </output>
       )}
       {view.waitLine && lines.length <= LINES && (
-        <div className="call-foot" style={footAt(at, room, lines.length)}>
+        // the next line of the column of answers, also while a card is up
+        <div
+          className="call-foot"
+          style={{ left: at.line[0], top: at.line[1] + (lines.length + (view.partly ? 1 : 0)) * at.step }}
+        >
           <output className="call-chip">{view.waitLine}</output>
         </div>
       )}

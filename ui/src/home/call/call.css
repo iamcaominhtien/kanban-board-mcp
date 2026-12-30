@@ -340,8 +340,8 @@
 }
 .desk .call-line {
   margin-top: var(--space-10);
-  font-size: var(--text-15);
-  color: var(--quiet);
+  font-size: var(--text-16);
+  line-height: var(--leading-help);
 }
 .desk .call-rows {
   max-height: var(--size-360);
@@ -349,9 +349,6 @@
 }
 .desk .call-rows-all {
   max-height: var(--size-640);
-}
-.desk .call-rows-sent {
-  max-height: var(--size-294);
 }
 .desk .call-rows-more {
   mask-image: var(--mask-fade);
@@ -374,6 +371,7 @@
   font-size: var(--text-18);
 }
 .desk button.call-pick {
+  border-top: 0;
   width: 100%;
   flex-shrink: 0;
   text-align: left;
@@ -386,7 +384,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
-  margin-top: var(--space-12);
 }
 .desk .call-foot {
   position: absolute;

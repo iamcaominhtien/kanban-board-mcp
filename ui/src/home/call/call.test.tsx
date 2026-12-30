@@ -215,7 +215,7 @@ describe('a call on Home', () => {
       const before = http.post.mock.calls.length;
       if (next) fireEvent.click(next);
       await wait();
-      expect(http.post.mock.calls.length).toBe(before);
+      expect(http.post.mock.calls).toHaveLength(before);
       // one caller at a time: the one before is gone
       expect(document.querySelectorAll('.call-caller').length).toBeLessThan(2);
       await wait(1200);
@@ -621,7 +621,7 @@ describe('a call on Home', () => {
     fireEvent.keyDown(back, { key: 'Tab' });
     expect(document.activeElement).toBe(send);
     fireEvent.click(list);
-    expect(screen.queryByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
     fireEvent.click(document.querySelector('.call-veil')!);
     await wait();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -635,8 +635,16 @@ describe('a call on Home', () => {
       .focus();
     await pick(/^Yes to q1/);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' }));
-    // a key still held down does not press it
-    expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
+    // a key still held down does not press it, nor does Enter or Space pressed again right after the answer
+    const press = (key: string, repeat = false) => fireEvent.keyDown(document.activeElement!, { key, repeat });
+    expect(press('Enter', true)).toBe(false);
+    expect(press('Enter')).toBe(false);
+    expect(press(' ')).toBe(false);
+    expect(fireEvent.keyUp(document.activeElement!, { key: ' ' })).toBe(false);
+    // a second later the key means the Undo
+    await wait(1000);
+    expect(press('Enter')).toBe(true);
+    expect(press('Enter', true)).toBe(false);
     (document.activeElement as HTMLElement).blur();
     await wait(2400);
     await pick(/^Yes to q2/);

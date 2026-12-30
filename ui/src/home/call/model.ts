@@ -3,10 +3,9 @@
  * does to each question"; `design/detail/flow.js` is the same table as code). A question is in one place only: in
  * front, in the row, being sent (a line with Undo), put off, or over. Every function takes the time and returns a new
  * state.
+ *
+ * A question is named by its id, a ticket that is ready to read by `news:<ticket>:<since>`.
  */
-
-/** A question's id, or `news:<ticket>:<since>` for a ticket that is ready to read. */
-export type Id = string;
 
 /** How long Home stays dimmed, once for a scene. */
 export const DIM_MS = 8000;
@@ -33,11 +32,11 @@ const POP_AFTER_MS = 350;
 export type How = 'run' | 'stand' | 'pop';
 
 /** Whether this call is news, something to read, and not a question. */
-export const isNews = (id: Id): boolean => id.startsWith('news:');
+export const isNews = (id: string): boolean => id.startsWith('news:');
 
 /** One answer on its way out, with its Undo. */
 export interface Line {
-  id: Id;
+  id: string;
   /** "PM, Frontend: Leave it for 5.13" in its two parts. */
   who: string;
   /** The same with the whole name of the team. */
@@ -61,33 +60,33 @@ export interface Later {
 }
 
 export interface Model {
-  front: Id | null;
+  front: string | null;
   how: How;
   /** Those who wait, in the server's order, news last. */
-  row: Id[];
-  later: Record<Id, Later>;
+  row: string[];
+  later: Record<string, Later>;
   /** The newest first. */
   lines: Line[];
   /** Over or answered: it never comes again, unless Undo brings it back. */
-  done: Id[];
+  done: string[];
   /** Arrived while Home had to be quiet: it stands there without a run or a sound. */
-  silent: Id[];
+  silent: string[];
   /** A scene is going on: nobody who comes now dims Home or makes a sound. */
   calling: boolean;
   dimUntil: number;
   /** The one that cheers, and until when nobody else comes. */
-  cheer: { id: Id; until: number } | null;
+  cheer: { id: string; until: number } | null;
   lockUntil: number;
   /** The one in front is over without your answer. `words` is empty while the reason is read. */
-  ended: { id: Id; words: string; until: number; failed: boolean; taken?: boolean } | null;
+  ended: { id: string; words: string; until: number; failed: boolean; taken?: boolean } | null;
   /** How often a sound was due. */
   chime: number;
   /** The reminder wave of the cards that fell due together. */
-  wave: { ids: Id[]; until: number } | null;
+  wave: { ids: string[]; until: number } | null;
   /** "Nothing waits for you" until then. */
   allDoneUntil: number;
   /** The reminder times of the board already taken in, so one set elsewhere is told from one known. */
-  reminders: Record<Id, number>;
+  reminders: Record<string, number>;
 }
 
 export interface Given {
@@ -98,9 +97,9 @@ export interface Given {
   /** Quiet ended a moment ago: what arrives now came while nobody could see it. */
   catching?: boolean;
   /** Every question and news there is, in the server's order. `dueAt` is set for one that is put off. */
-  open: { id: Id; dueAt: number | null }[];
+  open: { id: string; dueAt: number | null }[];
   /** Questions answered elsewhere by you: they leave without a word. */
-  mine: ReadonlySet<Id>;
+  mine: ReadonlySet<string>;
 }
 
 export const EMPTY: Model = {
@@ -126,13 +125,13 @@ const MOVE_MS: Record<How, number> = { run: Math.max(RUN_MS, POP_AFTER_MS + POP_
 const lockFor = (how: How): number => MOVE_MS[how] + LOCK_MS;
 
 /** In the server's order, news after every question. */
-function sorted(ids: Id[], order: Id[]): Id[] {
-  const rank = (id: Id) => (isNews(id) ? order.length : 0) + order.indexOf(id);
+function sorted(ids: string[], order: string[]): string[] {
+  const rank = (id: string) => (isNews(id) ? order.length : 0) + order.indexOf(id);
   return [...ids].sort((a, b) => rank(a) - rank(b));
 }
 
 /** Puts a question in front; its card takes no click while it moves and for a moment after. */
-function comeIn(m: Model, id: Id, how: How, now: number): Model {
+function comeIn(m: Model, id: string, how: How, now: number): Model {
   return {
     ...m,
     front: id,
@@ -193,7 +192,7 @@ function placeArrivals(m: Model, given: Given): Model {
  */
 function placeReturns(m: Model, given: Given): Model {
   const open = new Set(given.open.map((q) => q.id));
-  const back = (over: { id: Id; taken?: boolean }) => over.taken === true && open.has(over.id);
+  const back = (over: { id: string; taken?: boolean }) => over.taken === true && open.has(over.id);
   const lines = m.lines.filter((line) => !back(line));
   const returned = m.lines.length - lines.length;
   const marked = lines.map((line) => (line.taken || open.has(line.id) ? line : { ...line, taken: true }));
@@ -212,7 +211,7 @@ const SAME_REMINDER_MS = 60_000;
 /** Puts off what was put off elsewhere: its reminder is one this call has not taken in yet. */
 function placeReminders(m: Model, given: Given, now: number): Model {
   const reminders = { ...m.reminders };
-  const off = new Map<Id, number>();
+  const off = new Map<string, number>();
   for (const { id, dueAt } of given.open) {
     if (dueAt === null || dueAt <= now) continue;
     const known = reminders[id];
@@ -230,7 +229,7 @@ function placeReminders(m: Model, given: Given, now: number): Model {
 /** Takes away what the board no longer asks. */
 function placeDepartures(m: Model, given: Given, now: number): Model {
   const open = new Set(given.open.map((q) => q.id));
-  const gone = (id: Id) => !open.has(id);
+  const gone = (id: string) => !open.has(id);
   const later = Object.fromEntries(Object.entries(m.later).filter(([id]) => !gone(id)));
   // one that is over is forgotten once the board lists it no more: asked again, it calls again
   const done = m.done.filter((id) => open.has(id) || given.mine.has(id));
@@ -319,7 +318,7 @@ export function nextTime(m: Model, now: number): number | null {
   return times.length > 0 ? Math.min(...times) : null;
 }
 
-const withoutLater = (later: Record<Id, Later>, id: Id): Record<Id, Later> =>
+const withoutLater = (later: Record<string, Later>, id: string): Record<string, Later> =>
   Object.fromEntries(Object.entries(later).filter(([key]) => key !== id));
 
 /** An answer was taken by the board: a line with Undo, and the one in front cheers. */
@@ -338,7 +337,7 @@ export function answered(m: Model, line: Line, now: number): Model {
 }
 
 /** Undo: that question is back, in front when nobody is there, else in the row. The others stay sent. */
-export function undone(m: Model, id: Id, order: Id[], now: number): Model {
+export function undone(m: Model, id: string, order: string[], now: number): Model {
   const lines = m.lines.filter((line) => line.id !== id);
   const cheer = m.cheer?.id === id ? null : m.cheer;
   const next = { ...m, lines, cheer, done: m.done.filter((x) => x !== id) };
@@ -349,35 +348,35 @@ export function undone(m: Model, id: Id, order: Id[], now: number): Model {
 }
 
 /** A line whose time is over at the board: it goes. */
-export const sentForGood = (m: Model, id: Id): Model => ({ ...m, lines: m.lines.filter((line) => line.id !== id) });
+export const sentForGood = (m: Model, id: string): Model => ({ ...m, lines: m.lines.filter((line) => line.id !== id) });
 
 /** "Later": the one in front is put off, and the next one comes at once. */
-export function putOff(m: Model, id: Id, due: number): Model {
+export function putOff(m: Model, id: string, due: number): Model {
   if (m.front !== id) return m;
   return { ...m, front: null, ended: null, dimUntil: 0, later: { ...m.later, [id]: { due, waved: false } } };
 }
 
 /** "Later" did not reach the board while the next one is being answered: it stands in the row, nothing changes places. */
-export function rejoin(m: Model, id: Id, order: Id[]): Model {
+export function rejoin(m: Model, id: string, order: string[]): Model {
   const later = { ...m.later };
   delete later[id];
   return { ...m, later, reminders: knowing(m, [id]), row: sorted([...m.row, id], order) };
 }
 
 /** It cannot be answered here any more: in front, its card says why for 3 s; else it just goes. */
-export function closed(m: Model, id: Id, words: string, now: number): Model {
+export function closed(m: Model, id: string, words: string, now: number): Model {
   if (m.front === id) return { ...m, dimUntil: 0, ended: { id, words, until: now + ENDED_MS, failed: false } };
   return { ...m, row: m.row.filter((x) => x !== id), later: withoutLater(m.later, id), done: [...m.done, id] };
 }
 
 /** The board still asks the one that seemed to be over: its card stays. */
-export const reopened = (m: Model, id: Id): Model => (m.ended?.id === id ? { ...m, ended: null } : m);
+export const reopened = (m: Model, id: string): Model => (m.ended?.id === id ? { ...m, ended: null } : m);
 
 /** When the board said it will remind of one put off here: that time is this "Later", not another one. */
-export const reminds = (m: Model, id: Id, at: number): Model => ({ ...m, reminders: { ...m.reminders, [id]: at } });
+export const reminds = (m: Model, id: string, at: number): Model => ({ ...m, reminders: { ...m.reminders, [id]: at } });
 
 /** What the board was told to remind of is known: its reminder time is not another "Later". */
-const knowing = (m: Model, ids: Id[]): Record<Id, number> => {
+const knowing = (m: Model, ids: string[]): Record<string, number> => {
   const reminders = { ...m.reminders };
   // the board's own time, once it has said it, stays
   for (const id of ids) if (m.later[id]) reminders[id] ??= m.later[id].due;
@@ -385,7 +384,7 @@ const knowing = (m: Model, ids: Id[]): Record<Id, number> => {
 };
 
 /** One of the row, or of those put off, comes forward; the one in front goes to the row. */
-export function bring(m: Model, id: Id, order: Id[], now: number): Model {
+export function bring(m: Model, id: string, order: string[], now: number): Model {
   const later = { ...m.later };
   delete later[id];
   const back = m.front !== null && m.front !== id && !m.ended ? [m.front] : [];
@@ -397,7 +396,7 @@ export function bring(m: Model, id: Id, order: Id[], now: number): Model {
 }
 
 /** "Show again": all of those put off wait in the row, and the first comes forward. */
-export function showAgain(m: Model, order: Id[], now: number): Model {
+export function showAgain(m: Model, order: string[], now: number): Model {
   const ids = Object.keys(m.later);
   if (ids.length === 0) return m;
   const row = sorted([...m.row, ...ids], order);
@@ -407,7 +406,7 @@ export function showAgain(m: Model, order: Id[], now: number): Model {
 }
 
 /** News that was opened or put away. */
-export function read(m: Model, id: Id): Model {
+export function read(m: Model, id: string): Model {
   return {
     ...m,
     front: m.front === id ? null : m.front,
@@ -417,13 +416,13 @@ export function read(m: Model, id: Id): Model {
 }
 
 /** Why the one in front is over: its card says it for 3 s. */
-export function ended(m: Model, id: Id, words: string, now: number): Model {
+export function ended(m: Model, id: string, words: string, now: number): Model {
   if (m.ended?.id !== id) return m;
   return { ...m, dimUntil: 0, ended: { id, words, until: now + ENDED_MS, failed: false } };
 }
 
 /** The reason could not be read. */
-export function endedUnread(m: Model, id: Id, now: number): Model {
+export function endedUnread(m: Model, id: string, now: number): Model {
   if (m.ended?.id !== id) return m;
   return { ...m, ended: { id, words: '', until: now + 60_000, failed: true } };
 }

@@ -286,5 +286,21 @@ export default {
       await p.locator('button.call-waiter').waitFor();
       if (!(await held.evaluate((el) => el === document.activeElement))) throw new Error('the call moved the focus');
     });
+    await s.step('Enter pressed twice answers once and takes nothing back', async () => {
+      await p.locator('section.call-ask:not([aria-busy])').waitFor();
+      await card.getByRole('button', { name: /^Yes/ }).focus();
+      await p.keyboard.press('Enter');
+      // the focus goes to the Undo of this answer
+      await p.waitForFunction(() => document.activeElement?.matches('button[data-undo]'), null, { timeout: 5000 });
+      await p.waitForTimeout(300);
+      await p.keyboard.press('Enter');
+      await p.keyboard.press('Space');
+      // held by the board for 10 s, then it counts as answered: an Undo would have opened it again
+      const until = Date.now() + 25000;
+      while (!(await questions('answered')).some((q) => q.text === 'Still there?')) {
+        if (Date.now() > until) throw new Error('the answer was taken back');
+        await p.waitForTimeout(500);
+      }
+    });
   },
 };

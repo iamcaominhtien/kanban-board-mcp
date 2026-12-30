@@ -194,6 +194,17 @@ function wantsToMove(movement: string, once: boolean, over: boolean, stirred: bo
   return stirred || (movement === 'full' && !over);
 }
 
+/** When the character last did something a move tells of; with "Calm" what happened last goes first. */
+const changeOf = (seen: { eventAt?: number; changedAt?: number } | undefined, calm: boolean): number =>
+  (calm ? seen?.eventAt : seen?.changedAt) ?? 0;
+
+/** Whether the picture holds the pose of the cheer. */
+const cheerShows = (cheered: boolean, movement: string, once: boolean): boolean =>
+  cheered && movement !== 'still' && (once || movement === 'full');
+
+/** Whether the end of a turn of the loop cheers. */
+const cheersNow = (once: boolean, drawn: CastState, calm: boolean): boolean => once || (drawn === 'done' && !calm);
+
 /** What moves a character and which picture it has now. */
 function useFigure({ role, team, state, size, subject, large = false, once = false }: CharacterProps) {
   const { movement, log, now, reading, answers } = useCast();
@@ -213,8 +224,7 @@ function useFigure({ role, team, state, size, subject, large = false, once = fal
   const spent = useSpent(shown.state, once, loaded.state);
   const wants = !face && !spent && wantsToMove(movement, once, over, stirred);
   const eventAt = seen?.eventAt ?? 0;
-  // with "Calm" what happened last goes first
-  const changedAt = (calm ? eventAt : seen?.changedAt) ?? 0;
+  const changedAt = changeOf(seen, calm);
   const moving = usePlace(wants && url ? id : null, subject, changedAt) && wants;
   // only a loop that repeats has an end the next picture waits for
   if ((moving && !once) !== running) setRunning(moving && !once);
@@ -223,9 +233,9 @@ function useFigure({ role, team, state, size, subject, large = false, once = fal
     face,
     calm,
     moving,
-    cheered: cheered && movement !== 'still' && (once || movement === 'full'),
+    cheered: cheerShows(cheered, movement, once),
     once,
-    cheer: () => (once || (loaded.state === 'done' && !calm)) && setCheered(true),
+    cheer: () => cheersNow(once, loaded.state, calm) && setCheered(true),
     url,
     /** The state of the picture, which may still be the last one. */
     drawn: url ? loaded.state : shown.state,

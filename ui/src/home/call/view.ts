@@ -1,6 +1,6 @@
 /** What Home draws for a call at one moment: plain data, so the page of states can show any of them. */
 import { suggestionOf, type Entry } from './entries';
-import { held, isNews, type How, type Id, type Model } from './model';
+import { held, isNews, type How, type Model } from './model';
 
 export interface OptionView {
   key: string;
@@ -12,7 +12,7 @@ export interface OptionView {
 }
 
 export interface CardView {
-  id: Id;
+  id: string;
   who: string;
   sub: string;
   text: string;
@@ -33,7 +33,7 @@ export interface CardView {
 }
 
 export interface WaiterView {
-  id: Id;
+  id: string;
   role: string;
   team: { name: string; color: string | null };
   who: string;
@@ -42,7 +42,7 @@ export interface WaiterView {
 }
 
 export interface LineView {
-  id: Id;
+  id: string;
   who: string;
   /** Who, with the whole name of the team: for the box of many answers. */
   full: string;
@@ -52,7 +52,7 @@ export interface LineView {
 }
 
 export interface CallerView {
-  id: Id;
+  id: string;
   role: string;
   team: { name: string; color: string | null };
   who: string;
@@ -109,15 +109,15 @@ const LONG = 240;
 const ROW = 3;
 
 export interface Around {
-  entries: ReadonlyMap<Id, Entry>;
+  entries: ReadonlyMap<string, Entry>;
   now: number;
   quiet: boolean;
   offline: boolean;
-  sending: ReadonlySet<Id>;
+  sending: ReadonlySet<string>;
   /** What a card says after a try that did not work. */
-  notes: ReadonlyMap<Id, string>;
+  notes: ReadonlyMap<string, string>;
   /** "Send all" that did not send all: how many went, and which did not. */
-  partly: { sent: number; lost: Id[] } | null;
+  partly: { sent: number; lost: string[] } | null;
   /** Typing or dragging: with nobody in front, those who arrive do not show yet. */
   busy?: boolean;
   /** The board still asks something that was not answered here just now. */
@@ -130,7 +130,7 @@ export const laterWords = (n: number): string => (n === 1 ? '1 waits for later' 
 const costOf = (cost: string, suggested: boolean): string =>
   suggested && !cost.startsWith('Suggested') ? `Suggested. ${cost}`.trim() : cost;
 
-function offReason(m: Model, x: Around, id: Id): { text: string; bad?: boolean; retry?: boolean } | null {
+function offReason(m: Model, x: Around, id: string): { text: string; bad?: boolean; retry?: boolean } | null {
   if (m.ended?.id === id) {
     if (m.ended.failed) return { text: NOTES.unread, bad: true, retry: true };
     return { text: m.ended.words || NOTES.reading };
@@ -180,7 +180,7 @@ const waiterOf = (entry: Entry): WaiterView => ({
   news: isNews(entry.id),
 });
 
-const found = (x: Around, ids: Id[]): Entry[] =>
+const found = (x: Around, ids: string[]): Entry[] =>
   ids.map((id) => x.entries.get(id)).filter((e): e is Entry => e !== undefined);
 
 /** Those whose suggestion "Take all" sends: in front and in the row, never news, never one put off. */
@@ -217,7 +217,7 @@ const linesOf = (m: Model, now: number): LineView[] =>
   }));
 
 /** Those of "Send all" that did not go and are still asked here. */
-export const stillLost = (m: Model, lost: Id[]): Id[] =>
+export const stillLost = (m: Model, lost: string[]): string[] =>
   lost.filter((id) => m.front === id || m.row.includes(id) || m.later[id] !== undefined);
 
 function partlyWords(m: Model, x: Around): string | null {
