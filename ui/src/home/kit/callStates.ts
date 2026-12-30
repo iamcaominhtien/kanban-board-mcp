@@ -13,7 +13,7 @@ import type { Question } from '../../types/questions';
 export interface StagedCall {
   view: CallView;
   panel: CallPanel;
-  look?: CallStageProps['look'];
+  look?: NonNullable<CallStageProps['look']>;
   cards: Map<string, CardCall>;
   /** The call waits and "Your turn" counts it. */
   holding?: boolean;
@@ -322,8 +322,19 @@ const calm = (moment: Moment, text?: string): StagedCall => {
   const state = staged(moment);
   return text ? changed(state, { calm: { text, again: false } }) : state;
 };
-const endedWith = (words: string, moment: Moment = ASKED) =>
-  staged({ ...moment, model: { ended: { id: 'pm', words, until: NOW + 3000, failed: false } } });
+function endedWith(words: string, moment: Moment = ASKED): StagedCall {
+  const model = { ended: { id: 'pm', words, until: NOW + 3000, failed: false } };
+  const state = staged({ ...moment, model });
+  // once it is over for good, the board no longer lists it; one the person may not answer stays there
+  return words && words !== NOTES.noRight ? { ...state, asks: state.asks?.filter((q) => q.id !== 'pm') } : state;
+}
+
+/** Nothing of the call shows while the person types or drags: it waits, and "Your turn" counts it. */
+const held = (): StagedCall => ({
+  ...staged(),
+  holding: true,
+  asks: ['sec', 'rev', 'pm'].map((id) => PEOPLE[id]),
+});
 
 function takeList(moment: Moment, isChanged = false): StagedCall {
   const model = modelOf(moment);
@@ -419,8 +430,8 @@ export const CALL_STATES: Record<string, () => StagedCall> = {
     look: { typed: 'Filter bar', focusField: true },
   }),
   // nothing of the call shows: it waits
-  'caller.held_typing': () => ({ ...staged(), holding: true }),
-  'caller.held_drag': () => ({ ...staged(), holding: true }),
+  'caller.held_typing': held,
+  'caller.held_drag': held,
   'caller.silent': () => ({ ...staged({ ...ASKED, around: { quiet: true } }), holding: true }),
 
   'row.waiting': () => staged(ASKED),

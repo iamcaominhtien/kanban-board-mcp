@@ -48,7 +48,7 @@ const statusOf = (error: unknown): number | undefined =>
   (error as { response?: { status?: number } } | null)?.response?.status;
 
 /** A 200 from something that is not this server (a sign-in page of a network, a proxy's page) is no answer. */
-function isBoard(data: unknown): data is HomeSnapshot {
+export function isBoard(data: unknown): data is HomeSnapshot {
   const answer = data as Partial<HomeSnapshot> | null;
   return Array.isArray(answer?.columns) && Array.isArray(answer?.projects);
 }

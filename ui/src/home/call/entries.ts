@@ -1,8 +1,9 @@
 /** Who calls and what they say, read from the answer of the board (`design/detail/call.md`). */
 import { askerName } from '../../components/ai/questions/words';
 import type { Question } from '../../types/questions';
+import { roleOf } from '../characters/cast';
 import type { HomeSnapshot, HomeTicket } from '../types';
-import { isNews, type Id } from './model';
+import { isNews } from './model';
 
 export interface Person {
   role: string;
@@ -20,7 +21,7 @@ export interface Choice {
 
 /** One who calls: a question, or a ticket that is ready to read. */
 export interface Entry {
-  id: Id;
+  id: string;
   projectId: string;
   ticket: string | null;
   person: Person;
@@ -44,7 +45,7 @@ const NEWS_OPTIONS: Choice[] = [
 ];
 
 /** The id of a news call: a ticket ready to read, once for each time it got ready. */
-export const newsId = (review: Review): Id => `news:${review.key}:${review.since ?? ''}`;
+export const newsId = (review: Review): string => `news:${review.key}:${review.since ?? ''}`;
 
 const ticketsOf = (snapshot: HomeSnapshot): HomeTicket[] => snapshot.columns.flatMap((column) => column.tickets);
 
@@ -64,8 +65,20 @@ function personOf(question: Question, snapshot: HomeSnapshot): Person {
   return {
     role: outside ? 'guest' : (asker.role ?? 'lead'),
     team: { name: team ?? '', color: colorOf(snapshot, asker.team) },
-    who: askerName(question),
+    who: whoAsks(question),
   };
+}
+
+/** Role keys that do not read as words. */
+const SPELLED = new Set(['ba', 'qa', 'tech_writer']);
+
+/** "Technical writer, Backend team": as `askerName`, with such a key in the words its character says. */
+function whoAsks(question: Question): string {
+  const { kind, role, team } = question.asker;
+  if (kind !== 'team' || !role || !(SPELLED.has(role) || role.includes('_'))) {
+    return askerName(question);
+  }
+  return `${roleOf(role).name}, ${team || 'The team'}`;
 }
 
 function subOf(snapshot: HomeSnapshot, key: string | null, title: string | undefined): string {

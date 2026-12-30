@@ -1,13 +1,14 @@
 /**
- * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. A setting of a later piece
- * is not shown until that piece is there: Background (B16), the lock screen (B11) and gathering icons (B15).
+ * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. "Lock screen" opens
+ * a panel of its own. A setting of a later piece is not shown until that piece is there: Background (B16) and
+ * gathering icons (B15).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import '../layouts/layouts.css';
 import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings } from '../settings';
 import { severalScreens, type Screens, type ScreensView } from '../desktop/screens';
 import { KINDS } from '../layouts/layouts';
-import type { HomeProject } from '../types';
+import type { HomeProject, HomeSnapshot } from '../types';
 import { useLeave } from '../useLeave';
 import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
@@ -15,6 +16,10 @@ import { Choice, Row, Switch, type Option } from './controls';
 import { ComputerRows } from './ComputerRows';
 import { ScreensPart } from './screens/ScreensPart';
 import { dayWords, MOVEMENT_WORDS } from './words';
+import { keepInside } from './keys';
+import type { Box } from '../layout';
+import { LockSettings } from '../lock/LockSettings';
+import { readLock } from '../lock/prefs';
 
 /** "The last one shown" in the list of projects. */
 const LAST = '';
@@ -32,6 +37,8 @@ export interface SettingsPanelProps {
   onDone: () => void;
   /** Home on the desktop, each screen with its own setup: left out in a browser and in a normal window. */
   screens?: Screens;
+  /** What the panel of the lock screen draws its preview from. */
+  lock: { box: Box; snapshot: HomeSnapshot | null; now: number; off: boolean };
 }
 
 const NOT_SAVED = "Couldn't save. The setting is as it was.";
@@ -49,22 +56,32 @@ function useNote() {
   return { note, setNote };
 }
 
-/** Tab goes round the panel's controls: nothing behind a modal panel is reached. */
-function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
-  const all = [...(panel?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
-  const [first, last] = [all[0], all[all.length - 1]];
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
-  // from the panel itself, or the page, Tab goes to its first or last control too
-  if (at >= 0 && all[at] !== (e.shiftKey ? first : last)) return;
-  e.preventDefault();
-  (e.shiftKey ? last : first)?.focus();
+/** The panel behind the gear; the lock screen's own panel takes its place while it is open. */
+export function SettingsPanel(props: SettingsPanelProps) {
+  const [lock, setLock] = useState<'closed' | 'open' | 'left'>('closed');
+  if (lock === 'open') {
+    return (
+      <LockSettings {...props.lock} settings={props.settings} change={props.change} onDone={() => setLock('left')} />
+    );
+  }
+  return <Rows {...props} fromLock={lock === 'left'} onLock={() => setLock('open')} />;
 }
 
+type RowsProps = SettingsPanelProps & { fromLock: boolean; onLock: () => void };
+
 type Save = (part: Partial<HomeSettings>) => void;
-type RowsProps = Pick<SettingsPanelProps, 'settings' | 'projects'> & { save: Save };
+type PartProps = Pick<SettingsPanelProps, 'settings' | 'projects'> & { save: Save };
+
+/** The row that opens the lock screen's own panel. */
+interface LockOpener {
+  lockRow: RefObject<HTMLButtonElement>;
+  onLock: () => void;
+}
+
+const LOCK_WORDS = { board: 'Board', numbers: 'Numbers', picture: 'Picture' };
 
 /** What is one for every screen. */
-function EveryScreen({ settings, save }: Omit<RowsProps, 'projects'>) {
+function EveryScreen({ settings, save }: Omit<PartProps, 'projects'>) {
   return (
     <>
       <Row name="Suggest a layout" help="A line in the Layouts menu. Uses no tokens.">
@@ -77,7 +94,7 @@ function EveryScreen({ settings, save }: Omit<RowsProps, 'projects'>) {
   );
 }
 
-function Backlog({ settings, save }: Omit<RowsProps, 'projects'>) {
+function Backlog({ settings, save }: Omit<PartProps, 'projects'>) {
   return (
     <Row name="Backlog column" help="On screens of 12 squares or more.">
       <Switch name="Backlog column" on={settings.backlog !== false} onTurn={(backlog) => save({ backlog })} />
@@ -86,7 +103,7 @@ function Backlog({ settings, save }: Omit<RowsProps, 'projects'>) {
 }
 
 /** The rows of the one screen there is. */
-function OneScreen({ settings, save, projects }: RowsProps) {
+function OneScreen({ settings, save, projects, lockRow, onLock }: PartProps & LockOpener) {
   const starts: Option<string>[] = [
     { value: LAST, words: 'The last one shown' },
     ...projects.map((p) => ({ value: p.id, words: p.name })),
@@ -101,6 +118,18 @@ function OneScreen({ settings, save, projects }: RowsProps) {
           options={MOVEMENTS.map((value) => ({ value, words: MOVEMENT_WORDS[value] }))}
           onChoose={(movement) => save({ movement })}
         />
+      </Row>
+      <Row name="Lock screen" help="What it shows while the computer is locked.">
+        <button
+          ref={lockRow}
+          type="button"
+          className="sel"
+          // the value alone would not say what the button opens
+          aria-label={`Lock screen: ${LOCK_WORDS[readLock(settings.lock).show]}`}
+          onClick={onLock}
+        >
+          <span>{LOCK_WORDS[readLock(settings.lock).show]}</span>
+        </button>
       </Row>
       <h3 className="panel-h">Active board</h3>
       <Row name="Project at start" help="Separate from the project open in the app.">
@@ -142,13 +171,20 @@ function ManyScreens({
   save,
   projects,
   onFail,
-}: RowsProps & { screens: Screens & { view: ScreensView }; onFail: () => void }) {
+  lockRow,
+  onLock,
+}: PartProps & LockOpener & { screens: Screens & { view: ScreensView }; onFail: () => void }) {
   return (
     <>
       <ScreensPart screens={screens} projects={projects} onFail={onFail} />
       <h3 className="panel-h">Every screen</h3>
       <Backlog settings={settings} save={save} />
       <EveryScreen settings={settings} save={save} />
+      <Row name="Lock screen widgets" help="What stands under the board while the computer is locked.">
+        <button ref={lockRow} type="button" className="sel" aria-label="Lock screen widgets: choose" onClick={onLock}>
+          <span>Choose</span>
+        </button>
+      </Row>
     </>
   );
 }
@@ -157,18 +193,19 @@ function ManyScreens({
 const withView = (screens: Screens | undefined) =>
   screens?.view && severalScreens(screens.view) ? { ...screens, view: screens.view } : null;
 
-/** The panel behind the gear. */
-export function SettingsPanel(props: SettingsPanelProps) {
+function Rows(props: RowsProps) {
   const { settings, change, projects, unreadable, onRead, onDone } = props;
   const root = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
+  const lockRow = useRef<HTMLButtonElement>(null);
   useLeave(root);
   const { note, setNote } = useNote();
   // "Try again" is what there is to do while the settings cannot be read
   useEffect(() => {
-    (again.current ?? done.current)?.focus();
-  }, [unreadable]);
+    const opened = props.fromLock ? lockRow.current : null;
+    (again.current ?? opened ?? done.current)?.focus();
+  }, [unreadable, props.fromLock]);
 
   /** Stores `part`; when that fails the control goes back to what it showed. */
   const save = (part: Partial<HomeSettings>) => {
@@ -226,9 +263,17 @@ export function SettingsPanel(props: SettingsPanelProps) {
         {!props.loading && !unreadable && (
           <div className="settings-body">
             {several ? (
-              <ManyScreens screens={several} settings={settings} save={save} projects={projects} onFail={failed} />
+              <ManyScreens
+                screens={several}
+                settings={settings}
+                save={save}
+                projects={projects}
+                onFail={failed}
+                lockRow={lockRow}
+                onLock={props.onLock}
+              />
             ) : (
-              <OneScreen settings={settings} save={save} projects={projects} />
+              <OneScreen settings={settings} save={save} projects={projects} lockRow={lockRow} onLock={props.onLock} />
             )}
             <ComputerRows onFail={failed} />
           </div>

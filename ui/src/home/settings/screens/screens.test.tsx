@@ -248,6 +248,14 @@ describe('the part "Screens"', () => {
     expect(screen.queryByText(/Each screen shows its number for/)).toBeNull();
   });
 
+  it('has a lock screen choice for each screen, also for one that shows nothing', async () => {
+    const { bridge } = await openPanel(viewOf([setup('s1', { show: 'nothing' }), setup('s2')]));
+    await press(/^Lock screen: Board/);
+    await press('Numbers only', 'option');
+    expect(bridge.act).toHaveBeenLastCalledWith({ do: 'change', key: 's1', change: { lock: 'numbers' } });
+    expect(screen.getByRole('button', { name: 'Lock screen widgets: choose' })).toBeTruthy();
+  });
+
   it('forgets an unplugged screen', async () => {
     const { bridge } = await openPanel(
       viewOf([setup('s1'), setup('s2'), setup('s3', { connected: false, name: 'TV' })]),

@@ -220,13 +220,16 @@ interface SetupProps {
 }
 
 /** Why a row is off: the screen shows nothing, or it follows another one. */
-function offOf(view: ScreensView, screen: ScreenSetup): { rows?: string; same?: string } {
+function offOf(view: ScreensView, screen: ScreenSetup): { rows?: string; same?: string; lock?: string } {
   if (screen.show === 'nothing') {
+    // the lock screen is the system's own picture, so it stays to be chosen
     const why = 'This screen shows nothing';
     return { rows: why, same: why };
   }
   const followed = view.screens.find((s) => s.key === screen.same_as);
-  return followed ? { rows: `Follows ${nameOf(followed, view.screens)}` } : {};
+  if (!followed) return {};
+  const why = `Follows ${nameOf(followed, view.screens)}`;
+  return { rows: why, lock: why };
 }
 
 /** The rows of one screen's setup. */
@@ -301,6 +304,19 @@ function SetupRows({ view, screen, projects, change }: SetupProps) {
           options={MOVEMENTS.map((value) => ({ value, words: MOVEMENT_WORDS[value] }))}
           off={off.rows}
           onChoose={(movement) => change({ movement })}
+        />
+      </Row>
+      <Row name="Lock screen" help="What it shows.">
+        <Choice
+          name="Lock screen"
+          value={screen.lock}
+          options={[
+            { value: 'board', words: 'Board' },
+            { value: 'numbers', words: 'Numbers only' },
+            { value: 'picture', words: 'Picture' },
+          ]}
+          off={off.lock}
+          onChoose={(lock) => change({ lock })}
         />
       </Row>
     </>

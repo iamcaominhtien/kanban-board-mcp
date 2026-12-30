@@ -50,6 +50,7 @@ test('what Home remembered before becomes the main screen, and holds on the othe
     own: { side: { '16:9': [] } },
     backlog: false,
     suggest: false,
+    lock: { show: 'board' },
   });
   const other = book.effectiveOf('s2');
   assert.deepStrictEqual([other.layout, other.days, other.movement, other.project], ['picture', 30, 'calm', 'p-1']);
@@ -132,6 +133,26 @@ test('the view says how high the system\u2019s bar at the bottom of each screen 
     book.view('s1').screens.map((s) => s.inset),
     [40, 0],
   );
+});
+
+test('the lock screen: what it shows is per screen, titles and widgets are one for all', () => {
+  const { book } = world({ homeIntroduced: true, home: { displays: 'main' } });
+  const widgets = [{ id: 'review', size: '1x1' }];
+  book.adopt({ ...BEFORE, lock: { show: 'numbers', titles: 'hidden', widgets } });
+  // what held for all screens holds for those that were there
+  assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['numbers', 'numbers']);
+  assert.deepStrictEqual(book.settings('s2').lock, { titles: 'hidden', widgets, show: 'numbers' });
+  const page = book.settings('s2');
+  book.write('s2', { ...page, lock: { ...page.lock, show: 'picture' } });
+  assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['numbers', 'picture']);
+  book.write('s2', { ...book.settings('s2'), lock: { show: 'picture', titles: 'shown', widgets: [] } });
+  assert.deepStrictEqual(book.settings('s1').lock, { titles: 'shown', widgets: [], show: 'numbers' });
+});
+
+test('a new screen has the picture on its lock screen', () => {
+  const { book } = world({ homeIntroduced: true, home: { newOwner: true } });
+  book.adopt(null);
+  assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['board', 'picture']);
 });
 
 test('a connected screen cannot be forgotten, and the line of a new screen is remembered', () => {

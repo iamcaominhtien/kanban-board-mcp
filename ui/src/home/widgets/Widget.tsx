@@ -1,5 +1,13 @@
 /** The frame every widget shares: its ground, the whole-widget button and the words while it loads or fails. */
-import { useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import type { WidgetSize } from '../layout';
 import type { WidgetProps } from './types';
 
@@ -135,12 +143,19 @@ function classOfContent(moved: boolean, arrived: boolean | undefined): string {
   return arrived ? 'wg-p wg-new wg-arrives' : 'wg-p wg-new';
 }
 
+/** Set on the lock screen: its widgets are pictures, with nothing to press. */
+export const PictureContext = createContext(false);
+
+/** Set in the saved lock screen picture: it stays, so it says at what time something was read, not how long ago. */
+export const SavedContext = createContext(false);
+
 /** A widget. `children` is its content once it is read. */
 export function Frame(props: FrameProps) {
   const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
   const ready = state === 'ready' && !onAdd;
   const empty = props.empty ?? false;
   const arrived = useArrival(ready, empty) || props.arrives;
+  const picture = useContext(PictureContext);
   // the content moves in once: Home standing still and moving again must not play it again
   const drawn = `${state}/${empty}/${props.face ?? ''}`;
   const [moved, setMoved] = useState<string | null>(null);
@@ -148,12 +163,12 @@ export function Frame(props: FrameProps) {
     <section
       className={`wg wg-${size} wg-k-${id} t-${groundOf(tone, state, empty)}`}
       aria-label={name}
-      title={props.title}
+      title={picture ? undefined : props.title}
       {...props.holds}
       onClickCapture={onlyOnce}
       onKeyDownCapture={onlyOnce}
     >
-      {ready && onOpen && (
+      {ready && onOpen && !picture && (
         <button type="button" className="wg-hit" aria-label={props.openLabel ?? name} disabled={off} onClick={onOpen} />
       )}
       {/* drawn anew when its face changes: that is what fades the new content in */}
@@ -168,9 +183,11 @@ export function Frame(props: FrameProps) {
             <Head>{name}</Head>
             <span className="wg-grow" />
             <span className="wg-s">No project yet.</span>
-            <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
-              Add a project
-            </button>
+            {!picture && (
+              <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
+                Add a project
+              </button>
+            )}
           </>
         )}
         {state === 'loading' && (
@@ -189,9 +206,11 @@ export function Frame(props: FrameProps) {
             <Head>{name}</Head>
             <span className="wg-grow" />
             <span className="wg-s">{size === '1x1' ? 'No answer.' : `Couldn't read ${what}.`}</span>
-            <button type="button" className="wg-link" onClick={retry}>
-              Try again
-            </button>
+            {!picture && (
+              <button type="button" className="wg-link" onClick={retry}>
+                Try again
+              </button>
+            )}
           </>
         )}
       </div>

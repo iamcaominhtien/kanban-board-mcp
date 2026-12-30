@@ -9,8 +9,18 @@ const SHARED = ['backlog', 'suggest', 'askAi'];
 /** A project a screen starts with: not "the last one shown" and not "All runs". */
 const isProjectId = (value) => typeof value === 'string' && value !== screens.ALL_RUNS;
 
-const readShared = (stored) =>
-  Object.fromEntries(SHARED.filter((name) => typeof stored?.[name] === 'boolean').map((name) => [name, stored[name]]));
+/** The lock screen's titles and widgets, one for every screen; what it shows is each screen's own. */
+function lockOfAll(lock) {
+  if (!lock || typeof lock !== 'object') return null;
+  const { show, ...one } = lock;
+  return Object.keys(one).length > 0 ? one : null;
+}
+
+function readShared(stored) {
+  const flags = SHARED.filter((name) => typeof stored?.[name] === 'boolean').map((name) => [name, stored[name]]);
+  const lock = lockOfAll(stored?.lock);
+  return { ...Object.fromEntries(flags), ...(lock && { lock }) };
+}
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -26,6 +36,7 @@ function settingsOf(setup, shared) {
     movement: setup.movement,
     own: setup.own,
     ...shared,
+    lock: { ...shared.lock, show: setup.lock },
   };
 }
 
@@ -38,6 +49,7 @@ function setupChange(before, after) {
   if (after.project !== before.project) change.last = after.project;
   if (after.days !== before.days) change.days = after.days;
   if (after.movement !== before.movement) change.movement = after.movement;
+  if (after.lock?.show && after.lock.show !== before.lock.show) change.lock = after.lock.show;
   if (after.own !== undefined && !same(after.own, before.own)) change.own = after.own;
   return change;
 }
@@ -123,10 +135,12 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
       last: before.project,
       days: before.days,
       movement: before.movement,
+      lock: before.lock?.show ?? 'board',
       own: before.own ?? {},
     };
     let list = screens.update(entries(), main, change);
-    const forAll = { days: change.days, movement: change.movement, project: change.project, last: change.last };
+    const { days, movement, project, last, lock } = change;
+    const forAll = { days, movement, project, last, lock };
     for (const entry of list.filter((e) => e.key !== main && e.set_up && !e.same_as)) {
       list = screens.update(list, entry.key, forAll);
     }
