@@ -11,6 +11,7 @@ const shown = vi.hoisted(() => ({
   pending: false,
   failed: false,
   ask: vi.fn(),
+  options: {} as { networkMode?: string },
 }));
 vi.mock('../../api/assist', () => ({
   assistApi: {},
@@ -20,7 +21,10 @@ vi.mock('../../api/assist', () => ({
 vi.mock('../../hooks/useOnline', () => ({ useOnline: () => shown.online }));
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
-  useMutation: () => ({ mutate: shown.ask, isPending: shown.pending, isError: shown.failed }),
+  useMutation: (options: { networkMode?: string }) => {
+    shown.options = options;
+    return { mutate: shown.ask, isPending: shown.pending, isError: shown.failed };
+  },
 }));
 
 const at = (hour: number, minute = 0) => new Date(2026, 9, 14, hour, minute).toISOString();
@@ -248,6 +252,23 @@ describe('the section', () => {
     // the button goes with the message: the focus stays in the section
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ask the team' }));
     expect(shown.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['not connected', false, line()],
+    ['held back by the limit', true, line({ off: 'limit' })],
+  ])('offers no second try while asking is off: %s', (_what, online, given) => {
+    shown.failed = true;
+    shown.online = online;
+    shown.line = given;
+    render(<HowItGoes ticketId="KAN-1" />);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('never leaves a press waiting to go out on reconnect', () => {
+    render(<HowItGoes ticketId="KAN-1" />);
+    expect(shown.options.networkMode).toBe('always');
   });
 
   it('says that it shows the last thing heard while not connected', () => {
