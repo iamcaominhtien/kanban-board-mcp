@@ -26,6 +26,13 @@ const TITLE_HELP: Record<LockTitles, string> = {
   hidden: 'Cards keep the ticket number, who works on it and how far it is.',
 };
 
+/** Said while titles are shown: they cover a question's text too, and only the board offers the choice. */
+const ASKED_HELP: Record<LockShow, string> = {
+  board: 'When somebody asks, the question is shown too. Hidden titles hide it.',
+  numbers: 'When somebody asks, the question is shown. To hide it, choose Board and hide ticket titles.',
+  picture: 'When somebody asks, the question is shown. To hide it, choose Board and hide ticket titles.',
+};
+
 /** What the line under the title says. */
 export type LockLine = 'saving' | 'failed' | 'changed';
 
@@ -224,6 +231,9 @@ export function LockSettings(props: LockSettingsProps) {
                   onChoose={(show) => save({ show })}
                 />
                 <p className="lock-help">{SHOW_HELP[prefs.show]}</p>
+                {prefs.titles === 'shown' && prefs.show !== 'board' && (
+                  <p className="lock-help">{ASKED_HELP[prefs.show]}</p>
+                )}
               </div>
               {prefs.show === 'board' && (
                 <div>
@@ -239,6 +249,7 @@ export function LockSettings(props: LockSettingsProps) {
                     onChoose={(titles) => save({ titles })}
                   />
                   <p className="lock-help">{TITLE_HELP[prefs.titles]}</p>
+                  {prefs.titles === 'shown' && <p className="lock-help">{ASKED_HELP.board}</p>}
                 </div>
               )}
               <div>

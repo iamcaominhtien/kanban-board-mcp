@@ -53,6 +53,20 @@ describe("the lock screen's settings", () => {
     expect(document.body.textContent).toContain('Choose Board to pick them.');
   });
 
+  it.each(['Board', 'Numbers', 'Picture'])('tells that a question shows while titles do (%s)', (look) => {
+    store({ show: 'board', titles: 'shown' });
+    render(<Panel />);
+    fireEvent.click(choice(look));
+    expect(document.body.textContent).toContain('When somebody asks, the question is shown');
+  });
+
+  it.each(['Board', 'Numbers', 'Picture'])('says nothing of a question with titles hidden (%s)', (look) => {
+    store({ show: 'board', titles: 'hidden' });
+    render(<Panel />);
+    fireEvent.click(choice(look));
+    expect(document.body.textContent).not.toContain('the question is shown');
+  });
+
   it('moves between the choices with the arrows', () => {
     render(<Panel />);
     fireEvent.keyDown(choice('Board'), { key: 'ArrowRight' });
