@@ -12,7 +12,7 @@ fn widgets() -> Vec<Widget> {
     let one = |id: &str, name: &str, sizes: &[&str]| Widget {
         id: id.into(),
         name: name.into(),
-        sizes: sizes.iter().map(|s| s.to_string()).collect(),
+        sizes: sizes.iter().copied().map(str::to_string).collect(),
     };
     vec![
         one("your_turn", "Your turn", &["2x2", "1x1"]),

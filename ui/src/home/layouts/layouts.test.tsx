@@ -167,7 +167,7 @@ describe('the ready layouts', () => {
     const before = places();
     data = snapshot({ questions: [{ id: 'q' }, { id: 'r' }, { id: 's' }] as HomeSnapshot['questions'] });
     await wait(60_000);
-    expect(places().length).toBe(before.length);
+    expect(places()).toHaveLength(before.length);
     await press('Layouts');
     expect(screen.getByText('3 questions wait for you.')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Board and shelf\./ }).getAttribute('aria-pressed')).toBe('true');
@@ -498,6 +498,47 @@ describe('what the tester found', () => {
     expect(document.activeElement).toBe(done);
   });
 
+  it('keeps the keys in the settings after a click on its empty part or its corner', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    const panel = screen.getByRole('dialog', { name: 'Settings, Home & lock screen' });
+    const done = screen.getByRole('button', { name: 'Done' });
+    const last = screen.getByRole('switch', { name: 'Ask AI for a layout' });
+    panel.focus();
+    fireEvent.keyDown(panel, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    // the corner lies outside the rounded panel, so the focus falls to the page
+    last.blur();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(document.activeElement).toBe(done);
+    done.blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await wait();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes only the open list with Escape, not the settings around it', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    fireEvent.click(screen.getByRole('button', { name: /^Movement/ }));
+    await wait();
+    fireEvent.keyDown(screen.getByRole('listbox', { name: 'Movement' }), { key: 'Escape' });
+    await wait();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Settings, Home & lock screen' })).toBeTruthy();
+  });
+
+  it('draws its panels as dialogs, none of them over the rest of the page', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    expect(screen.getByRole('dialog').matches('dialog[open]')).toBe(true);
+    await press('Done');
+    await press('Layouts');
+    expect(screen.getByRole('dialog').matches('dialog[open]')).toBe(true);
+    await press('Reset');
+    expect(screen.getByRole('dialog', { name: /^Reset/ }).matches('dialog[open]')).toBe(true);
+  });
+
   it('gives the focus back to Reset after Cancel', async () => {
     await open();
     await press('Layouts');
@@ -604,7 +645,7 @@ describe('what the second round found', () => {
   it('keeps the resting teams out of reach behind the settings', async () => {
     await open();
     await press('Settings, Home and lock screen');
-    expect(document.querySelector('[role="dialog"][aria-modal]')?.getAttribute('tabindex')).toBe('-1');
+    expect(document.querySelector('dialog[aria-modal]')?.getAttribute('tabindex')).toBe('-1');
   });
 });
 

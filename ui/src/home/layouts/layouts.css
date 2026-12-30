@@ -17,6 +17,12 @@
   background-color: var(--veil);
   z-index: var(--layer-shade);
 }
+/* a dialog comes with its own box */
+.desk dialog.panel {
+  right: auto;
+  margin: var(--space-0);
+  border: none;
+}
 .desk .panel.panel-layouts {
   width: var(--size-568);
   max-height: calc(100% - var(--size-150));

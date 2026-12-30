@@ -1,8 +1,9 @@
 /** The Layouts menu: the suggestion, the six layouts, the wish to AI, "Arrange widgets" and "Reset". */
-import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Box, Place } from '../layout';
 import { LAYOUTS, type Layout } from '../settings';
 import { useLeave } from '../useLeave';
+import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
 import { KINDS } from './layouts';
 import type { Suggestion } from './suggest';
@@ -34,6 +35,7 @@ export interface LayoutsMenuProps {
 
 /** "Reset Board and shelf?": Reset has the focus, Escape is Cancel. */
 function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () => void; onCancel: () => void }) {
+  const root = useRef<HTMLDialogElement>(null);
   const reset = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     reset.current?.focus();
@@ -42,7 +44,7 @@ function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () 
     if (e.key === 'Tab') {
       // two buttons: Tab goes from one to the other, never behind the veil
       e.preventDefault();
-      const [first, second] = [...e.currentTarget.querySelectorAll('button')];
+      const [first, second] = [...(root.current?.querySelectorAll('button') ?? [])];
       (document.activeElement === first ? second : first)?.focus();
       return;
     }
@@ -50,10 +52,11 @@ function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () 
     e.stopPropagation();
     onCancel();
   };
+  useHeard(root, 'keydown', onKey, true);
   return (
     <>
       <div className="veil" />
-      <div className="panel panel-ask" role="dialog" aria-label={`Reset ${name}?`} aria-modal="true" onKeyDown={onKey}>
+      <dialog open ref={root} className="panel panel-ask" aria-label={`Reset ${name}?`} aria-modal="true">
         <h2 className="panel-title">Reset {name}?</h2>
         <p className="ask-line">Its widgets go back to their first places. Other layouts keep theirs.</p>
         <div className="btns btns-end">
@@ -64,7 +67,7 @@ function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () 
             Reset
           </button>
         </div>
-      </div>
+      </dialog>
     </>
   );
 }
@@ -108,7 +111,7 @@ function WishForm({ off, wish }: { off: string | null | undefined; wish: ReturnT
 /** The menu under "Layouts". */
 export function LayoutsMenu(props: LayoutsMenuProps) {
   const { box, current, suggestion, unreadable, onClose } = props;
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDialogElement>(null);
   useLeave(root);
   const [asked, setAsked] = useState(false);
   const off = useWishOff(true, props.askAi);
@@ -157,6 +160,8 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
     // "Layouts" closes the menu with its own click
     if (!(next as Element).closest('[data-focus="layouts"]')) props.onLeft();
   };
+  useHeard(root, 'keydown', onKey);
+  useHeard(root, 'focusout', onBlur);
   const reset = () => {
     setAsked(false);
     const done = props.onReset();
@@ -171,14 +176,12 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
 
   return (
     <div>
-      <div
+      <dialog
+        open
         ref={root}
         className="panel panel-layouts"
-        role="dialog"
         aria-label="Layouts"
         style={{ left: box.right - 568, top: 108, height: Math.min(720, box.height - 150) }}
-        onKeyDown={onKey}
-        onBlur={onBlur}
       >
         {props.loading && skeleton}
         {!props.loading && unreadable && (
@@ -231,7 +234,7 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
             </div>
           </>
         )}
-      </div>
+      </dialog>
       {asked && <ResetQuestion name={KINDS[current].name} onReset={reset} onCancel={cancel} />}
     </div>
   );
