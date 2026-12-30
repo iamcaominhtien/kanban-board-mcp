@@ -132,7 +132,7 @@ async fn seed(f: &Fixture, model: &str) -> String {
     f.insert(
         "ai_insight",
         &json!({"id": row("ins"), "project_id": pid, "kind": "at_risk", "key": "at_risk:KAN-3", "ticket_id": "KAN-3",
-                "title": "At risk", "detail": "Due tomorrow and nobody has started it.", "data": "{}", "score": 9.0,
+                "title": "At risk", "detail": "Due tomorrow, not started.", "data": "{}", "score": 9.0,
                 "state": "open", "seen": false, "created_at": ago(1), "updated_at": ago(1)}),
     )
     .await;

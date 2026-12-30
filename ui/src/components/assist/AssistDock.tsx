@@ -248,11 +248,9 @@ function Starters({
   }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {(scope === 'ticket' || scope === 'doc') && (
-        <div className="as-label" style={{ margin: 0, fontSize: 10, letterSpacing: '0.08em' }}>
-          Try asking
-        </div>
-      )}
+      <div className="as-label" style={{ margin: 0, fontSize: 10, letterSpacing: '0.08em' }}>
+        Try asking
+      </div>
       {questions.map((q) => (
         <button key={q} type="button" className="as-suggest" onClick={() => onAsk(q)}>
           <LineIcon name="chat" size={12} color="#2E6F40" strokeWidth={2} />

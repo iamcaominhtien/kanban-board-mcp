@@ -4,6 +4,7 @@
 mod common;
 
 use kb_assist::assistant::facts::{self, Action, Query, offer};
+use kb_assist::assistant::round::{config, rules, store};
 use kb_db::database;
 use kb_db::entities::{ai_insight, board_action, board_checkin, member, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
@@ -234,4 +235,143 @@ async fn a_question_is_not_answered_as_if_a_part_of_it_was_not_asked() {
         let one = ask(&pid, "user", Query { ticket: Some("A-1"), ..query(action) }).await;
         assert!(one["refused"].as_str().is_some_and(|why| why.contains("whole board")), "{one}");
     }
+}
+
+/// What a look of the rounds stores, made at once.
+async fn look(project_id: &str) {
+    let session = database::session();
+    let cfg = config::load(&session, project_id).await.expect("settings");
+    let facts = rules::load(&session, project_id).await.expect("facts");
+    let found = rules::find(&facts, &cfg, &kb_base::time::local_now());
+    let ids: Vec<String> = facts.tickets.iter().map(|t| t.id.clone()).collect();
+    let tickets = store::Tickets { all: ids.iter().cloned().collect(), open: ids.into_iter().collect() };
+    store::apply(&session, project_id, &found, &tickets, cfg.return_if_worse, true).await.expect("store");
+    session.commit().await.expect("commit");
+}
+
+/// The findings of `today` as `kind ticket`, sorted.
+async fn found_today(project_id: &str) -> Vec<String> {
+    let today = ask(project_id, "user", query(Action::Today)).await;
+    let list = today["findings"].as_array().cloned().unwrap_or_default();
+    let mut out: Vec<String> = list
+        .iter()
+        .map(|f| format!("{} {}", f["kind"].as_str().unwrap_or("?"), f["ticket"].as_str().unwrap_or("-")))
+        .collect();
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn what_was_done_since_the_last_look_is_not_named_again() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let taken = common::ticket(&pid, "Rotate the key", "todo").await;
+    let closed = common::ticket(&pid, "Close the port", "todo").await;
+    let stays = common::ticket(&pid, "Renew the certificate", "todo").await;
+    for id in [&taken.id, &closed.id, &stays.id] {
+        edit(id, |row| {
+            row.priority = Set("high".into());
+            row.acceptance_criteria = Set(json!([{"text": "Done", "done": false}]).to_string());
+        })
+        .await;
+    }
+    let now = kb_base::time::now_iso();
+    // what the AI added of its own goes only when its ticket is closed
+    for (row, ticket) in [("ins_ai_open", &stays.id), ("ins_ai_closed", &closed.id)] {
+        common::insert_rows(
+            "ai_insight",
+            &[json!({"id": row, "project_id": pid, "kind": "priority", "key": row, "ticket_id": ticket,
+                     "title": "Looks urgent", "detail": "Read by the AI.", "data": "{\"by\": \"ai\"}",
+                     "score": 2.0, "state": "open", "seen": false, "created_at": now, "updated_at": now})],
+        )
+        .await;
+    }
+    look(&pid).await;
+    let both = |id: &str| format!("unassigned {id}");
+    let first = found_today(&pid).await;
+    for id in [&taken.id, &closed.id, &stays.id] {
+        assert!(first.contains(&both(id)), "{first:?}");
+    }
+
+    let mut who = member::new();
+    who.project_id = Set(pid.clone());
+    who.name = Set("Binh Tran".into());
+    who.color = Set("#3B82F6".into());
+    let session = database::session();
+    let who = who.insert(&session).await.expect("member");
+    session.commit().await.expect("commit");
+    edit(&taken.id, |row| row.assignee = Set(Some(who.id.clone()))).await;
+    edit(&closed.id, |row| row.status = Set("done".into())).await;
+
+    let after = found_today(&pid).await;
+    let mut want = vec![format!("priority {}", stays.id), both(&stays.id)];
+    want.sort();
+    assert_eq!(after, want);
+    // reading takes nothing from what the look stored
+    let session = database::session();
+    let open = ai_insight::Entity::find().all(&session).await.expect("insights");
+    assert!(open.iter().filter(|row| row.project_id == pid).all(|row| row.state == "open"), "{open:?}");
+}
+
+#[tokio::test]
+async fn a_finding_still_standing_is_told_as_it_is_now() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let due = |days: u64| {
+        let day = kb_base::time::local_now().date_naive() + chrono::Days::new(days);
+        Set(Some(day.format("%Y-%m-%d").to_string()))
+    };
+    let moved = common::ticket(&pid, "Send the invoices", "todo").await;
+    let dismissed = common::ticket(&pid, "Archive the old board", "todo").await;
+    edit(&moved.id, |row| row.due_date = Set(Some("2001-01-05".into()))).await;
+    edit(&dismissed.id, |row| row.due_date = Set(Some("2001-01-05".into()))).await;
+    look(&pid).await;
+    let details = |today: &Value| -> Vec<(String, String)> {
+        let list = today["findings"].as_array().cloned().unwrap_or_default();
+        list.iter()
+            .filter(|f| f["kind"] == "at_risk")
+            .map(|f| (f["ticket"].as_str().unwrap_or("").to_string(), f["what"].as_str().unwrap_or("").to_string()))
+            .collect()
+    };
+    let session = database::session();
+    let rows = ai_insight::Entity::find().all(&session).await.expect("insights");
+    let row = rows.into_iter().find(|r| r.ticket_id.as_deref() == Some(dismissed.id.as_str()) && r.kind == "at_risk");
+    let mut row = row.expect("a late ticket").into_active_model();
+    row.state = Set("dismissed".into());
+    row.update(&session).await.expect("dismiss");
+    session.commit().await.expect("commit");
+
+    let before = details(&ask(&pid, "user", query(Action::Today)).await);
+    assert!(before.len() == 1 && before[0].0 == moved.id && before[0].1.contains("5 Jan"), "{before:?}");
+
+    edit(&moved.id, |row| row.due_date = due(1)).await;
+    let tomorrow = details(&ask(&pid, "user", query(Action::Today)).await);
+    assert!(tomorrow.len() == 1 && tomorrow[0].1.contains("tomorrow"), "{tomorrow:?}");
+
+    edit(&moved.id, |row| row.due_date = due(30)).await;
+    let later = details(&ask(&pid, "user", query(Action::Today)).await);
+    assert!(later.is_empty(), "{later:?}");
+}
+
+#[tokio::test]
+async fn a_change_made_by_hand_is_not_asked_for_again() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let ticket = common::ticket(&pid, "Payment retries", "todo").await;
+    common::insert_rows(
+        "board_action",
+        &[json!({"id": "act_by_hand", "project_id": pid, "kind": "priority", "ticket_id": ticket.id,
+                 "change": json!({"old": "medium", "new": "high"}).to_string(), "reason": "It is due.", "by": "rules",
+                 "evidence": "{}", "checked": "{}", "state": "suggested", "created_at": kb_base::time::now_iso()})],
+    )
+    .await;
+    let asked = |today: &Value| today["waits_for_your_yes"].as_array().map_or(0, Vec::len);
+    assert_eq!(asked(&ask(&pid, "user", query(Action::Today)).await), 1);
+
+    edit(&ticket.id, |row| row.priority = Set("high".into())).await;
+    let today = ask(&pid, "user", query(Action::Today)).await;
+    assert_eq!(asked(&today), 0, "{today}");
+    let session = database::session();
+    let row = board_action::Entity::find_by_id("act_by_hand").one(&session).await.expect("read").expect("row");
+    assert_eq!(row.state, "suggested");
 }

@@ -14,9 +14,9 @@ use super::rows::{change, cut};
 use super::{log, when};
 
 use crate::assistant::round::rules::BOARD_AI;
-use crate::assistant::round::{self, rules};
+use crate::assistant::round::{self, config, rules, store};
 use crate::assistant::tidy::board::Board;
-use crate::assistant::tidy::state;
+use crate::assistant::tidy::{self, state};
 
 /// How far ahead "due soon" looks, in days.
 const DUE_DAYS: u64 = 3;
@@ -255,7 +255,41 @@ async fn run_line(
     }))
 }
 
-/// The open findings of the last look, the highest score first.
+/// The rows of the last look that still hold, with the words and the score a look made now would give them. A rule's
+/// row goes when the rule no longer finds it. What the AI added keeps its words, which nothing here can check.
+async fn still_holding(
+    session: &Session,
+    project_id: &str,
+    rows: Vec<ai_insight::Model>,
+) -> Result<Vec<ai_insight::Model>, DbErr> {
+    let cfg = config::load(session, project_id).await?;
+    let facts = rules::load(session, project_id).await?;
+    let (facts, _, found) = round::find_now(facts, cfg).await?;
+    let now: HashMap<(&str, &str), &rules::Finding> = found.iter().map(|f| ((f.kind, f.subject.as_str()), f)).collect();
+    let taken: HashSet<&str> = facts
+        .tickets
+        .iter()
+        .filter(|t| t.assignee.as_ref().is_some_and(|who| facts.members.contains_key(who)))
+        .map(|t| t.id.as_str())
+        .collect();
+    Ok(rows
+        .into_iter()
+        .filter_map(|mut row| {
+            if store::by_ai(&row) {
+                let had_nobody = row.kind == "unassigned";
+                return (!(had_nobody && row.ticket_id.as_deref().is_some_and(|t| taken.contains(t)))).then_some(row);
+            }
+            let subject = store::subject_of(&row);
+            let fresh = now.get(&(row.kind.as_str(), subject.as_str()))?;
+            row.title.clone_from(&fresh.title);
+            row.detail.clone_from(&fresh.detail);
+            row.score = fresh.score.into();
+            Some(row)
+        })
+        .collect())
+}
+
+/// The open findings of the last look that still hold, the highest score first.
 async fn findings(session: &Session, project_id: &str) -> Result<Vec<Value>, DbErr> {
     let alive = round::alive(session, project_id).await?;
     let mut rows = ai_insight::Entity::find()
@@ -264,6 +298,10 @@ async fn findings(session: &Session, project_id: &str) -> Result<Vec<Value>, DbE
         .all(session)
         .await?;
     rows.retain(|row| round::shown(row, &alive));
+    // reading the settings of a round can write them, so a project with no finding is left alone
+    if !rows.is_empty() {
+        rows = still_holding(session, project_id, rows).await?;
+    }
     rows.sort_by(|a, b| b.score.get().total_cmp(&a.score.get()).then_with(|| a.key.cmp(&b.key)));
     Ok(rows
         .into_iter()
@@ -301,17 +339,20 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
                    "since": in_review_since(t, now)})
         })
         .collect();
-    let suggestions: Vec<Value> = board_action::Entity::find()
+    let mut suggestions: Vec<Value> = Vec::new();
+    let asked = board_action::Entity::find()
         .filter(board_action::Column::ProjectId.eq(project_id))
         .filter(board_action::Column::State.eq(state::SUGGESTED))
         .filter(board_action::Column::DecidedAt.is_null())
         .order_by_asc(board_action::Column::CreatedAt)
         .all(session)
-        .await?
-        .iter()
-        .filter(|row| board.ticket(&row.ticket_id).is_some_and(open))
-        .map(|row| change(row, &board, now))
-        .collect();
+        .await?;
+    // one the person has made by hand is not asked for again; only reading it marks nothing
+    for row in &asked {
+        if tidy::can_be_made(&board, row).await? {
+            suggestions.push(change(row, &board, now));
+        }
+    }
     let last_look = round::list(session, project_id, 1).await?.pop();
     let range = log::Range { since: None, until: None, limit: Some(DONE_MAX) };
     let done = log::read(session, project_id, None, range, now).await?;
