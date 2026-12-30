@@ -619,3 +619,25 @@ fn tip_of(repo: &Path, branch: &str) -> Option<String> {
     let found = common::git(repo, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{branch}")]);
     Some(found.trim().to_string()).filter(|id| !id.is_empty())
 }
+
+#[tokio::test]
+async fn test_a_move_that_hands_nothing_over_says_so_on_the_ticket() {
+    let _g = common::init().await;
+    let b = board("oc_said").await;
+    let a = b.ticket("A", "a.txt").await;
+    let own = b.ticket("B", "b.txt").await;
+    merge_in(&own.folder, &a.branch);
+    let why = card(&own).await.expect("held");
+    let log = async || {
+        let session = database::session();
+        let found = ticket::Entity::find_by_id(own.id.as_str()).one(&session).await.expect("read");
+        found.expect("the ticket").work_log
+    };
+    kb_ai_work::worktrees::on_status(&own.id, "done", "review", false);
+    common::until(20, async || log().await.contains("Not handed over.")).await;
+    assert!(log().await.contains(&why[why.find("also holds").expect("the sentence")..]), "{}", log().await);
+    // once is enough, however often the ticket is moved
+    kb_ai_work::worktrees::on_status(&own.id, "review", "done", false);
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(log().await.matches("Not handed over.").count(), 1);
+}

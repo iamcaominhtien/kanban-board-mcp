@@ -436,6 +436,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 }
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
+                say_held(&ticket_id).await?;
             } else {
                 // a move to Review that still waits for the checks gives up now that the ticket is Done: its push and
                 // its pull request are made here, before the merge that needs them
@@ -450,6 +451,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                         break;
                     }
                 }
+                say_held(&ticket_id).await?;
             }
             Ok(())
         }
@@ -459,6 +461,21 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
             tracing::error!("Hand-over of {ticket_id} failed: {err}");
         }
     });
+}
+
+/// Says once on the ticket why a move of it handed nothing over: who drags a card, or an AI that sets its status,
+/// sees only that it moved.
+async fn say_held(ticket_id: &str) -> Result<(), Error> {
+    let session = kb_db::session();
+    let Some(why) = not_handed_over(&session, ticket_id).await? else { return Ok(()) };
+    let text = format!("Not handed over. {why}");
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
+    if ticket.is_none_or(|ticket| ticket.work_log.contains(&text)) {
+        return Ok(());
+    }
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", &text);
+    kb_board::tickets::add_work_log(&session, ticket_id, note).await.map_err(|err| Error::Other(err.to_string()))?;
+    Ok(())
 }
 
 /// Whether a CLI run is working in the ticket's worktree right now.
@@ -505,6 +522,7 @@ pub fn after_run(ticket_id: &str) {
             if status.as_deref() == Some("review") {
                 let ended = last_run(&ticket_id).await?;
                 call_on_review(&ticket_id, ended.as_deref()).await?;
+                say_held(&ticket_id).await?;
             }
             Ok(())
         }
