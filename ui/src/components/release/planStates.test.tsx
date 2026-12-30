@@ -197,7 +197,7 @@ const STATES: Record<string, () => void | Promise<void>> = {
     show(release({ tickets: [], planning: standing({ state: 'planning', planned: false }) }));
     check({
       chips: ['Planning'],
-      says: ['PM and BA are writing the plan', 'You can close the page.', 'The goal'],
+      says: ['The team is writing the plan', 'You can close the page.', 'The goal'],
       buttons: ['Stop'],
       none: ['Approve', 'Add a ticket'],
     });
@@ -343,7 +343,7 @@ const STATES: Record<string, () => void | Promise<void>> = {
     check({
       chips: ['Planning'],
       says: [
-        'PM and BA are changing the plan',
+        'The team is changing the plan',
         'The tickets you have are kept, and nothing is made twice.',
         'Not checked',
       ],
@@ -480,7 +480,7 @@ const STATES: Record<string, () => void | Promise<void>> = {
   },
   'plan.ticket.answered': () => {
     show(oneTicket(ready({ answered: true })));
-    check({ says: ['Ready', 'The BA answered the question. The reader does not read a second time.'] });
+    check({ says: ['Ready', 'The team answered the question. The reader does not read a second time.'] });
   },
   'plan.ticket.reasons': () => {
     const reasons = ['The title has 3 characters. It needs 5 to 70.', 'KAN-205 and KAN-207 wait for each other.'];
@@ -493,7 +493,7 @@ const STATES: Record<string, () => void | Promise<void>> = {
   },
   'plan.ticket.fixing': () => {
     show(oneTicket(ready({ ...NOT, fixing: true }), { planning: standing({ state: 'answering' }) }));
-    check({ says: ['BA is answering in the ticket', ...MISSING, QUESTION], none: ['Accept anyway'] });
+    check({ says: ['The team is answering in the ticket', ...MISSING, QUESTION], none: ['Accept anyway'] });
   },
   'plan.ticket.checking': async () => {
     // one unread ticket among read ones, read again from under it
@@ -517,7 +517,7 @@ const STATES: Record<string, () => void | Promise<void>> = {
     const asks = ready({ ...NOT, fixing: false, asks: true, answerRunId: 'run-1' });
     show(oneTicket(asks, { planning: standing({ state: 'answering' }) }));
     check({
-      says: ['What the BA cannot know is asked of you.', 'Waits for your answer'],
+      says: ['What the team cannot know is asked of you.', 'Waits for your answer'],
       buttons: ['Answer'],
     });
   },

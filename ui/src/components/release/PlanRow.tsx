@@ -43,7 +43,7 @@ function Missing({ items }: Readonly<{ items: string[] }>) {
   );
 }
 
-/** The BA asks the owner: the question opens under the ticket. */
+/** The team asks the owner: the question opens under the ticket. */
 function Asks({ ticket, projectId, releaseKey }: Readonly<Pick<PlanRowProps, 'ticket' | 'projectId' | 'releaseKey'>>) {
   const [open, setOpen] = useState(false);
   const own = useRef<HTMLDivElement>(null);
@@ -54,7 +54,7 @@ function Asks({ ticket, projectId, releaseKey }: Readonly<Pick<PlanRowProps, 'ti
   };
   return (
     <>
-      <p>What the BA cannot know is asked of you.</p>
+      <p>What the team cannot know is asked of you.</p>
       <div className="gl-row" ref={own}>
         <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
         <Button small onClick={answer}>
@@ -76,7 +76,7 @@ function Lacking(props: Readonly<PlanRowProps>) {
       {ready.fixing && (
         <output className="gl-working">
           <span className="ck-spin" />
-          {'BA is answering in the ticket'}
+          {'The team is answering in the ticket'}
         </output>
       )}
       <Missing items={ready.missing} />

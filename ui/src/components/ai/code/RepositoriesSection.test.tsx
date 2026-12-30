@@ -89,6 +89,21 @@ describe('RepositoriesSection settings', () => {
     );
   });
 
+  it('runs a typed command asking the board to keep it if it works, and reads the settings again', async () => {
+    setup({ ops: { worktrees: { repo: '/code' } } });
+    const job = { mode: 'try', state: 'done', startedAt: 'a', endedAt: 'b', steps: [], log: [] };
+    http.post.mockResolvedValue({ data: { id: 's1', folder: '/code', job, trial: {}, proposal: {} } });
+    renderIt();
+    fireEvent.change(await screen.findByTestId('cmd-test'), { target: { value: 'npm test' } });
+    const read = () => http.get.mock.calls.filter((c) => String(c[0]).endsWith('/ai/settings')).length;
+    const before = read();
+    fireEvent.click(screen.getByTestId('rc-run-test'));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/ai/scans/s1/try', expect.objectContaining({ save: true })),
+    );
+    await waitFor(() => expect(read()).toBeGreaterThan(before));
+  });
+
   it('edits the folders put in front of the PATH, and saves them with the commands', async () => {
     setup({ ops: { envPath: ['/opt/homebrew/bin'] } });
     renderIt();

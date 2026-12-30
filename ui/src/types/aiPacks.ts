@@ -232,6 +232,8 @@ export interface TryBody {
   envPath: string[];
   /** Limits which commands run (a single row's Run). */
   only?: CommandName[];
+  /** Keeps what works as the project's own commands. */
+  save?: boolean;
 }
 
 export interface ApplyResult {

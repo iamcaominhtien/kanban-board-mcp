@@ -133,6 +133,16 @@ describe('go.list: the six lines', () => {
     expect(isOff(button(GO))).toBe(!data.ok);
   });
 
+  it('says only what was checked when a kind has no command', async () => {
+    const skipped = {
+      text: 'No check set for lint and build, so it was not checked.',
+      head: 'Tests pass on the release branch',
+    };
+    show(ready({ lines: lines({ checks: skipped }, true) }));
+    await shows('Tests pass on the release branch', 'so it was not checked.');
+    expect(words()).not.toContain('Tests, lint and build pass');
+  });
+
   it('says of each line whether it is done, failed, at work or open', async () => {
     show(open({ checks: { state: 'failed' }, tickets: { ok: true, state: 'done' }, last_pass: { state: 'work' } }));
     await shows('Release notes are written: open');
@@ -379,9 +389,63 @@ describe('go.send: Go and what follows', () => {
     ],
   ] as const)('%s: says what did not work, and Go can be pressed again', async (_name, kind, head, detail) => {
     show(ready({ failed: { kind, detail } }));
-    await shows(head, detail);
+    await shows(head, detail, 'press Go again');
+    // said beside the Go button, where the person is, not at the top of the list
+    expect(screen.getByRole('alert').closest('.go-bar')).not.toBeNull();
     expect(screen.getByRole('alert').textContent).toContain(head);
     expect(isOff(button(GO))).toBe(false);
+  });
+
+  const pressGo = () => {
+    press(GO);
+    press('Go');
+  };
+
+  it('a refused Go is said above the button, not at the top of the list', async () => {
+    const text = 'Not sent: main has 2 new commits. The list was read again.';
+    http.post.mockImplementation(async () => {
+      // the list the refusal is about is no longer ticked
+      board.now = ready({ ok: false });
+      throw refuse(text);
+    });
+    show(ready());
+    await shows('6 of 6');
+    pressGo();
+    await shows(text);
+    expect(screen.getByText(text).closest('.go-bar')).not.toBeNull();
+  });
+
+  it('a failure the server refused with is said once, also when the list tells it a moment later', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    http.post.mockRejectedValue(refuse("Couldn't push. The release is still ready. remote: no entry"));
+    show(ready());
+    await shows('6 of 6');
+    pressGo();
+    await shows('remote: no entry');
+    const before = scroll.mock.calls.length;
+    board.now = ready({ failed: { kind: 'push_failed', detail: 'remote: no entry' } });
+    await act(() => client.invalidateQueries({ queryKey: releaseKeys.all }));
+    await shows('press Go again');
+    expect(words().split('remote: no entry')).toHaveLength(2);
+    // and it is brought into view, with the button, also when it comes after the press was answered
+    expect(scroll.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it.each([
+    ['origin is not on GitHub, so no pull request can be opened from here.', 'set “Hand over finished code by” to'],
+    ['gh is not signed in to GitHub on this computer.', 'Run “gh auth login” in a terminal on this computer'],
+    ["gh, GitHub's command line tool, is not installed on this computer.", 'Install gh from cli.github.com'],
+  ])('pr_failed, %s: says what to do about that', async (detail, next) => {
+    show(ready({ failed: { kind: 'pr_failed', detail } }));
+    await shows(detail, next, 'press Go again');
+    expect(words()).not.toContain('Open the pull request yourself');
+  });
+
+  it('a failure whose Go is off says no "press Go again"', async () => {
+    show(ready({ ok: false, failed: { kind: 'dirty', detail: 'README.md' } }));
+    await shows('README.md');
+    expect(words()).not.toContain('press Go again');
   });
 
   it('red_ci: says which check fails and starts no run', async () => {
@@ -558,5 +622,76 @@ describe('the words of "Not yet"', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     press('Not yet');
     expect(field().value).toBe('The filter is gone on a phone.');
+  });
+});
+
+describe('a Go that is held back for its files', () => {
+  const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login).';
+
+  it('lists every file in the window when the line only counts some', async () => {
+    const heldFiles = Array.from({ length: 10 }, (_, n) => `s${n}/.env`);
+    show(ready({ held: `${held.slice(0, -1)} and 2 more.`, heldFiles }));
+    await shows('and 2 more.');
+    press('Accept anyway');
+    const window = screen.getByRole('dialog', { name: 'Accept these files anyway?' }).textContent;
+    expect(window).toContain('See all 10 files');
+    expect(window).toContain('s9/.env');
+    expect(window).toContain('you looked at all 10 files and they are fine to push.');
+  });
+
+  it('names them by the Go button, and a person accepts them in a window that says what that means', async () => {
+    show(ready({ held }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    expect(screen.getByRole('dialog', { name: 'Accept these files anyway?' }).textContent).toContain(
+      'Accepting also says you looked at these files and they are fine to push.',
+    );
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    await waitFor(() => expect(posted('go/files-fine')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await shows('Accepted. Press Go to send it.');
+  });
+
+  it('keeps the window over the new list, and says why, when a held file changed while it was open', async () => {
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    const changed =
+      'Commits of this branch hold files that must not be pushed: `.env`, `key.pem` (a secret or a login).';
+    show(ready({ held, heldFiles: ['.env'], heldMark: 'm1' }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    const accept = () =>
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    http.post.mockImplementationOnce(async () => {
+      board.now = ready({ held: changed, heldFiles: ['.env', 'key.pem'], heldMark: 'm2' });
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    accept();
+    await shows(words);
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('key.pem'));
+    expect(posted('go/files-fine')[0][1]).toEqual({ heldMark: 'm1' });
+    accept();
+    await waitFor(() => expect(posted('go/files-fine')).toHaveLength(2));
+    expect(posted('go/files-fine')[1][1]).toEqual({ heldMark: 'm2' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('closes the window and says why when nothing is held any more at the click', async () => {
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    show(ready({ held, heldFiles: ['.env'], heldMark: 'm1' }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    http.post.mockImplementationOnce(async () => {
+      board.now = ready();
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    await shows(words);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('offers nothing to a person who may only read', async () => {
+    show(ready({ held, canChange: false }));
+    await shows(`Not sent. ${held}`);
+    expect(screen.queryByRole('button', { name: 'Accept anyway' })).toBeNull();
   });
 });

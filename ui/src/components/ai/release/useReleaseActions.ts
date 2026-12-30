@@ -1,6 +1,7 @@
 /** What a person does with a release: sends it, keeps the answer, and the words for what failed. */
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { opsApi, opsKeys } from '../../../api/aiProjectOps';
 import { releaseApi, releaseKeys } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
 import type { Release } from '../../../types/aiReleases';
@@ -120,6 +121,20 @@ export function useReleaseActions(key: string) {
       () => void stop(),
     );
 
+  /** Switches on a folder per ticket, which Approve waits for, without leaving the page. */
+  const turnFoldersOn = async (projectId: string): Promise<void> => {
+    setHeadProblem(null);
+    try {
+      await opsApi.patch(projectId, { worktrees: { on: true } });
+    } catch (error) {
+      const why = refusal(error);
+      const again = () => void turnFoldersOn(projectId);
+      setHeadProblem(why ? { text: why } : { text: couldNot('turn it on'), again });
+    }
+    void qc.invalidateQueries({ queryKey: opsKeys.project(projectId) });
+    look();
+  };
+
   const clearRow = (ticket: string) => setRowProblems(({ [ticket]: _gone, ...rest }) => rest);
 
   const onTheWay = useRef(new Set<string>());
@@ -173,17 +188,18 @@ export function useReleaseActions(key: string) {
     clearRow(ticket);
     return inWindow('add it', () => releaseApi.add(key, ticket));
   };
-  const accept = (ticket: string, reason: string) => {
+  const accept = (ticket: string, reason: string, heldMark?: string) => {
     mine.current.set(ticket, Date.now());
     clearRow(ticket);
     setAcceptProblems(({ [ticket]: _gone, ...rest }) => rest);
-    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason)).then((why) => {
+    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason, heldMark)).then((why) => {
       if (why) setAcceptProblems((all) => ({ ...all, [ticket]: why }));
       return why;
     });
   };
 
   return {
+    turnFoldersOn,
     busy,
     headProblem,
     rowProblems,

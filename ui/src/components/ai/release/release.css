@@ -849,3 +849,12 @@ textarea.rl-field {
     display: none;
   }
 }
+
+/* every held file, also in the window of a question, which stands outside `.rl` */
+.rl-held ul {
+  max-height: 30vh;
+  overflow: auto;
+  padding-left: 16px;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}

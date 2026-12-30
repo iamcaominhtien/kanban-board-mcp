@@ -4,7 +4,8 @@ import { useOpenReleases } from '../../../api/aiReleases';
 import type { Ticket } from '../../../types';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import { openSettingsAt } from '../../aiteam/settingsLink';
-import { acceptWithout, closeWords, findTickets, REASON_FIRST, stopWords } from './releaseLogic';
+import { acceptWithout, acceptsHeldFiles, closeWords, findTickets, REASON_FIRST, stopWords } from './releaseLogic';
+import { AcceptingFiles } from './HeldFiles';
 import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
 
 /** What every window gets. Its action answers with why it failed, or null when it worked. */
@@ -116,12 +117,19 @@ export function AcceptWindow({
   onClose,
   onAccept,
 }: Readonly<
-  WindowProps & { ticket: ReleaseTicket; me: string; onAccept: (reason: string) => Promise<string | null> }
+  WindowProps & {
+    ticket: ReleaseTicket;
+    me: string;
+    onAccept: (reason: string, heldMark?: string) => Promise<string | null>;
+  }
 >) {
   const [reason, setReason] = useState('');
-  const { busy, problem, go } = useSend(() => onAccept(reason.trim()));
+  const { busy, problem, go } = useSend((heldMark?: string) => onAccept(reason.trim(), heldMark));
   const why = reason.trim() ? null : REASON_FIRST;
-  const without = ticket.state === 'checking' ? [] : acceptWithout(ticket, me);
+  // a ticket that is still checked misses nothing yet, but for files that an earlier accept was refused over
+  const checking = ticket.state === 'checking' && !acceptsHeldFiles(acceptWithout(ticket, me), ticket.heldFiles);
+  const without = checking ? [] : acceptWithout(ticket, me);
+  const held = acceptsHeldFiles(without, ticket.heldFiles);
   return (
     <Dialog
       title={`Accept ${ticket.key} anyway?`}
@@ -129,7 +137,13 @@ export function AcceptWindow({
       buttons={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button key={why ? 'off' : 'on'} primary busy={busy} why={why} onClick={() => void go()}>
+          <Button
+            key={why ? 'off' : 'on'}
+            primary
+            busy={busy}
+            why={why}
+            onClick={() => void go(held ? ticket.heldMark : undefined)}
+          >
             Accept anyway
           </Button>
         </>
@@ -147,6 +161,7 @@ export function AcceptWindow({
       ) : (
         <p>It joins release {release.version} without waiting for its checks.</p>
       )}
+      {held && <AcceptingFiles files={ticket.heldFiles} />}
       <label className="rl-label">
         <span>Why is it good enough?</span>
         <textarea
@@ -158,6 +173,44 @@ export function AcceptWindow({
         />
       </label>
       {why && <p className="rl-muted">Write a reason first. It is kept with the ticket.</p>}
+      {problem && <Note tone="bad">{problem}</Note>}
+    </Dialog>
+  );
+}
+
+/** "Accept anyway" on a Go that was held back for its files: a person says that they are fine. */
+export function FilesFineWindow({
+  said,
+  files,
+  heldMark,
+  onClose,
+  onAccept,
+}: Readonly<{
+  said: string;
+  files?: string[];
+  heldMark?: string;
+  onClose: () => void;
+  /** Why it was not accepted, null when it was. */
+  onAccept: (heldMark?: string) => Promise<string | null>;
+}>) {
+  const { busy, problem, go } = useSend(onAccept);
+  return (
+    <Dialog
+      title="Accept these files anyway?"
+      onClose={onClose}
+      buttons={
+        <>
+          <Button focus onClick={onClose}>
+            Cancel
+          </Button>
+          <Button primary busy={busy} onClick={() => void go(heldMark)}>
+            Accept anyway
+          </Button>
+        </>
+      }
+    >
+      <p>{said}</p>
+      <AcceptingFiles files={files} />
       {problem && <Note tone="bad">{problem}</Note>}
     </Dialog>
   );

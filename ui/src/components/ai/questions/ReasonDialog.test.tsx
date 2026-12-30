@@ -59,3 +59,38 @@ describe('the window that asks for a reason', () => {
     expect(closeTicket).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the window that accepts a ticket into a release', () => {
+  const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login).';
+  const word = 'Accepting also says you looked at these files and they are fine to push.';
+
+  const accept = (missing: string[]) =>
+    render(
+      // the release is not read here: a line that only counts some files then says nothing of them
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+        <ReasonDialog
+          question={question({
+            action: { kind: 'release_ticket', release: 'R-1', version: '5.12', ticket: 'KAN-211', missing },
+          })}
+          option={option('accept', 'Accept anyway', { needsReason: true })}
+          reason=""
+          onReason={vi.fn()}
+          onCancel={vi.fn()}
+          onSend={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+  it('says that accepting calls the named files fine', () => {
+    accept([held]);
+    expect(screen.getByText(word)).toBeTruthy();
+  });
+
+  it('says nothing of files when none hold the ticket back, or when not all are named', () => {
+    accept(['Tests failed.']);
+    expect(screen.queryByText(word)).toBeNull();
+    cleanup();
+    accept([`${held} and 3 more.`]);
+    expect(screen.queryByText(word)).toBeNull();
+  });
+});
