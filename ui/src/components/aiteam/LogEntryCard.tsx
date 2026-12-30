@@ -69,17 +69,26 @@ function looksLikeMarkup(entry: LogEntry): boolean {
   return /<|https?:\/\//.test(JSON.stringify(entry.detail));
 }
 
-function textFacts(entry: LogEntry, you: string): Fact[] {
+/** Only the lines the entry has something for. */
+function present(facts: [string, string | null][]): Fact[] {
+  return facts.filter((f): f is [string, string] => f[1] !== null);
+}
+
+function saidFacts(entry: LogEntry): Fact[] {
   const d = entry.detail;
-  const facts: [string, string | null][] = [
+  return present([
     ['Why', words(d.reason)],
     ['Question', words(d.question)],
     ['Answer', words(d.answer)],
+  ]);
+}
+
+function decidedFacts(entry: LogEntry, you: string): Fact[] {
+  return present([
     ['Who decided', whoDecided(entry, you)],
     ['How', howMade(entry)],
     ['For', entry.onBehalfOf ? `${entry.onBehalfOf === you ? 'You' : entry.onBehalfOf}.` : null],
-  ];
-  return facts.filter((f): f is [string, string] => f[1] !== null);
+  ]);
 }
 
 function ticketsOf(entry: LogEntry): string[] {
@@ -88,11 +97,7 @@ function ticketsOf(entry: LogEntry): string[] {
 }
 
 function factsOf(entry: LogEntry, you: string, onOpenTicket: (id: string) => void): Fact[] {
-  const facts: Fact[] = [
-    ...textFacts(entry, you).slice(0, 3),
-    ...changedFacts(entry),
-    ...textFacts(entry, you).slice(3),
-  ];
+  const facts: Fact[] = [...saidFacts(entry), ...changedFacts(entry), ...decidedFacts(entry, you)];
   if (entry.runId) {
     const run = entry.runId;
     facts.push([

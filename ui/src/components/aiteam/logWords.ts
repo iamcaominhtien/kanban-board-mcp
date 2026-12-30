@@ -60,8 +60,11 @@ function boardVerbs(entry: LogEntry, key: string): { past: string; wish: string 
       return { past: `asked for criteria in a comment on ${key}`, wish: `write a comment on ${key}` };
     case 'board_ai_priority': {
       const order = ['low', 'medium', 'high', 'critical'];
-      const verb = order.indexOf(text(change.new)) < order.indexOf(oldWord) ? 'lower' : 'raise';
-      return { past: `${verb}ed the priority of ${key}`, wish: `${verb} the priority of ${key}` };
+      const lower = order.indexOf(text(change.new)) < order.indexOf(oldWord);
+      return {
+        past: `${lower ? 'lowered' : 'raised'} the priority of ${key}`,
+        wish: `${lower ? 'lower' : 'raise'} the priority of ${key}`,
+      };
     }
     case 'board_ai_due_date':
       return { past: `set the date of ${key}`, wish: `set the date of ${key}` };

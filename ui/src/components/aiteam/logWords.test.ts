@@ -32,6 +32,15 @@ describe('the sentences of the log', () => {
     expect(say('run_finished')).toBe('Backend team finished a run on KAN-1');
   });
 
+  it('says raised or lowered for a priority', () => {
+    const change = (old: string, next: string) => ({
+      detail: { change: { field: 'priority', old, new: next } },
+      result: 'done',
+    });
+    expect(say('board_ai_priority', change('medium', 'high'))).toBe('Board AI raised the priority of KAN-1');
+    expect(say('board_ai_priority', change('high', 'low'))).toBe('Board AI lowered the priority of KAN-1');
+  });
+
   it('tells a yes, a no and an Undo of Board AI apart', () => {
     const change = { detail: { change: { tag: 'backend' } } };
     expect(say('board_ai_tag', { ...change, result: 'done' })).toBe('Board AI added the tag “backend” to KAN-1');

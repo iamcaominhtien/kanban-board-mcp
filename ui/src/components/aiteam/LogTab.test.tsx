@@ -162,6 +162,8 @@ describe('the Log tab', () => {
     expect(open.getByText('Priority: Critical → Low')).toBeTruthy();
     expect(open.getByText('By itself. You allow this kind of change in Settings.')).toBeTruthy();
     expect(open.getByText('AI found it, and the board checked it.')).toBeTruthy();
+    const names = Array.from(card().querySelectorAll('dt'), (dt) => dt.textContent);
+    expect(names).toEqual(['Why', 'What changed', 'Who decided', 'How', 'Ticket']);
     expect(await open.findByText('Backend team started a run on KAN-5')).toBeTruthy();
     fireEvent.click(open.getByRole('button', { name: 'KAN-5' }));
     expect(openTicket).toHaveBeenCalledWith('KAN-5');

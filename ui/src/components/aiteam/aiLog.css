@@ -1,15 +1,15 @@
 /* AI Team › Log. Sizes and colours are those of design/detail (tokens.css, parts.css, boardai.css). */
 .lg {
-  border: 1px solid #e3e8e5;
+  border: 1px solid #eadfbc;
   border-radius: 12px;
-  background: #f6faf7;
-  color: #1e2a22;
+  background: #fffbee;
+  color: #0e1a3a;
   font-size: 15px;
   overflow: hidden;
   container-type: inline-size;
 }
 .lg :focus-visible {
-  outline: 2px solid #2e6f40;
+  outline: 2px solid #2f55b0;
   outline-offset: 2px;
 }
 .lg-filters {
@@ -19,15 +19,16 @@
   gap: 10px;
   padding: 20px 40px;
   border-bottom: 1px solid #d8cb9f;
-  background: #fbfcfb;
+  background: #f3e9c8;
 }
 .lg-field {
+  font-family: inherit;
   min-height: 34px;
   padding: 6px 10px;
-  border: 1px solid #7d8f84;
+  border: 1px solid #7a7258;
   border-radius: 8px;
   background: #fff;
-  color: #1e2a22;
+  color: #0e1a3a;
   font-size: 14px;
   max-width: 100%;
 }
@@ -40,7 +41,7 @@
 }
 .lg-label {
   margin: 0;
-  color: #5b6b60;
+  color: #45506b;
   font-size: 14px;
   font-weight: 600;
 }
@@ -68,7 +69,7 @@
 .lg-side {
   gap: 10px;
   padding: 32px 34px;
-  background: #fbfcfb;
+  background: #f3e9c8;
 }
 .lg-h2 {
   margin: 0 0 8px;
@@ -89,7 +90,7 @@
   overflow-wrap: anywhere;
 }
 .lg-muted {
-  color: #5b6b60;
+  color: #45506b;
   margin: 0;
 }
 .lg-lines,
@@ -99,7 +100,7 @@
   list-style: none;
 }
 .lg-lines > li {
-  border-top: 1px solid #e3e8e5;
+  border-top: 1px solid #eadfbc;
 }
 .lg-line-btn {
   display: flex;
@@ -116,15 +117,15 @@
   cursor: pointer;
 }
 .lg-line-btn:hover {
-  background: #f6faf7;
+  background: #fbf3da;
 }
 .lg-line-btn:active {
-  background: #e8efea;
+  background: #efe3bc;
 }
 .lg-time {
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
-  color: #5b6b60;
+  color: #45506b;
   flex-shrink: 0;
 }
 .lg-words {
@@ -133,7 +134,7 @@
   overflow-wrap: anywhere;
 }
 .lg-end {
-  color: #5b6b60;
+  color: #45506b;
   font-size: 14px;
   white-space: nowrap;
 }
@@ -160,7 +161,7 @@
   gap: 14px;
   margin: 6px 0 14px;
   padding: 24px;
-  border: 1px solid #e3e8e5;
+  border: 1px solid #eadfbc;
   border-radius: 22px;
   background: #fff;
   width: 100%;
@@ -173,7 +174,7 @@
 }
 .lg-ended {
   margin: 0;
-  color: #5b6b60;
+  color: #45506b;
   font-size: 14px;
 }
 .lg-facts {
@@ -184,10 +185,10 @@
   grid-template-columns: 128px minmax(0, 1fr);
   gap: 12px;
   padding: 8px 0;
-  border-top: 1px solid #e3e8e5;
+  border-top: 1px solid #eadfbc;
 }
 .lg-facts dt {
-  color: #5b6b60;
+  color: #45506b;
   font-size: 14px;
 }
 .lg-facts dd {
@@ -209,36 +210,38 @@
   font-weight: 700;
 }
 .lg-btn {
+  font-family: inherit;
   min-height: 34px;
   padding: 6px 14px;
-  border: 1px solid #e3e8e5;
+  border: 1px solid #eadfbc;
   border-radius: 8px;
   background: #fff;
-  color: #1e2a22;
+  color: #0e1a3a;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .lg-btn:hover {
-  background: #f6faf7;
+  background: #fbf3da;
 }
 .lg-btn[aria-disabled='true'],
 .lg-btn:disabled {
-  background: #eef3ef;
-  color: #5b6b60;
+  background: #e9e1c2;
+  color: #545a6b;
   cursor: default;
 }
 .lg-primary,
 .lg-primary:hover {
-  border-color: #2e6f40;
-  background: #2e6f40;
+  border-color: #0e1a3a;
+  background: #0e1a3a;
   color: #fff;
 }
 .lg-link {
+  font-family: inherit;
   padding: 0;
   border: 0;
   background: transparent;
-  color: #2e6f40;
+  color: #0e1a3a;
   font-size: 13px;
   font-weight: 600;
   text-decoration: underline;
@@ -254,9 +257,9 @@
   min-width: 0;
   margin: 0;
   padding: 14px;
-  border: 1px solid #f0dfa8;
+  border: 1px solid #f4a02c;
   border-radius: 12px;
-  background: #fef3d9;
+  background: #ffe9bf;
 }
 .lg-ask > legend {
   padding: 0 4px;
@@ -269,7 +272,7 @@
 .lg-skel > span {
   height: 36px;
   border-radius: 8px;
-  background: #e8efea;
+  background: #efe3bc;
 }
 .lg-card {
   animation: lg-open 240ms ease-out;
@@ -298,6 +301,16 @@
   }
 }
 @container (max-width: 450px) {
+  .lg-card {
+    padding: 14px;
+  }
+  .lg-card-head .lg-h3 {
+    flex-basis: 100%;
+  }
+  .lg-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
   .lg-filters,
   .lg-main,
   .lg-side {
