@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { chosenActor } from '../../api/actorHeader';
 import { useOnline } from '../../hooks/useOnline';
+import { openSettingsAt } from '../aiteam/settingsLink';
 import type { Release, ReleaseTicket } from '../../types/aiReleases';
 import { hourWords, personWords } from '../ai/code/checksLogic';
 import { LOST, NO_RIGHT } from '../ai/release/releaseLogic';
@@ -329,7 +330,14 @@ function Acts({
           Approve
         </Button>
       </div>
-      {!busy && !off && why && <p className="gl-muted">{why}</p>}
+      {!busy && !off && why && (
+        <p className="gl-muted">
+          {why}{' '}
+          {release.blocked?.code === 'no_folder' && state !== 'checking' && (
+            <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-repos' })}>Open the setting</TextLink>
+          )}
+        </p>
+      )}
       {planAgain(false, off ?? BUSY_WITH[state] ?? null)}
       <p className="gl-muted">{busy ? 'The release is being approved.' : 'You approve once. Then the team starts.'}</p>
       {canStopReading(release.planning) && stop}

@@ -680,6 +680,9 @@ export default {
       await a.getByRole('textbox', { name: 'Ask about your ideas' }).press('Enter');
       await a.getByText('Ideas look fine.').waitFor({ timeout: 40000 });
       await a.getByText(/Read 0 ideas/).waitFor();
+      // the panel lies over the right of the page, so it is closed before what is under it is used
+      await a.getByRole('button', { name: /^Close/ }).click();
+      await a.waitFor({ state: 'detached' });
       await p.getByTestId('inbox-button').click();
       await p.getByRole('button', { name: 'Turn on' }).click();
       await p.getByRole('button', { name: 'Write it now' }).click();

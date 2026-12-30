@@ -598,6 +598,7 @@ export default function App() {
     setSettingsTarget(null);
     setAiPage(null);
     setNotifPage(false);
+    comeBackTo.current = null;
     void openTicketFromIdeas(ticketId);
   }
 
@@ -700,6 +701,7 @@ export default function App() {
       setAiPage(null);
       setActiveBoard('main');
       setViewMode('ai_team');
+      comeBackTo.current = null;
       setModalState(null);
       const url = new URL(window.location.href);
       url.searchParams.delete('ticket');
@@ -725,11 +727,27 @@ export default function App() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);
 
+  /** The release whose page a ticket was opened from: closing that ticket's window comes back to it. */
+  const comeBackTo = useRef<string | null>(null);
+
+  /** Takes the window away, to go somewhere else. */
   function closeModal() {
+    comeBackTo.current = null;
     setModalState(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('ticket');
     window.history.replaceState({}, '', url.toString());
+  }
+
+  /** The person closes the ticket's window. */
+  function closeWindow() {
+    const back = comeBackTo.current;
+    if (back && modalState?.mode === 'view' && modalState.ticketId !== back) {
+      comeBackTo.current = null;
+      openTicketModal(back);
+      return;
+    }
+    closeModal();
   }
 
   useFreshTicket(modalState && modalState.mode !== 'create' ? modalState.ticketId : '');
@@ -889,7 +907,7 @@ export default function App() {
   async function handleDeleteTicket(id: string) {
     try {
       await deleteTicketMutation.mutateAsync(id);
-      closeModal();
+      closeWindow();
     } catch (err) {
       console.error('Failed to delete ticket:', err);
       setGlobalError(`Delete ticket failed: ${extractError(err)}`);
@@ -1403,8 +1421,9 @@ export default function App() {
                               key={modalTicket.id}
                               mode="view"
                               ticket={modalTicket}
+                              onComeBackTo={(key) => (comeBackTo.current = key)}
                               onDelete={handleDeleteTicket}
-                              onClose={closeModal}
+                              onClose={closeWindow}
                               onOpenDocsPage={openDocsPage}
                               onOpenSettings={() => {
                                 closeModal();

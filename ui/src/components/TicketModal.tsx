@@ -249,6 +249,8 @@ type TicketModalProps =
       onClose: () => void;
       allTickets?: Ticket[];
       onOpenTicket?: (t: Ticket) => void;
+      /** A ticket is opened from the page of a release: closing its window comes back to that page. */
+      onComeBackTo?: (releaseKey: string) => void;
       onOpenDocsPage?: (pageId: string) => void;
       /** Opens Settings on the workspace (the Workspace tab when the workspace is off). */
       onOpenSettings?: () => void;
@@ -3952,7 +3954,10 @@ export function TicketModal(props: TicketModalProps) {
         ticket={ticket}
         allTickets={allTickets}
         onClose={props.onClose}
-        onOpenTicket={openByKey}
+        onOpenTicket={(key) => {
+          props.onComeBackTo?.(ticket.id);
+          openByKey(key);
+        }}
         onOpenAsTicket={() => setAsTicketId(ticket.id)}
       />
     );
