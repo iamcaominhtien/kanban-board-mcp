@@ -991,14 +991,18 @@ export default {
       // an edit after the proof is said so
       await cmds().getByTestId('cmd-test').fill('echo tests ok again');
       await cmds().getByTestId('rc-chip-test').filter({ hasText: 'Changed since the last run' }).waitFor();
+      // the command that worked was kept by the run itself; the failing ones were not
       await cmds().getByRole('button', { name: 'Discard' }).click();
-      await cmds().getByTestId('cmd-test').and(p.locator('[value=""]')).waitFor();
-      // type again and keep them
-      await cmds().getByTestId('cmd-test').fill('echo tests ok');
+      await until(async () => (await cmds().getByTestId('cmd-test').inputValue()) === 'echo tests ok', 'the command the run kept');
+      await cmds().getByTestId('cmd-lint').and(p.locator('[value=""]')).waitFor();
+      await scanPage();
+      await until(async () => (await cmds().getByTestId('cmd-test').inputValue()) === 'echo tests ok', 'kept without Save');
+      // a failing command is still the person's to keep
+      await cmds().getByTestId('cmd-lint').fill('echo lint problem; exit 1');
       await cmds().getByTestId('rc-save').click();
       await cmds().getByText('Saved for this project. Nothing else changes.').waitFor();
       await scanPage();
-      await until(async () => (await cmds().getByTestId('cmd-test').inputValue()) === 'echo tests ok', 'the saved test command');
+      await until(async () => (await cmds().getByTestId('cmd-lint').inputValue()) === 'echo lint problem; exit 1', 'the saved lint command');
     });
 
     await s.step('Scan: Stop cancels the board while it runs a long command', async () => {

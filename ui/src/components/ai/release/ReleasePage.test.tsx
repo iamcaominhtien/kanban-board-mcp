@@ -7,7 +7,7 @@ import type { OpenRelease, PauseReason, Release, ReleaseTicket, TicketReason } f
 import type { Ticket } from '../../../types';
 import type { Question } from '../../../types/questions';
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
 import { applyAiEvent } from '../../../api/aiRunCache';
@@ -658,14 +658,23 @@ describe('release.paused', () => {
 });
 
 describe('release.blocked', () => {
-  it('no_folder: Approve is off and the note leads to the setting', async () => {
-    const settings = vi.fn();
-    window.addEventListener(OPEN_SETTINGS_EVENT, (e) => settings((e as CustomEvent).detail), { once: true });
+  it('no_folder: Approve is off and the note switches a folder per ticket on', async () => {
+    http.patch.mockResolvedValue({ data: {} });
     show(draft({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
     await shows('Turn on a folder per ticket first');
     expect(isOff(button('Approve'))).toBe(true);
-    fireEvent.click(button('Open the setting'));
-    expect(settings).toHaveBeenCalled();
+    board.release = draft();
+    fireEvent.click(button('Turn it on'));
+    await waitFor(() => expect(isOff(button('Approve'))).toBe(false));
+    expect(http.patch).toHaveBeenCalledWith('/projects/kan/ai/settings', { ops: { worktrees: { on: true } } });
+  });
+
+  it('no_folder: a switch that is refused says why', async () => {
+    http.patch.mockRejectedValue(refuse(403, 'Only an admin changes that.'));
+    show(draft({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
+    await shows('Turn on a folder per ticket first');
+    fireEvent.click(button('Turn it on'));
+    await shows('Only an admin changes that.');
   });
 
   it('no_repository: it can be planned, not approved', async () => {

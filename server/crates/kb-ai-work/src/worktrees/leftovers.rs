@@ -3,7 +3,7 @@
 //! goes into a commit stays in the history and is pushed with it, also after a later commit deleted the file. For the
 //! same reason the commits of a branch are read before it joins a release or goes out.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kb_db::entities::ai_worktree;
@@ -98,10 +98,12 @@ const PROFILE_MARKS: [&str; 9] = [
 const NEVER: [&str; 3] = ["node_modules", "__pycache__", ".venv"];
 /// Folders of tools that are moved aside without a question, like a browser's profile.
 const CACHES: [&str; 3] = [".cache", ".next", ".nuxt"];
+/// Endings of files no browser puts at the top of its profile.
+const WRITTEN: [&str; 12] = ["ts", "tsx", "py", "rs", "go", "java", "kt", "rb", "cs", "php", "swift", "md"];
 /// Endings of a file that holds keys and nothing else.
 const KEY_STORES: [&str; 4] = ["p12", "pfx", "jks", "keystore"];
 
-const SOURCE: [&str; 120] = [
+const SOURCE: [&str; 127] = [
     "adoc",
     "asm",
     "astro",
@@ -222,11 +224,18 @@ const SOURCE: [&str; 120] = [
     "tsv",
     "twig",
     "wgsl",
+    "in",
+    "liquid",
+    "mustache",
+    "pyi",
+    "razor",
+    "styl",
+    "tex",
 ];
 const PICTURE: [&str; 11] = ["avif", "bmp", "eot", "gif", "ico", "jpeg", "jpg", "otf", "png", "ttf", "webp"];
 const WEB_FONT: [&str; 2] = ["woff", "woff2"];
 /// Files that are source by their whole name, in small letters.
-const NAMES: [&str; 36] = [
+const NAMES: [&str; 50] = [
     ".babelrc",
     ".dockerignore",
     ".editorconfig",
@@ -263,6 +272,20 @@ const NAMES: [&str; 36] = [
     "containerfile",
     "gradlew",
     "pre-commit",
+    ".browserslistrc",
+    ".clang-format",
+    ".env.dist",
+    ".flake8",
+    ".yarnrc",
+    "authors",
+    "commit-msg",
+    "copying",
+    "license-apache",
+    "license-mit",
+    "notice",
+    "pre-push",
+    "py.typed",
+    "version",
 ];
 
 /// Whether the name is one that only a secret or a login has.
@@ -302,8 +325,82 @@ fn pattern(text: &str) -> regex::bytes::Regex {
     regex::bytes::Regex::new(text).expect("a pattern written in the code compiles")
 }
 
-/// Whether the text holds a key of a known service, or a login; `name` is the file's, in small letters.
-fn says_secret(name: &str, content: &[u8]) -> bool {
+/// Whether `path`, in small letters, is a file a project keeps its passwords in, when it keeps them in one.
+fn settings_of_secrets(path: &str) -> bool {
+    let name = leaf(path);
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let env = (name.starts_with(".env.") || ext == "env") && !NAMES.contains(&name);
+    let kept =
+        ["json", "yaml", "yml", "toml", "ini"].contains(&ext) && ["credentials", "secrets", "secret"].contains(&stem);
+    // words of a screen are labels, not passwords
+    let words = path.split('/').any(|part| ["locales", "locale", "i18n", "lang", "messages"].contains(&part));
+    (env || kept) && !words
+}
+
+/// What the name of a setting says its value is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Password,
+    OtherSecret,
+    Plain,
+}
+
+fn key_of(name: &str) -> Key {
+    // a name that ends like this says where or how long, not the secret itself
+    const ABOUT: [&str; 20] = [
+        "name", "url", "uri", "path", "file", "dir", "length", "expiry", "expires", "ttl", "required", "enabled",
+        "type", "endpoint", "header", "field", "prefix", "minutes", "seconds", "days",
+    ];
+    const OTHER: [&str; 7] = ["secret", "token", "apikey", "privatekey", "accesskey", "appkey", "encryptionkey"];
+    let name = name.to_ascii_lowercase();
+    if ABOUT.iter().any(|end| name.ends_with(end)) {
+        return Key::Plain;
+    }
+    let joined: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    let word = name.split(['_', '.', '-']).any(|part| part == "pass" || part == "pwd");
+    if word || joined.contains("password") || joined.contains("passwd") {
+        Key::Password
+    } else if OTHER.iter().any(|other| joined.contains(other)) {
+        Key::OtherSecret
+    } else {
+        Key::Plain
+    }
+}
+
+/// Whether `value` is one a person set for real: not read from elsewhere, encrypted or left to be filled in.
+fn real_value(value: &[u8]) -> bool {
+    const ELSEWHERE: [&str; 6] = ["$", "{", "<", "enc[", "!", "*"];
+    const TO_FILL: [&str; 8] = ["your", "changeme", "change_me", "change-me", "example", "xxx", "dummy", "replace"];
+    let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
+    // an address without a login is no secret
+    let page = (lower.starts_with("http://") || lower.starts_with("https://")) && !lower.contains('@');
+    value.len() > 3
+        && !page
+        && !["true", "false", "null", "none"].contains(&lower.as_str())
+        && !ELSEWHERE.iter().chain(&TO_FILL).any(|start| lower.starts_with(start))
+}
+
+/// Whether a line gives a password, a token or a key a value of its own: not a name of a variable to read it from.
+fn assigns_secret(content: &[u8]) -> bool {
+    static LINE: std::sync::LazyLock<regex::bytes::Regex> = std::sync::LazyLock::new(|| {
+        pattern(r#"(?m)(?:^|[{,])\s*(?:export\s+)?["']?([\w.\-]+)["']?\s*[:=]\s*["']?([^\s"',]+)"#)
+    });
+    static LOGIN: std::sync::LazyLock<regex::bytes::Regex> =
+        std::sync::LazyLock::new(|| pattern(r#"://[^/\s:@"']*:([^@\s/"']+)@"#));
+    let in_an_address = LOGIN.captures_iter(content).any(|found| real_value(&found[1]));
+    in_an_address
+        || LINE.captures_iter(content).any(|found| {
+            let kind = key_of(&String::from_utf8_lossy(&found[1]));
+            let value = &found[2];
+            // digits alone are a count beside a token, and a password beside a password
+            let count = kind == Key::OtherSecret && value.iter().all(u8::is_ascii_digit);
+            kind != Key::Plain && !count && real_value(value)
+        })
+}
+
+/// Whether the text holds a key of a known service, or a login; `path` is the file's, in small letters.
+fn says_secret(path: &str, content: &[u8]) -> bool {
+    let name = leaf(path);
     use std::sync::LazyLock;
     static TOKEN: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         pattern(concat!(
@@ -325,6 +422,7 @@ fn says_secret(name: &str, content: &[u8]) -> bool {
         || KEY.is_match(content)
         || (name.ends_with(".json") && COOKIE.is_match(content))
         || (name == ".npmrc" && NPM.is_match(content))
+        || (settings_of_secrets(path) && assigns_secret(content))
 }
 
 /// What [`says_secret`] may find, loosely: git picks the files to look into by it.
@@ -411,7 +509,7 @@ fn own_reason(file: &NewFile, followed: &Followed) -> Option<Held> {
     if cached(&lower) {
         return Some(Held::Built);
     }
-    if secret_name(name) || says_secret(name, &file.content) {
+    if secret_name(name) || says_secret(&lower, &file.content) {
         return Some(Held::Secret);
     }
     if built(&lower, followed) {
@@ -432,7 +530,8 @@ fn own_reason(file: &NewFile, followed: &Followed) -> Option<Held> {
         return Some(Held::Binary);
     }
     let script = file.content.starts_with(b"#!");
-    let known = script || NAMES.contains(&name) || SOURCE.contains(&ext) || followed.endings.contains(ext);
+    let named = NAMES.contains(&name) || name.starts_with("dockerfile.");
+    let known = script || named || SOURCE.contains(&ext) || followed.endings.contains(ext);
     (!known).then_some(Held::Unknown)
 }
 
@@ -475,6 +574,14 @@ fn in_one_of(path: &str, folders: &HashSet<String>) -> bool {
     path.match_indices('/').any(|(at, _)| folders.contains(&path[..at]))
 }
 
+/// Whether `path` is a file of a browser's profile: all a profile's folder holds, but the code and words a person
+/// wrote beside them.
+fn of_profile(path: &str, profiles: &HashSet<String>) -> bool {
+    let written = path.rsplit_once('.').is_some_and(|(_, ext)| WRITTEN.contains(&ext));
+    let beside = path.rsplit_once('/').is_some_and(|(folder, _)| profiles.contains(folder));
+    in_one_of(path, profiles) && !(beside && written)
+}
+
 /// The files of `files` the board does not commit, each with why.
 fn held(files: &[NewFile], followed: &Followed) -> Vec<(String, Held)> {
     let profiles = profiles(files.iter().map(|file| file.path.as_str()));
@@ -487,7 +594,7 @@ fn held(files: &[NewFile], followed: &Followed) -> Vec<(String, Held)> {
     files
         .iter()
         .filter_map(|file| {
-            let why = if in_one_of(&file.path, &profiles) { Some(Held::Profile) } else { own_reason(file, followed) };
+            let why = if of_profile(&file.path, &profiles) { Some(Held::Profile) } else { own_reason(file, followed) };
             let bulk = (many || pictures && is_picture(&file.path)).then_some(Held::Many);
             why.or(bulk).map(|why| (file.path.clone(), why))
         })
@@ -512,10 +619,19 @@ pub(crate) async fn new_in(dir: &str) -> Result<Vec<String>, Error> {
     Ok(new)
 }
 
-/// What the commit `rev` holds, as paths; nothing when there is no such commit.
+/// What the commit `rev` holds: each path with the id of its content. Nothing when there is no such commit.
+async fn blobs_of(repo: &str, rev: &str) -> Result<HashMap<String, String>, Error> {
+    let out = git_try(repo, &["ls-tree", "-r", "-z", rev]).await?;
+    let entry = |line: &str| {
+        let (about, path) = line.split_once('\t')?;
+        Some((path.to_string(), about.rsplit(' ').next()?.to_string()))
+    };
+    Ok(out.stdout.split('\0').filter_map(entry).collect())
+}
+
+/// What the commit `rev` holds, as paths.
 async fn paths_of(repo: &str, rev: &str) -> Result<HashSet<String>, Error> {
-    let out = git_try(repo, &["ls-tree", "-r", "-z", "--name-only", rev]).await?;
-    Ok(out.stdout.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
+    Ok(blobs_of(repo, rev).await?.into_keys().collect())
 }
 
 /// One new file as [`held`] looks at it; the content only when the path alone does not decide.
@@ -534,24 +650,53 @@ fn read(root: &Path, path: String, decided: bool) -> NewFile {
     file
 }
 
+/// Of `new`, the files that are one of `followed` under another name: the same content, and the old one gone.
+async fn renamed(dir: &str, followed: &HashMap<String, String>, new: &[&String]) -> Result<HashSet<String>, Error> {
+    let root = Path::new(dir);
+    let gone = followed.iter().filter(|(path, _)| root.join(path).symlink_metadata().is_err());
+    let old: HashSet<&str> = gone.map(|(_, id)| id.as_str()).collect();
+    let mut same = HashSet::new();
+    if old.is_empty() {
+        return Ok(same);
+    }
+    // only a plain file: git refuses the whole call for a folder, and follows a link out of this one
+    let is_file = |path: &str| root.join(path).symlink_metadata().is_ok_and(|meta| meta.is_file());
+    let files: Vec<&String> = new.iter().copied().filter(|path| is_file(path)).collect();
+    for some in files.chunks(AT_ONCE) {
+        let mut args = vec!["hash-object", "--"];
+        args.extend(some.iter().map(|path| path.as_str()));
+        let ids = git_try(dir, &args).await?;
+        if ids.returncode == 0 {
+            let moved = some.iter().zip(ids.stdout.lines()).filter(|(_, id)| old.contains(id));
+            same.extend(moved.map(|(path, _)| (*path).clone()));
+        }
+    }
+    Ok(same)
+}
+
 /// The new files of the folder that the board does not commit, each with why.
 pub(crate) async fn held_in(dir: &str) -> Result<Vec<(String, Held)>, Error> {
     let new = new_in(dir).await?;
     if new.is_empty() {
         return Ok(Vec::new());
     }
-    let followed = paths_of(dir, "HEAD").await?;
+    let followed = blobs_of(dir, "HEAD").await?;
+    let profiles = profiles(new.iter().map(String::as_str));
+    // what goes with a profile or with the dependencies is not read at all
+    let decided = |path: &str| of_profile(path, &profiles) || cached(&path.to_lowercase());
+    let read_these: Vec<&String> = new.iter().filter(|path| !decided(path)).collect();
+    let moved = renamed(dir, &followed, &read_these).await?;
     let root = PathBuf::from(dir);
     tokio::task::spawn_blocking(move || {
-        let profiles = profiles(new.iter().map(String::as_str));
         let files: Vec<NewFile> = new
             .into_iter()
+            .filter(|path| !moved.contains(path))
             .map(|path| {
-                let decided = in_one_of(&path, &profiles) || cached(&path.to_lowercase());
+                let decided = of_profile(&path, &profiles) || cached(&path.to_lowercase());
                 read(&root, path, decided)
             })
             .collect();
-        held(&files, &Followed::of(followed.iter().map(String::as_str)))
+        held(&files, &Followed::of(followed.keys().map(String::as_str)))
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))
@@ -604,7 +749,7 @@ pub(crate) async fn clear(row: &ai_worktree::Model) -> Result<(), Error> {
         names.push(format!("- … and {} more", moved.len() - MOST_NAMED));
     }
     let note = format!(
-        "{BOARD_NOTE}: {} file(s) of a browser profile or a cache moved from the ticket's folder to `{}`:\n{}",
+        "{BOARD_NOTE}: {} file(s) of a browser profile, dependencies or a cache moved from the ticket's folder to `{}`:\n{}",
         moved.len(),
         dest.display(),
         names.join("\n"),
@@ -650,11 +795,10 @@ fn of_a_test(path: &str) -> bool {
 /// Whether a file a commit added lines to says a secret in one of them. `log` is its `git log -p`.
 fn says_in_patch(path: &str, log: &str) -> bool {
     let lower = path.to_lowercase();
-    let name = leaf(&lower);
     log.lines()
         .filter(|line| !line.starts_with("+++ "))
         .filter_map(|line| line.strip_prefix('+'))
-        .any(|added| says_secret(name, added.as_bytes()))
+        .any(|added| says_secret(&lower, added.as_bytes()))
 }
 
 /// The commits of `head` that none of `not` has, as git is asked about them.
@@ -698,7 +842,11 @@ impl<'a> Range<'a> {
         for some in files.chunks(AT_ONCE) {
             let paths: Vec<String> = some.iter().map(|path| format!(":(literal){path}")).collect();
             let may = self.log(&[&picked, "-z", "--name-only"], &paths).await?;
-            for path in names_of(&may) {
+            let mut look = names_of(&may);
+            look.extend(some.iter().filter(|path| settings_of_secrets(&path.to_lowercase())));
+            look.sort_unstable();
+            look.dedup();
+            for path in look {
                 let one = [format!(":(literal){path}")];
                 if says_in_patch(path, &self.log(&["-p"], &one).await?) {
                     found.insert(path.to_string());
@@ -734,7 +882,7 @@ pub(crate) async fn in_history(repo: &str, head: &str, not: &[&str]) -> Result<V
     let profiles = profiles(new.iter().copied());
     let why = |path: &str| {
         let lower = path.to_lowercase();
-        if in_one_of(path, &profiles) {
+        if of_profile(path, &profiles) {
             Some(Held::Profile)
         } else if !of_a_test(path) && (sure_secret_name(leaf(&lower)) || said.contains(path)) {
             Some(Held::Secret)
@@ -888,6 +1036,76 @@ mod tests {
         let saved = r#"{"cookies": [{"name": "sid", "value": "x", "httpOnly": true}]}"#;
         assert_eq!(one(text("e2e/state.json", saved)), Some(Held::Secret));
         assert_eq!(one(text("tool", "#!/bin/sh\necho")), None);
+    }
+
+    #[test]
+    fn a_settings_file_with_a_password_in_it_is_a_secret_and_one_without_is_judged_by_its_name_alone() {
+        for (path, line) in [
+            (".env.production", "DB_PASSWORD=hunter2"),
+            ("config/credentials.json", r#"{"password": "hunter2"}"#),
+            ("app/.env.staging", "DATABASE_URL=postgres://app:hunter2@db/app"),
+            (".env.production", "DB_PASS=hunter2"),
+            // put together, so that a scanner of secrets does not take the sample for a real one
+            (".env.production", concat!("SMTP_", "PASS=hunter22")),
+            (".env.production", "MYSQL_PWD=hunter2"),
+            (".env.production", "REDIS_URL=redis://:hunter2@redis:6379/0"),
+            (".env.production", "DATABASE_URL=postgres://app:p$ss@db/x"),
+            (".env.production", "APP_KEY=base64:dGhlIGtleSBvZiB0aGUgYXBwbGljYXRpb24="),
+            (".env.production", "DB_PASSWORD=12345678"),
+            (".env.production", "SECRET_KEY=s3cr3t-value"),
+            (".env.production", "PASSWORD_PRODUCTION=hunter2"),
+        ] {
+            assert!(says_secret(path, line.as_bytes()), "{path}");
+        }
+        for (path, line) in [
+            (".env.production", "VITE_API_URL=https://api.example.com"),
+            ("chart/templates/secrets.yaml", "  password: {{ .Values.password }}"),
+            ("secrets.yaml", "password: ENC[AES256_GCM,data:abc]"),
+            ("locales/en/credentials.json", r#"  "password": "Password""#),
+            ("src/login.py", "password = \"hunter2\""),
+            (".env.production", "MAX_TOKENS=4096"),
+            (".env.production", "ACCESS_TOKEN_EXPIRE_MINUTES=1440"),
+            (".env.production", "TOKEN_REQUIRED=true"),
+            (".env.production", "PASSWORD_RESET_URL=https://a.example/reset"),
+            (".env.production", "TOKEN_ENDPOINT=https://auth.example/token"),
+            (".env.production", "API_KEY=your-api-key"),
+            (".env.production", "DB_PASSWORD=changeme"),
+            (".env.production", "COMPASS_URL=nothing-secret"),
+            (".env.production", "REDIS_URL=redis://cache:6379/0"),
+            (".env.production", "PROXY=http://proxy.example:8080/a@b"),
+            ("k8s/secrets.yaml", "  secretName: app-tls"),
+        ] {
+            assert!(!says_secret(path, line.as_bytes()), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_test_beside_the_files_of_a_profile_is_work() {
+        let files = [text("e2e/Local State", "{}"), text("e2e/Default/Cookies", "x"), text("e2e/login.spec.ts", "it")];
+        let held: Vec<String> = held(&files, &Followed::default()).into_iter().map(|(path, _)| path).collect();
+        assert_eq!(held, ["e2e/Local State", "e2e/Default/Cookies"]);
+    }
+
+    #[tokio::test]
+    async fn a_followed_file_under_another_name_is_not_new_to_the_board() {
+        let folder = repository();
+        let repo = folder.path();
+        commit(repo, "model.bin", "a\0b");
+        std::fs::rename(repo.join("model.bin"), repo.join("model2.bin")).expect("renamed");
+        put(repo, "other.bin", "c\0d");
+        let held = held_in(repo.to_str().expect("a path")).await.expect("read");
+        assert_eq!(held, [("other.bin".to_string(), Held::Binary)]);
+    }
+
+    #[tokio::test]
+    async fn what_is_among_the_dependencies_is_never_read_as_a_renamed_file() {
+        let folder = repository();
+        let repo = folder.path();
+        commit(repo, "model.bin", "a\0b");
+        std::fs::remove_file(repo.join("model.bin")).expect("deleted");
+        put(repo, "node_modules/x/model.bin", "a\0b");
+        let held = held_in(repo.to_str().expect("a path")).await.expect("read");
+        assert_eq!(held, [("node_modules/x/model.bin".to_string(), Held::Built)]);
     }
 
     #[test]

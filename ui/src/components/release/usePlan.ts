@@ -1,6 +1,7 @@
 /** What a person does on the plan page: sends it, keeps the answer of the server, and says when it failed. */
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { opsApi, opsKeys } from '../../api/aiProjectOps';
 import { releaseApi, releaseKeys } from '../../api/aiReleases';
 import { extractError } from '../../api/extractError';
 import type { Release } from '../../types/aiReleases';
@@ -90,6 +91,13 @@ export function usePlanActions(key: string, onApproved: () => void) {
     asking,
     setAsking,
     approve,
+    /** Switches on a folder per ticket, which Approve waits for, without leaving the page. */
+    turnFoldersOn: (projectId: string) =>
+      send('folders', 'turn it on', async () => {
+        await opsApi.patch(projectId, { worktrees: { on: true } });
+        void qc.invalidateQueries({ queryKey: opsKeys.project(projectId) });
+        return releaseApi.get(key);
+      }),
     plan: () => send('plan', 'plan it again', () => releaseApi.plan(key)),
     stop: () => send('stop', 'stop it', () => releaseApi.stopPlan(key)),
     /** Answers whether the reader is on it now: it may be held, and then nothing is being read. */

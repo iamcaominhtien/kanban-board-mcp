@@ -112,7 +112,13 @@ export function HeadButtons({
 }
 
 /** The one line that says why the release is where it is, and where to go. */
-function headNote(release: Release, me: string, teams: ReactNode, signIn: ReactNode): ReactNode {
+function headNote(
+  release: Release,
+  me: string,
+  teams: ReactNode,
+  signIn: ReactNode,
+  turnFoldersOn: () => void,
+): ReactNode {
   const { state, blocked, pauseReason } = release;
   if (state === 'closed') return <Note icon={release.approvedAt ? 'branch' : 'minus'}>{closedNote(release, me)}</Note>;
   if (state === 'paused') {
@@ -129,10 +135,8 @@ function headNote(release: Release, me: string, teams: ReactNode, signIn: ReactN
     );
   }
   if (state === 'draft' && blocked && blocked.code !== 'no_tickets') {
-    const open = (
-      <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-repos' })}>Open the setting</TextLink>
-    );
-    return <Note action={blocked.code === 'no_folder' ? open : undefined}>{blocked.text}</Note>;
+    const turnOn = <TextLink onClick={turnFoldersOn}>Turn it on</TextLink>;
+    return <Note action={blocked.code === 'no_folder' ? turnOn : undefined}>{blocked.text}</Note>;
   }
   return null;
 }
@@ -214,7 +218,7 @@ export function Notes({
   const { headProblem } = actions;
   const teams = <TextLink onClick={() => openAiPage?.()}>Open the teams</TextLink>;
   const signIn = <TextLink onClick={() => openAiTab?.('accounts')}>Sign in</TextLink>;
-  const what = headNote(release, me, teams, signIn);
+  const what = headNote(release, me, teams, signIn, () => void actions.turnFoldersOn(release.projectId));
   const retry = headProblem?.again && (
     <TextLink focus onClick={headProblem.again}>
       Try again

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanStanding, Readiness, Release, ReleaseTicket } from '../../types/aiReleases';
 import { PlanPage } from './PlanPage';
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
 const OK: Readiness = {
@@ -655,8 +655,18 @@ describe('what leaves the plan page fades first', () => {
   });
 });
 
-it('with no folder per ticket: Approve is off and the setting is one click away', () => {
+it('with no folder per ticket: Approve is off and says why', () => {
   show(release({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
   says('Turn on a folder per ticket first');
-  expect(button('Open the setting')).toBeTruthy();
+  expect(button('Turn it on')).toBeTruthy();
+});
+
+it('with no folder per ticket: it is turned on right there', async () => {
+  http.patch.mockResolvedValue({ data: { ops: { worktrees: { on: true } } } });
+  const blocked = release({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } });
+  show(blocked);
+  await press('Turn it on');
+  expect(http.patch).toHaveBeenCalledWith(`/projects/${blocked.projectId}/ai/settings`, {
+    ops: { worktrees: { on: true } },
+  });
 });

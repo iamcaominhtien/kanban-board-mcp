@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Added
 
 - **Releases.** A new ticket type, Release, holds the tickets of one version and has its own branch, `release/<version>`. A finished ticket joins that branch once its checks pass, so the next ticket builds on its code. Nothing goes into your main branch before you press **Go**.
+- **A ticket takes no other ticket's code along.** When somebody merged one ticket's branch into another's, the board does not merge it, push it, let it join a release or give the release its **Go** until that code is in your main branch, and it says whose code is in there.
 - **A goal before the work.** Write one goal and a few short lines, or **Ask the PM** to write them and to ask only what it cannot decide. **Plan it** makes the tickets; each one is checked before it starts, and you approve the plan once.
 - **A team that goes on by itself.** After **Approve** the board starts the next ticket, sends unfinished work back with what is missing, sets a ticket aside after three tries and asks you. It keeps 25% of the 5-hour and 10% of the weekly usage of your AI account for you. Pause, Stop and Go on are on the release page.
 - **The last look, and Go.** When every ticket is in, the team tries the whole app, writes the release notes and takes a picture for each ticket. You look, then press **Go**, or **Not yet** with what is wrong.
@@ -35,6 +36,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Fixed
 
 - **The board commits only what a run meant to leave.** It used to commit everything in the ticket's folder, a browser profile or a `.env` included. Now a new file goes in by itself only when it is plainly source or docs; a browser profile or a cache is moved beside the folder before a release, and other files go back to the team by name. A branch whose commits add a file with a secret, a browser profile or installed dependencies is not merged or pushed, and says which files.
+- **First-release snags.** The last pass no longer leaves a question about joining the release in its report: Go is the answer. A typed command that works is saved when you run it, if none is saved for it yet. Approve offers to turn on a folder per ticket where it asked for it. A new team's roles start on no dearer model than the one you picked for its lead. A Go that does not work says why, and what to do, beside the button. A finished ticket no longer looks blocked.
 
 ## [5.12.2] - 2026-12-27
 

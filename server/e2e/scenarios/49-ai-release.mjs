@@ -1309,10 +1309,25 @@ export default {
       const main = git("rev-parse", "main");
       const tracked = path.join(s.server.dirs.repo, "result.txt");
       fs.appendFileSync(tracked, "not committed\n");
+      // many long names make a long reason, which must not push Go off the window
+      const long = Array.from({ length: 20 }, (_, i) => `release_notes_editor_side_panel_number_${i}.component.tsx`);
+      for (const name of long) fs.writeFileSync(path.join(s.server.dirs.repo, name), "new\n");
+      git("add", ...long);
       await confirm();
       await page.getByText("Couldn't merge: main has changes that are not committed. Nothing was changed.").waitFor();
       if (git("rev-parse", "main") !== main) throw new Error("a refused Go moved main");
+      // said beside the button that was pressed, with what to do, not at the top of the list
+      const said = page.locator(".go-bar").getByRole("alert");
+      await said.filter({ hasText: "Couldn't merge" }).waitFor();
+      await page.getByText("Commit or put away those changes, then press Go again.").waitFor();
+      // all of the bar is on the screen: the reason, the next step and the button
+      await p.waitForFunction(() => {
+        const box = document.querySelector(".go-bar").getBoundingClientRect();
+        // a scroll can leave a fraction of a pixel over
+        return box.top >= 0 && box.bottom <= window.innerHeight + 1;
+      });
       await s.shot("go-dirty");
+      git("rm", "-f", "-q", ...long);
       git("checkout", "--", "result.txt");
       await confirm();
       await page.getByText("Release 7.2 is in main. Nothing was published.").waitFor({ timeout: 30000 });

@@ -7948,7 +7948,7 @@
      "cap_per_run": 2.0,
      "account_id": null,
      "connection": "local",
-     "config": "{\"roles\": [{\"key\": \"qa\", \"off\": true}], \"mcp_servers\": [], \"extra\": {\"kept\": 1}, \"disallowed_tools\": [\"WebFetch\"], \"skills\": [], \"plugins\": [], \"hooks\": []}",
+     "config": "{\"roles\": [{\"key\": \"qa\", \"off\": true}, {\"key\": \"pm\", \"model\": \"haiku\"}, {\"key\": \"designer\", \"model\": \"haiku\"}, {\"key\": \"dev\", \"model\": \"haiku\"}, {\"key\": \"reviewer\", \"model\": \"haiku\"}, {\"key\": \"user_tester\", \"model\": \"haiku\"}], \"mcp_servers\": [], \"extra\": {\"kept\": 1}, \"disallowed_tools\": [\"WebFetch\"], \"skills\": [], \"plugins\": [], \"hooks\": []}",
      "scope": "project",
      "mcp_last_used_at": null,
      "description": "Backend team",

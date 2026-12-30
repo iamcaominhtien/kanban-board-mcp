@@ -1166,11 +1166,19 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
             line.until = pass.resume_at.clone();
             line
         }
+        _ if asks(session, look).await? => Line::with("last_pass", "open", "The last pass waits for your answer."),
         _ => match held_back(session, look).await? {
             Some(why) => Line::with("last_pass", "open", format!("The last pass waits to start: {why}.")),
             None => Line::with("last_pass", "work", WORKS),
         },
     })
+}
+
+/// Whether the run of the pass is parked on a question to a person.
+async fn asks(session: &Session, look: &LastLook) -> Result<bool, Error> {
+    let Some(pass) = &look.pass else { return Ok(false) };
+    let run = ai_run::Entity::find_by_id(pass.run_id.as_str()).one(session).await?;
+    Ok(run.is_some_and(|run| run.state == "needs_input"))
 }
 
 /// Why the run of the pass is still in the queue; `None` once it has started, or before the queue said why.
@@ -1255,8 +1263,16 @@ fn closed(lines: Vec<Line>, rows: &[release_ticket::Model]) -> Vec<Line> {
 
 async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
     let checks = checks_line(session, seen).await?;
-    let tickets = tickets_line(seen);
-    let pass = pass_line(session, seen, tickets.ok, checks.ok).await?;
+    let mut tickets = tickets_line(seen);
+    // the last pass runs all the same: it is Go that waits
+    let all_in = tickets.ok;
+    if all_in
+        && let Some((folder, repo, head)) = &seen.standing
+        && let Some(why) = super::whose::why_go(session, &seen.release, folder, repo, head).await
+    {
+        tickets = Line::with("tickets", "open", why);
+    }
+    let pass = pass_line(session, seen, all_in, checks.ok).await?;
     let over = seen.look.pass.as_ref().filter(|pass| pass.state == PassState::Done && covers(seen));
     let notes = match over {
         Some(pass) if has_notes(&seen.ticket, &pass.at) => Line::done("notes"),

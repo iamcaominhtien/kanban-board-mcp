@@ -256,21 +256,43 @@ async fn merge(session: &Session, release: &release::Model, head: &str) -> Resul
     })
 }
 
-/// What git or gh said that is worth showing: the line of the remote or the error, without a password.
+/// What git or gh said that is worth showing: the lines of the remote or of the error, without a password and at most
+/// `SAID_MAX` characters, ending in `…` when cut.
 fn said(text: &str) -> String {
-    static LOGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/@\s]+@").expect("a fixed pattern"));
+    const SAID_MAX: usize = 300;
+    // greedy to the last `@` before the path: a password may hold one of its own
+    static LOGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/\s]+@").expect("a fixed pattern"));
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let telling = ["remote:", "error:", "fatal:", "gh:"];
-    // ssh writes `ERROR:`, git `error:`
-    let begins = |line: &str, head: &str| line.get(..head.len()).is_some_and(|start| start.eq_ignore_ascii_case(head));
-    let line = telling
-        .iter()
-        .find_map(|head| lines.iter().find(|line| begins(line, head)))
-        .or_else(|| lines.last())
-        .copied()
-        .unwrap_or_default();
-    let line = kb_base::secrets::redact(line);
-    LOGIN.replace_all(&line, "://••••@").chars().take(300).collect()
+    // ssh writes `ERROR:`, git `error:`; a line with nothing after its head (`remote:`) tells nothing
+    let tells = |line: &str, head: &str| {
+        let parts = line.split_at_checked(head.len());
+        parts.is_some_and(|(start, rest)| start.eq_ignore_ascii_case(head) && !rest.trim().is_empty())
+    };
+    let told = ["remote:", "error:", "fatal:", "gh:"].into_iter().find_map(|head| {
+        let told: Vec<&str> = lines.iter().copied().filter(|line| tells(line, head)).collect();
+        (!told.is_empty()).then(|| told.join(" "))
+    });
+    // without a line that tells, the message is all of it: its last line alone reads as a cut piece
+    let line = kb_base::secrets::redact(&told.unwrap_or_else(|| lines.join(" ")));
+    let line = LOGIN.replace_all(&line, "://••••@");
+    if line.chars().count() <= SAID_MAX {
+        return line.into_owned();
+    }
+    line.chars().take(SAID_MAX - 1).chain(['…']).collect()
+}
+
+/// What gh said, in plain words for the three things a person can set right.
+fn gh_said(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("known github host") {
+        "origin is not on GitHub, so no pull request can be opened from here.".into()
+    } else if lower.contains("gh auth login") {
+        "gh is not signed in to GitHub on this computer.".into()
+    } else if lower.contains("no such file or directory: 'gh'") {
+        "gh, GitHub's command line tool, is not installed on this computer.".into()
+    } else {
+        said(text)
+    }
 }
 
 /// Pushes the commit `head` to the release branch and opens its pull request, unless the one of an earlier Go is
@@ -278,7 +300,10 @@ fn said(text: &str) -> String {
 async fn hand_over(session: &Session, release: &release::Model, head: &str) -> Result<Outcome, Error> {
     let repo = super::repo_of_release(session, release).await?;
     let branch = &release.branch;
-    let failed = |kind: &str, text: &str| Err(Failed { kind: kind.into(), detail: said(text) });
+    let failed = |kind: &str, text: &str| {
+        let detail = if kind == "pr_failed" { gh_said(text) } else { said(text) };
+        Err(Failed { kind: kind.into(), detail })
+    };
     let spec = format!("{head}:refs/heads/{branch}");
     match git_with(&repo, &["push", "origin", &spec], PUSH_TIMEOUT_S, false).await {
         Ok(out) if out.returncode == 0 => {}
@@ -421,5 +446,37 @@ mod tests {
             said("gh: could not create pull request: HTTP 502\n"),
             "gh: could not create pull request: HTTP 502"
         );
+        // a message of more than one line is not cut to its last one
+        assert_eq!(said("no such thing here.\nTry another.\n"), "no such thing here. Try another.");
+    }
+
+    #[test]
+    fn what_gh_said_about_the_things_a_person_can_set_right_is_said_plainly() {
+        let elsewhere = "none of the git remotes configured for this repository point to a known GitHub host. To tell \
+                         gh about a new GitHub host, please use `gh auth login`";
+        assert_eq!(gh_said(elsewhere), "origin is not on GitHub, so no pull request can be opened from here.");
+        let signed_out = "To get started with GitHub CLI, please run:  gh auth login";
+        assert_eq!(gh_said(signed_out), "gh is not signed in to GitHub on this computer.");
+        let missing = "[Errno 2] No such file or directory: 'gh'";
+        assert_eq!(gh_said(missing), "gh, GitHub's command line tool, is not installed on this computer.");
+        assert_eq!(gh_said("gh: HTTP 502"), "gh: HTTP 502");
+    }
+
+    #[test]
+    fn a_rejection_of_several_lines_is_said_whole_and_a_cut_one_shows_it_is_cut() {
+        // a server may open its refusal with an empty `remote:` line
+        let hook = "remote:\nremote: GitLab: You are not allowed to push.\nremote: Ask a maintainer.\nremote:\n\
+                    error: failed to push some refs";
+        assert_eq!(said(hook), "remote: GitLab: You are not allowed to push. remote: Ask a maintainer.");
+        // nothing after the head anywhere: all of it
+        assert_eq!(said("remote:\nsomething broke"), "remote: something broke");
+        let long = said(&format!("gh: {}", "word ".repeat(100)));
+        assert_eq!((long.chars().count(), long.ends_with('…')), (300, true), "{long}");
+    }
+
+    #[test]
+    fn a_password_with_an_at_sign_is_hidden_whole() {
+        let said = said("fatal: unable to access 'https://bob:p@ss-w0rd@host.invalid/a@b'");
+        assert_eq!(said, "fatal: unable to access 'https://••••@host.invalid/a@b'");
     }
 }

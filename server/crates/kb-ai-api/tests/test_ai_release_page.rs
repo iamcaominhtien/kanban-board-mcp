@@ -90,3 +90,22 @@ async fn test_the_list_of_a_closed_release_offers_nothing_to_press() {
         assert_eq!((&line["fix"], &line["retry"]), (&Value::Null, &Value::Null), "{list}");
     }
 }
+
+#[tokio::test]
+async fn test_a_question_of_the_last_pass_waits_for_the_person_and_is_not_ready_to_go() {
+    let Some(b) = draft("page_asks", 1, "true").await else { return };
+    // the run says it has a question and writes it as words only
+    b.ctl.set(&[("FAKE_CLAUDE_RELEASE_LAST", r#"{"asks": []}"#)]);
+    b.act("approve", json!({})).await.assert_status(200);
+    b.work(&b.tickets[0], "finished").await;
+    let list = async || b.f.c.get(&format!("/releases/{}/before-go", b.key)).await.json();
+    let last_pass = async || {
+        let list = list().await;
+        let line = list["lines"].as_array().expect("lines").iter().find(|line| line["key"] == "last_pass");
+        line.expect("the last pass")["text"].as_str().unwrap_or_default().to_string()
+    };
+    until(40, async || last_pass().await == "The last pass waits for your answer.").await;
+    assert_eq!(list().await["ok"], false);
+    let view = b.view().await;
+    assert_eq!((&view["state"], &view["questions"]), (&json!("ready"), &json!(1)), "{view}");
+}
