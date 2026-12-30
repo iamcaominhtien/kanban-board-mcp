@@ -2,12 +2,13 @@
  * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. A setting of a later piece
  * is not shown until that piece is there: Background (B16), the lock screen (B11) and gathering icons (B15).
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../layouts/layouts.css';
 import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings, type Movement } from '../settings';
 import { KINDS } from '../layouts/layouts';
 import type { HomeProject, Period } from '../types';
 import { useLeave } from '../useLeave';
+import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
 import { Choice, Row, Switch, type Option } from './controls';
 import { ComputerRows } from './ComputerRows';
@@ -54,7 +55,9 @@ function useNote() {
 function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
   const all = [...(panel?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
   const [first, last] = [all[0], all[all.length - 1]];
-  if (document.activeElement !== (e.shiftKey ? first : last)) return;
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  // from the panel itself, or the page, Tab goes to its first or last control too
+  if (at >= 0 && all[at] !== (e.shiftKey ? first : last)) return;
   e.preventDefault();
   (e.shiftKey ? last : first)?.focus();
 }
@@ -62,7 +65,7 @@ function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
 /** The panel behind the gear. */
 export function SettingsPanel(props: SettingsPanelProps) {
   const { settings, change, projects, unreadable, onRead, onDone } = props;
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   useLeave(root);
@@ -88,6 +91,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
     e.preventDefault();
     onDone();
   };
+  // a modal panel owns the keys also after a click that left nothing focused
+  useHeard(root, 'keydown', onKey, true);
 
   const starts: Option<string>[] = [
     { value: LAST, words: 'The last one shown' },
@@ -97,14 +102,13 @@ export function SettingsPanel(props: SettingsPanelProps) {
   return (
     <>
       <div className="veil" />
-      <div
+      <dialog
+        open
         ref={root}
         className="panel panel-settings"
-        role="dialog"
         aria-modal="true"
         aria-label="Settings, Home & lock screen"
-        onKeyDown={onKey}
-        // a click on its empty parts keeps the focus, and so its keys, in the panel
+        // a click on its empty parts keeps the focus in the panel
         tabIndex={-1}
       >
         <div className="panel-head">
@@ -177,7 +181,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <ComputerRows onFail={() => setNote({ text: NOT_SAVED, bad: true })} />
           </div>
         )}
-      </div>
+      </dialog>
     </>
   );
 }

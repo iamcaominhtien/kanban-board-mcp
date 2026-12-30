@@ -191,7 +191,7 @@ function Lines(props: LineProps) {
   if (onKeptBack) {
     return (
       <Line key="kept">
-        Kept as your own layout
+        {'Kept as your own layout'}
         <button type="button" onClick={onKeptBack}>
           Put back
         </button>
@@ -534,6 +534,34 @@ interface HomeAppProps {
   staged?: StagedCall;
 }
 
+/** The movement on screen: `still` without a connection, when the pictures of the last reading stand. */
+function useMovement(chosen: Movement, stands: boolean): Movement {
+  const allowed = useStill(chosen);
+  return stands ? 'still' : allowed;
+}
+
+/** What an open proposal or the settings hold back: all but their own panel. */
+function heldBy(layouts: ReturnType<typeof useLayouts>) {
+  const waits = layouts.proposal !== null;
+  // while a proposal waits, the header's buttons look as dead as they are
+  return { held_back: waits || layouts.open === 'settings', proposed: waits ? 'is-proposed' : undefined };
+}
+
+/** "Try again" for a change that did not save; `undefined` while there is none, or arranging shows its own. */
+function retryOf({ mode, unsaved, retry }: Arrangement) {
+  return mode === 'closed' && unsaved ? retry : undefined;
+}
+
+/** "Put back" for a layout just kept; `undefined` when there is none. */
+function putBackOf({ kept, clear }: ReturnType<typeof useLayouts>) {
+  if (!kept) return undefined;
+  return () => {
+    kept.undo();
+    clear();
+    document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
+  };
+}
+
 /**
  * The Home screen.
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
@@ -563,9 +591,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const box = boxFor(windowBox, current, layouts.proposal?.places ?? stored ?? defaults);
   const { board } = KINDS[current];
   useStartProject(settings, change);
-  const allowed = useStill(forced ?? settings.movement);
-  // without a connection the pictures of the last reading stand
-  const movement = state === 'offline' || desk.still ? 'still' : allowed;
+  const movement = useMovement(forced ?? settings.movement, state === 'offline' || desk.still);
   // nothing but a character moves by itself with "Calm"
   const still = movement !== 'full';
   const cast = useCastLog(data, movement, reading.answers);
@@ -601,11 +627,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
   const offered = !noProject && !asked;
-  // a proposal or the settings leave only their own panel to act on
-  const held_back = layouts.proposal !== null || layouts.open === 'settings';
+  const { held_back, proposed } = heldBy(layouts);
   const covered = outOfReach(mode !== 'closed' || held_back);
-  // while a proposal waits, the header's buttons look as dead as they are
-  const proposed = layouts.proposal === null ? undefined : 'is-proposed';
   const columns = useWanted(held.columns, settings.backlog !== false);
   const facts = useBoardFacts({ data, columns, box, off, days: settings.days });
   const { older, nothing, period, otherWaits } = facts;
@@ -669,14 +692,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
                 pointer: held.pointer,
                 hold: held.handlers,
                 onShowNow: showNow,
-                onSave: mode === 'closed' && arranging.unsaved ? arranging.retry : undefined,
-                onKeptBack: layouts.kept
-                  ? () => {
-                      layouts.kept?.undo();
-                      layouts.clear();
-                      document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
-                    }
-                  : undefined,
+                onSave: retryOf(arranging),
+                onKeptBack: putBackOf(layouts),
                 desktop: desk.role !== null,
               }}
               onWidgets={() => arranging.enter('gallery')}

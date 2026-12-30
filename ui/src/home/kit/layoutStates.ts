@@ -61,12 +61,12 @@ const times = <T>(list: T[] | undefined, n: number): T[] => {
 /** The sample with so many waiting questions, reviews and tickets being worked on. */
 function board(questions: number, reviews: number, working = 0): HomeSnapshot {
   const tickets = BOARD.columns.flatMap((c) => c.tickets);
-  const at = tickets.slice(0, working).map((t) => t.key);
+  const at = new Set(tickets.slice(0, working).map((t) => t.key));
   const columns = BOARD.columns.map((column) => ({
     ...column,
     tickets: column.tickets.map((t) => ({
       ...t,
-      worker: at.includes(t.key) ? { ...(t.worker ?? { kind: 'team', name: 'Frontend team' }), state: 'work' } : null,
+      worker: at.has(t.key) ? { ...(t.worker ?? { kind: 'team', name: 'Frontend team' }), state: 'work' } : null,
     })),
   }));
   return {
