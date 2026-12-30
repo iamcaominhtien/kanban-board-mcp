@@ -340,6 +340,37 @@ export default {
       await openRelease();
     });
 
+    // the key of the ticket that is held back, for the step that accepts it
+    let held;
+    await s.step("a ticket whose branch brings a file of secrets is set aside", async () => {
+      const title = "Add f";
+      const { project_id: projectId } = await call("GET", `/releases/${release}`);
+      const made = await call("POST", `/projects/${projectId}/tickets`, { title });
+      held = made.id;
+      // the run commits a file the board never takes to a release by itself
+      work({ [held]: ["echo f > f.txt", "echo LOCAL=1 > .env", "git add -f .env"] });
+      await openRelease();
+      await page().getByRole("button", { name: "Add ticket" }).click();
+      await p.getByRole("combobox", { name: "Find a ticket" }).fill(title);
+      await p.getByRole("option", { name: new RegExp(title) }).click();
+      await says(held, /^Set aside/, 55000);
+    });
+
+    await s.step("files that hold a ticket back are called fine by the person who accepts it", async () => {
+      const made = { id: held };
+      await pick(row(made.id).getByRole("button", { name: /^Accept anyway/ }));
+      const ask = p.getByRole("dialog", { name: `Accept ${made.id} anyway?` });
+      await ask.getByText(/`\.env` \(a secret or a login\)/).waitFor();
+      await ask.getByText("Accepting also says you looked at these files and they are fine to push.").waitFor();
+      await ask.getByRole("textbox").fill("A development default.");
+      await shot("release-held-accept");
+      await pick(ask.getByRole("button", { name: "Accept anyway" }));
+      await says(made.id, /^In/, 60000);
+      if (!files().includes(".env")) throw new Error("the ticket did not join with its file");
+      const log = JSON.stringify((await call("GET", `/tickets/${made.id}`)).activity_log);
+      if (!log.includes("Held files, fine by ")) throw new Error(`the activity does not say who: ${log}`);
+    });
+
     await s.step(
       "on a phone nothing leaves the page, and closing asks first and keeps the branch",
       async () => {

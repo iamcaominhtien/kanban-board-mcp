@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Question, QuestionOption } from '../../../types/questions';
+import { ACCEPTING_SAYS_FINE, acceptsHeldFiles } from '../release/releaseLogic';
 import css from './questionCard.module.css';
 import { STEADY_MS } from './steady';
 import { useEscape } from './useEscape';
@@ -54,6 +55,7 @@ export function ReasonDialog({
             </ul>
           </div>
         )}
+        {release && acceptsHeldFiles(missing) && <p>{ACCEPTING_SAYS_FINE}</p>}
         <label className={css.label}>
           Why is it good enough?{' '}
           <textarea

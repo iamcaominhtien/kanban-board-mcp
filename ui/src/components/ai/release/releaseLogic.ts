@@ -474,6 +474,9 @@ const HELD_FILES = 'Commits of this branch hold files that must not be pushed';
 export const acceptsHeldFiles = (lines: string[]) =>
   lines.some((line) => line.startsWith(HELD_FILES) && !/ and \d+ more\./.test(line));
 
+/** What a window that accepts says when [`acceptsHeldFiles`]. */
+export const ACCEPTING_SAYS_FINE = 'Accepting also says you looked at these files and they are fine to push.';
+
 /** What the window lists that a person accepts a ticket without. */
 export function acceptWithout(t: ReleaseTicket, me: string): string[] {
   switch (t.reason?.code) {

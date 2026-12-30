@@ -4,7 +4,15 @@ import { useOpenReleases } from '../../../api/aiReleases';
 import type { Ticket } from '../../../types';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import { openSettingsAt } from '../../aiteam/settingsLink';
-import { acceptWithout, acceptsHeldFiles, closeWords, findTickets, REASON_FIRST, stopWords } from './releaseLogic';
+import {
+  ACCEPTING_SAYS_FINE,
+  acceptWithout,
+  acceptsHeldFiles,
+  closeWords,
+  findTickets,
+  REASON_FIRST,
+  stopWords,
+} from './releaseLogic';
 import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
 
 /** What every window gets. Its action answers with why it failed, or null when it worked. */
@@ -147,7 +155,7 @@ export function AcceptWindow({
       ) : (
         <p>It joins release {release.version} without waiting for its checks.</p>
       )}
-      {acceptsHeldFiles(without) && <p>Accepting also says you looked at these files and they are fine to push.</p>}
+      {acceptsHeldFiles(without) && <p>{ACCEPTING_SAYS_FINE}</p>}
       <label className="rl-label">
         <span>Why is it good enough?</span>
         <textarea
