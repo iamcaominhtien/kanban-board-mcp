@@ -275,5 +275,16 @@ export default {
       await card.waitFor({ state: 'detached' });
       await p.unroute('**/api/home*');
     });
+    await s.step('a call that arrives leaves the keyboard where it was', async () => {
+      await home();
+      const held = p.getByRole('button', { name: 'Open board' });
+      await held.focus();
+      await ask('ALP-1', 'Still there?', 'Yes', 'No');
+      await asks('Still there?');
+      // and a second one, which joins the row
+      await ask('ALP-2', 'And now?', 'Yes', 'No');
+      await p.locator('button.call-waiter').waitFor();
+      if (!(await held.evaluate((el) => el === document.activeElement))) throw new Error('the call moved the focus');
+    });
   },
 };
