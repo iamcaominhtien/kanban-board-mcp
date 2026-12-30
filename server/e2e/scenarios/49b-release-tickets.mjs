@@ -371,6 +371,45 @@ export default {
       if (!log.includes("Held files, fine by ")) throw new Error(`the activity does not say who: ${log}`);
     });
 
+    const goButton = () => page().getByRole("button", { name: "Go, release 5.12" });
+    const readyToGo = () => until(async () => (await call("GET", `/releases/${release}/before-go`)).ok, "Go", 55000);
+
+    await s.step("a release that already holds a file of secrets is made ready", async () => {
+      await openRelease();
+      await page().getByRole("button", { name: "Seen", exact: true }).click();
+      await readyToGo();
+      // committed on the release branch by hand: no ticket can be asked about it
+      const folder = git("worktree", "list", "--porcelain")
+        .split("\n\n")
+        .find((block) => block.includes("branch refs/heads/release/5.12"))
+        .split("\n")[0]
+        .replace("worktree ", "");
+      const inFolder = (...a) => git("-C", folder, "-c", "user.email=e2e@example.com", "-c", "user.name=E2E", ...a);
+      fs.mkdirSync(path.join(folder, "web"), { recursive: true });
+      fs.writeFileSync(path.join(folder, "web", ".env"), "LOCAL=1\n");
+      inFolder("add", "-f", "web/.env");
+      inFolder("commit", "-qm", "settings by hand");
+      await readyToGo();
+    });
+
+    await s.step("Go names the held file, a person accepts it there, and nothing is sent by that", async () => {
+      await openRelease();
+      await goButton().click();
+      await p.getByRole("dialog", { name: "Go, release 5.12?" }).getByRole("button", { name: "Go", exact: true }).click();
+      const note = page().getByText(/^Not sent\. .*`web\/\.env`/);
+      await note.waitFor();
+      await shot("release-go-held");
+      await page().getByRole("button", { name: "Accept anyway" }).click();
+      const ask = p.getByRole("dialog", { name: "Accept these files anyway?" });
+      await ask.getByText("Accepting also says you looked at these files and they are fine to push.").waitFor();
+      await ask.getByRole("button", { name: "Accept anyway" }).click();
+      await page().getByText("Accepted. Press Go to send it.").waitFor();
+      await note.waitFor({ state: "detached" });
+      if (git("rev-parse", "main") !== main) throw new Error("accepting the file sent the release");
+      const log = JSON.stringify((await call("GET", `/tickets/${release}`)).work_log);
+      if (!log.includes("web/.env")) throw new Error(`the work log does not say it: ${log}`);
+    });
+
     await s.step(
       "on a phone nothing leaves the page, and closing asks first and keeps the branch",
       async () => {

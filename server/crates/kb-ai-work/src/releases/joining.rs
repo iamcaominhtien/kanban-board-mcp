@@ -643,7 +643,7 @@ async fn ask_to_join(
                 "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
             );
         }
-        let fine = shown_and_held(place.state, &note_of(&row));
+        let fine = shown_and_held(&note_of(&row));
         let accept = Accept {
             by: by.to_string(),
             reason: kb_base::secrets::redact(reason),
@@ -672,12 +672,11 @@ async fn ask_to_join(
 
 /// The files that the row has named as holding the ticket back, as they were when it did, so that the accept of a
 /// person is their word for these. None while the row does not show them: the try then does, and the next accept is for
-/// them. A ticket that is being checked shows none.
-fn shown_and_held(state: TicketState, note: &Note) -> Vec<worktrees::Fine> {
+/// them.
+fn shown_and_held(note: &Note) -> Vec<worktrees::Fine> {
     let Some(named) = &note.named else { return Vec::new() };
     let shows = |line: &String| line.contains(&named.said);
-    let shown = state != TicketState::Checking && note.missing.iter().chain([&note.text]).any(shows);
-    if shown { named.files.clone() } else { Vec::new() }
+    if note.missing.iter().chain([&note.text]).any(shows) { named.files.clone() } else { Vec::new() }
 }
 
 /// The sentence about files that both branches change.
@@ -1289,4 +1288,22 @@ impl Try {
 /// A sentence about how a folder is ends the try.
 fn in_the_way<T>(seen: Result<T, String>) -> Result<T, Stop> {
     seen.map_err(|why| Stop::End(End::Refused(kb_base::secrets::redact(&why))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_accept_is_the_word_only_for_the_files_the_row_shows() {
+        let files = vec![worktrees::Fine { path: ".env".into(), blobs: vec!["1f".into()] }];
+        let named = HeldBack { said: "`.env` is held.".into(), files: files.clone() };
+        let note = Note { named: Some(named), ..Note::default() };
+        // nothing on the row says it: the try will, and the next accept is for it
+        assert!(shown_and_held(&note).is_empty());
+        let in_the_text = Note { text: "`.env` is held.".into(), ..note.clone() };
+        let among_the_missing = Note { missing: vec!["`.env` is held.".into()], ..note };
+        assert_eq!(shown_and_held(&in_the_text), files);
+        assert_eq!(shown_and_held(&among_the_missing), files);
+    }
 }

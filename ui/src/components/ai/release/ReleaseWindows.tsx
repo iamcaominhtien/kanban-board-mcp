@@ -129,7 +129,9 @@ export function AcceptWindow({
   const [reason, setReason] = useState('');
   const { busy, problem, go } = useSend(() => onAccept(reason.trim()));
   const why = reason.trim() ? null : REASON_FIRST;
-  const without = ticket.state === 'checking' ? [] : acceptWithout(ticket, me);
+  // a ticket that is still checked misses nothing yet, but for files that an earlier accept was refused over
+  const checking = ticket.state === 'checking' && !acceptsHeldFiles(acceptWithout(ticket, me));
+  const without = checking ? [] : acceptWithout(ticket, me);
   return (
     <Dialog
       title={`Accept ${ticket.key} anyway?`}

@@ -1285,6 +1285,17 @@ describe('release.ask', () => {
     expect(dialog('Accept KAN-207 anyway?').textContent).not.toContain(fine);
   });
 
+  it('accept of a ticket still checked after a refusal over held files: the window names them', async () => {
+    const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login). Deleting';
+    show(one({ state: 'checking', reason: why('refused', held), missing: [] }));
+    await shows('Checking');
+    fireEvent.click(button('More for KAN-207'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?');
+    expect(window.textContent).toContain('`.env` (a secret or a login)');
+    expect(window.textContent).toContain('Accepting also says you looked at these files and they are fine to push.');
+  });
+
   it('accept and accept_ready: needs a reason, keeps the words when it fails, and closes when it is taken', async () => {
     show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
     await shows('Set aside');
