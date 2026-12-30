@@ -180,6 +180,10 @@ async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Op
     }
     let message = format!("{ticket_id}: work in progress handed over for review");
     commit_leftovers(&row, &message, ended_run, Asked::ByTheBoard).await?;
+    // that commit may have closed a merge somebody left open in the folder
+    if joins_a_release(ticket_id).await?.is_some() {
+        return Ok(None);
+    }
     if let Some(why) = kept_out(&row).await? {
         return Ok(Some(json!({"route": route, "error": why})));
     }
@@ -281,7 +285,14 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         if let Some(why) = kept_out(&row).await? {
             return refused(why);
         }
-        git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
+        if let Some(why) = joins_a_release(ticket_id).await? {
+            return Ok(json!({"merged": false, "refused": why, "release": true}));
+        }
+        let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
+        if push.returncode != 0 {
+            let text: String = pytext::strip(&push.stderr).chars().take(200).collect();
+            return refused(format!("git push failed: {text}"));
+        }
         return Ok(json!({"merged": false, "pushed": true}));
     }
     let status = git_try(&row.repo, &["status", "--porcelain"]).await?;
@@ -308,6 +319,12 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
     if !undecided.is_empty() {
         return refused(leftovers::not_committed(&undecided));
     }
+    // the commit that is looked at is the one that is merged, whatever comes onto the branch meanwhile
+    let tip = git(&row.repo, &["rev-parse", &format!("refs/heads/{}", row.branch)]).await?;
+    let tip = pytext::strip(&tip.stdout).to_string();
+    if let Some(why) = joins_a_release(ticket_id).await? {
+        return Ok(json!({"merged": false, "refused": why, "release": true}));
+    }
     let current = pytext::strip(&git(&row.repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?.stdout).to_string();
     if current != row.base {
         return Ok(json!({
@@ -316,8 +333,7 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         }));
     }
     let message = format!("Merge {ticket_id}: {}", row.branch);
-    let out =
-        git_with(&row.repo, &["merge", "--no-ff", "--no-edit", &row.branch, "-m", &message], 300.0, false).await?;
+    let out = git_with(&row.repo, &["merge", "--no-ff", "--no-edit", &tip, "-m", &message], 300.0, false).await?;
     if out.returncode != 0 {
         let diff = git_try(&row.repo, &["diff", "--name-only", "--diff-filter=U"]).await?;
         let files: Vec<String> = pytext::split(&diff.stdout).into_iter().map(str::to_string).collect();
@@ -453,6 +469,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 }
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
+                say_held(&ticket_id).await?;
             } else {
                 // a move to Review that still waits for the checks gives up now that the ticket is Done: its push and
                 // its pull request are made here, before the merge that needs them
@@ -467,6 +484,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                         break;
                     }
                 }
+                say_held(&ticket_id).await?;
             }
             Ok(())
         }
@@ -476,6 +494,21 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
             tracing::error!("Hand-over of {ticket_id} failed: {err}");
         }
     });
+}
+
+/// Says once on the ticket why a move of it handed nothing over: who drags a card, or an AI that sets its status,
+/// sees only that it moved.
+async fn say_held(ticket_id: &str) -> Result<(), Error> {
+    let session = kb_db::session();
+    let Some(why) = not_handed_over(&session, ticket_id).await? else { return Ok(()) };
+    let text = format!("Not handed over. {why}");
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
+    if ticket.is_none_or(|ticket| ticket.work_log.contains(&text)) {
+        return Ok(());
+    }
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", &text);
+    kb_board::tickets::add_work_log(&session, ticket_id, note).await.map_err(|err| Error::Other(err.to_string()))?;
+    Ok(())
 }
 
 /// Whether a CLI run is working in the ticket's worktree right now.
@@ -522,6 +555,7 @@ pub fn after_run(ticket_id: &str) {
             if status.as_deref() == Some("review") {
                 let ended = last_run(&ticket_id).await?;
                 call_on_review(&ticket_id, ended.as_deref()).await?;
+                say_held(&ticket_id).await?;
             }
             Ok(())
         }

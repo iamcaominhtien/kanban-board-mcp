@@ -993,6 +993,11 @@ impl Try {
             self.as_accepted(&head).await?;
             self.nothing_to_keep_out(&head).await?;
             let onto = self.release_tip().await?;
+            // another ticket's code holds it, also when a person accepts the rest
+            let other = super::whose::why_join(&self.session, &self.tree, &self.release, &head, &onto).await?;
+            if let Some(why) = other {
+                return end(End::Refused(why));
+            }
             if self.accept.is_none() {
                 self.nothing_missing(&head).await?;
             }
