@@ -89,6 +89,15 @@ function answer(res, screen) {
   res.end(JSON.stringify({ frame: screen.number, raise }));
 }
 
+/** Answers every question a screen has waiting. */
+function wake(screen) {
+  for (const wait of screen.waiting) {
+    clearTimeout(wait.timer);
+    answer(wait.res, screen);
+  }
+  screen.waiting.clear();
+}
+
 /** Sends the picture of a screen; 404 before its first one. */
 function picture(res, screen) {
   if (!screen.image) {
@@ -124,15 +133,6 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
       on.screen(key);
     }
     return screen;
-  }
-
-  /** Answers every question a screen has waiting. */
-  function wake(screen) {
-    for (const wait of screen.waiting) {
-      clearTimeout(wait.timer);
-      answer(wait.res, screen);
-    }
-    screen.waiting.clear();
   }
 
   function next(res, screen, after) {
