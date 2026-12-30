@@ -12,7 +12,7 @@ import { useTicket } from '../../api/tickets';
 import { useMembers } from '../../api/members';
 import { useAssist } from './AssistContext';
 import type { BoardAction, BoardActionKind, BoardActions } from '../../types/assist';
-import { clockText } from './roundText';
+import { clockText, dayText } from './roundText';
 import {
   afterNo,
   afterUndo,
@@ -113,17 +113,24 @@ export function waiting(data: BoardActions | undefined, answers: SuggestionAnswe
   return [...open, ...gone];
 }
 
-/** `rows` with each one somebody else answered in the place it had before, not at the end. */
-function inPlace(rows: BoardAction[], before: string[], answers: SuggestionAnswers): BoardAction[] {
-  const held = (row: BoardAction) => !!answers.problems[row.id]?.still && before.includes(row.id);
-  const placed = rows.filter((row) => !held(row));
-  const still = rows.filter(held).sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id));
-  for (const row of still) placed.splice(before.indexOf(row.id), 0, row);
-  return placed;
+/** `rows` with each one in the place it had before, and what is new at the end: nothing that is read moves. */
+export function kept<T extends { id: string }>(rows: T[], before: string[]): T[] {
+  const at = (row: T) => (before.includes(row.id) ? before.indexOf(row.id) : before.length);
+  return [...rows].sort((a, b) => at(a) - at(b));
 }
 
-const doneLately = (data: BoardActions | undefined) =>
-  (data?.items ?? []).filter((i) => i.recent && (i.state === 'done' || i.state === 'undone')).reverse();
+/** When a row was undone, decided or made: what "since your last visit" goes by. */
+const movedAt = (row: BoardAction) => row.undoneAt ?? row.decidedAt ?? row.createdAt;
+
+/** What was done: since `since`, the newest first, or without it what the last full round and the person did. */
+function doneLately(data: BoardActions | undefined, since: string | undefined): BoardAction[] {
+  const rows = (data?.items ?? []).filter((i) => i.state === 'done' || i.state === 'undone');
+  if (!since) return rows.filter((i) => i.recent).reverse();
+  const start = Date.parse(since);
+  return rows
+    .filter((i) => Date.parse(movedAt(i)) >= start)
+    .sort((a, b) => Date.parse(movedAt(b)) - Date.parse(movedAt(a)));
+}
 
 function Key({ id, onLeave }: { id: string; onLeave: () => void }) {
   const ctx = useAssist();
@@ -162,12 +169,15 @@ function AskButtons({
   item,
   leaving,
   paused,
+  readOnly,
   answers,
   onLeave,
 }: {
   item: BoardAction;
   leaving?: boolean;
   paused: boolean;
+  /** The person may only read the project. */
+  readOnly: boolean;
   answers: SuggestionAnswers;
   onLeave: () => void;
 }) {
@@ -179,7 +189,8 @@ function AskButtons({
   const words = item.kind === 'answer';
   const ctx = useAssist();
   const online = useOnline();
-  const held = !!busy || !online || !!leaving;
+  const held = !!busy || !online || !!leaving || readOnly;
+  const why = readOnly ? READ_ONLY : undefined;
   const noTeam = paused && startsTeam(item);
   const yes = buttonWord('yes', yesWord(item), busy, problem);
   const no = buttonWord('no', 'No', busy, problem);
@@ -191,7 +202,7 @@ function AskButtons({
         data-key="y"
         data-leads={words ? true : undefined}
         aria-label={`${yes}: ${title}`}
-        title={words ? undefined : whyNot(online, noTeam)}
+        title={words ? undefined : (why ?? whyNot(online, noTeam))}
         aria-disabled={!words && (held || noTeam)}
         onClick={() => {
           if (words) {
@@ -208,7 +219,7 @@ function AskButtons({
         className="bh-btn"
         data-key="n"
         aria-label={`${no}: ${title}`}
-        title={online ? undefined : 'Not connected'}
+        title={why ?? (online ? undefined : 'Not connected')}
         aria-disabled={held}
         onClick={() => !held && answers.no(item)}
       >
@@ -314,8 +325,15 @@ function AskRow({
           </p>
         )}
       </div>
-      {canChange && !problem?.still && (
-        <AskButtons item={item} leaving={leaving} paused={paused} answers={answers} onLeave={onLeave} />
+      {!problem?.still && (
+        <AskButtons
+          item={item}
+          leaving={leaving}
+          paused={paused}
+          readOnly={!canChange}
+          answers={answers}
+          onLeave={onLeave}
+        />
       )}
     </li>
   );
@@ -342,13 +360,22 @@ function DoneRow({
   const learned = answers.learned?.id === item.id ? LEARNED[answers.learned.kind] : undefined;
   const justSaid = answers.answered?.id === item.id && answers.answered.doing === 'yes' && !answers.openId;
 
+  const started = startsTeam(item);
   useEffect(() => {
-    // the Undo of the row a Yes just moved here takes the focus: the button that was pressed is gone
-    if (justSaid) row.current?.querySelector<HTMLButtonElement>('[data-key="u"]')?.focus();
-  }, [justSaid]);
+    // the button that was pressed is gone: the Yes of the next suggestion takes the focus, so that Y and N go on
+    // answering; after the last one, and for a team just started, the Undo of the row that came here
+    if (!justSaid) return;
+    // somebody who went on to type keeps the focus where it is
+    const at = document.activeElement;
+    if (at && at !== document.body && !at.matches('h2, h3') && !at.closest('[data-row], [role="alertdialog"]')) return;
+    const dialog = row.current?.closest('[role="dialog"]');
+    const yes = started ? null : dialog?.querySelector<HTMLElement>('[data-row="ask"] [data-key="y"]');
+    (yes ?? row.current?.querySelector<HTMLElement>('[data-key="u"]'))?.focus();
+  }, [justSaid, started]);
 
   const online = useOnline();
   const held = !!busy || !online;
+  const offline = online ? undefined : 'Not connected';
   const stops = startsTeam(item) && item.runActive;
   const undo = buttonWord('undo', 'Undo', busy, problem, stops ? 'Stopping' : 'Undoing');
 
@@ -381,15 +408,15 @@ function DoneRow({
           </p>
         )}
       </div>
-      {canChange && !undone && !problem?.kept && !ofCheckIn(item) && (
+      {!undone && !problem?.kept && !ofCheckIn(item) && (
         <button
           type="button"
           className="bh-btn"
           data-key="u"
           aria-label={`${problem?.retry === 'undo' ? 'Try again' : 'Undo'}: ${doneText(item)}, ${item.ticketId}`}
-          title={online ? undefined : 'Not connected'}
-          aria-disabled={held}
-          onClick={() => !held && answers.undo(item)}
+          title={canChange ? offline : READ_ONLY}
+          aria-disabled={held || !canChange}
+          onClick={() => canChange && !held && answers.undo(item)}
         >
           <LineIcon name="undo" size={13} /> {undo}
         </button>
@@ -410,6 +437,12 @@ function useReturnFocus({ returnTo, returned }: SuggestionAnswers) {
   }, [returnTo, returned]);
 }
 
+/** "yesterday at 17:40" */
+function sinceText(since: string): string {
+  const at = new Date(since);
+  return `${dayText(at)} at ${clockText(at)}`;
+}
+
 /** "Needs your yes" and "Done for you"; nothing before the first round, unless Board AI did or asked something. */
 export function SuggestionCards({
   data,
@@ -419,8 +452,17 @@ export function SuggestionCards({
   answers,
   onLeave,
   onSettings,
+  since,
+  logHref,
+  off,
 }: {
   data: BoardActions | undefined;
+  /** "Not here" was chosen: nothing is asked, and what was done keeps its Undo. */
+  off?: boolean;
+  /** The person's visit before this one: "Done for you" starts there. */
+  since?: string;
+  /** Where "See all in the log" leads. */
+  logHref?: string;
   /** A full round has ended, so "nothing waits" is something to say. */
   checked: boolean;
   /** Everything AI of the project is paused. */
@@ -442,11 +484,11 @@ export function SuggestionCards({
   }, [all]);
   useReturnFocus(answers);
   const placed = useRef<string[]>([]);
-  const asks = inPlace(waiting(data, answers), placed.current, answers);
+  const asks = kept(waiting(data, answers), placed.current);
   useEffect(() => {
     placed.current = asks.map((row) => row.id);
   });
-  const done = doneLately(data);
+  const done = doneLately(data, since);
   const canChange = data?.canChange ?? false;
   // what was just refused is said once more, with what follows from a No
   const said = answers.answered;
@@ -459,71 +501,75 @@ export function SuggestionCards({
   const open = asks.filter((i) => i.state === 'suggested').length;
   return (
     <div className="bh-lists" ref={cards}>
-      <section className="bh-card is-need" data-testid="needs-yes">
-        <div className="bh-top">
-          <h3 className="bh-h" tabIndex={-1}>
-            Needs your yes
-          </h3>
-          <span className="bh-count">{open}</span>
-        </div>
-        <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
-        <Offline since={updatedAt} />
-        {refused && (
-          <output className="bh-small-text bh-name bh-line">
-            {ofCheckIn(refused) ? (
-              `${afterNo(refused)}. ${notAgain(refused)}`
-            ) : (
-              <>
-                {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for 30
-                days.
-              </>
-            )}
-          </output>
-        )}
-        {always && (
-          <output className="bh-small-text bh-name bh-line">
-            {fromNowOn(always.kind)}{' '}
-            <button type="button" className="bh-why" onClick={onSettings}>
-              Change this in Settings
-            </button>
-          </output>
-        )}
-        {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
-        {shownAsks.length > 0 && (
-          <ul className="bh-rows" ref={list}>
-            {shownAsks.map((item) => (
-              <AskRow
-                key={item.id}
-                item={item}
-                leaving={item.leaving}
-                canChange={canChange}
-                paused={paused}
-                answers={answers}
-                onLeave={onLeave}
-              />
-            ))}
-          </ul>
-        )}
-        {asks.length > 0 && canChange && (
-          <p className="bh-small-text bh-keys">
-            <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
-          </p>
-        )}
-        {asks.length > SHOWN && (
-          <p>
-            <button type="button" className="bh-why" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-              {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
-            </button>
-          </p>
-        )}
-      </section>
+      {!off && (
+        <section className="bh-card is-need" data-testid="needs-yes">
+          <div className="bh-top">
+            <h3 className="bh-h" tabIndex={-1}>
+              Needs your yes
+            </h3>
+            <span className="bh-count">{open}</span>
+          </div>
+          <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
+          <Offline since={updatedAt} />
+          {refused && (
+            <output className="bh-small-text bh-name bh-line">
+              {ofCheckIn(refused) ? (
+                `${afterNo(refused)}. ${notAgain(refused)}`
+              ) : (
+                <>
+                  {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for
+                  30 days.
+                </>
+              )}
+            </output>
+          )}
+          {always && (
+            <output className="bh-small-text bh-name bh-line">
+              {fromNowOn(always.kind)}{' '}
+              <button type="button" className="bh-why" onClick={onSettings}>
+                Change this in Settings
+              </button>
+            </output>
+          )}
+          {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
+          {shownAsks.length > 0 && (
+            <ul className="bh-rows" ref={list}>
+              {shownAsks.map((item) => (
+                <AskRow
+                  key={item.id}
+                  item={item}
+                  leaving={item.leaving}
+                  canChange={canChange}
+                  paused={paused}
+                  answers={answers}
+                  onLeave={onLeave}
+                />
+              ))}
+            </ul>
+          )}
+          {asks.length > 0 && canChange && (
+            <p className="bh-small-text bh-keys">
+              <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
+            </p>
+          )}
+          {asks.length > SHOWN && (
+            <p>
+              <button type="button" className="bh-why" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
+              </button>
+            </p>
+          )}
+        </section>
+      )}
       {done.length > 0 && (
         <section className="bh-card is-done" data-testid="done-for-you">
           <div className="bh-top">
             <h3 className="bh-h">Done for you</h3>
             <span className="bh-count">{done.filter((i) => i.state === 'done').length}</span>
           </div>
-          <p className="bh-small-text">In the last full round, and your yes since then.</p>
+          <p className="bh-small-text">
+            {since ? `Since ${sinceText(since)}.` : 'In the last full round, and your yes since then.'}
+          </p>
           <ul className="bh-rows">
             {done.map((item) => (
               <DoneRow
@@ -539,6 +585,13 @@ export function SuggestionCards({
           {canChange && done.some((i) => i.state === 'done' && !ofCheckIn(i)) && (
             <p className="bh-small-text bh-keys">
               <kbd>U</kbd> undo
+            </p>
+          )}
+          {logHref && (
+            <p>
+              <a className="bh-why" href={logHref}>
+                See all in the log
+              </a>
             </p>
           )}
         </section>
@@ -980,8 +1033,20 @@ export function AskOnce({ asking, answers }: { asking: Asking; answers: Suggesti
   useEffect(() => {
     const around = over.current;
     const beside = (e: MouseEvent) => e.target === around && cancelAsk();
+    // Tab goes between its two buttons and nowhere else
+    const within = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !around) return;
+      const buttons = [...around.querySelectorAll('button')];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      buttons[(at + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus();
+    };
     around?.addEventListener('click', beside);
-    return () => around?.removeEventListener('click', beside);
+    document.addEventListener('keydown', within);
+    return () => {
+      around?.removeEventListener('click', beside);
+      document.removeEventListener('keydown', within);
+    };
   }, [cancelAsk]);
   useEffect(() => {
     const asker = document.activeElement;

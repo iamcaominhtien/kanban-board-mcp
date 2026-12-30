@@ -136,7 +136,7 @@ export function DayCard({
             </button>
           )}
           <button type="button" className={styles.btn} onClick={() => runAction(onAction, row, 'board_health')}>
-            Board health
+            Board AI
           </button>
         </div>
       )}

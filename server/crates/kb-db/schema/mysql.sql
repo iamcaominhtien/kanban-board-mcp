@@ -1922,3 +1922,10 @@ CREATE TABLE board_checkin (
 CREATE INDEX ix_board_checkin_project_id ON board_checkin (project_id, asked_at);
 
 CREATE INDEX ix_board_checkin_ticket_id ON board_checkin (ticket_id, asked_at);
+
+CREATE TABLE board_seen (
+	project_id VARCHAR(255) NOT NULL, 
+	member_id VARCHAR(255) NOT NULL, 
+	seen_at VARCHAR(255) NOT NULL, 
+	PRIMARY KEY (project_id, member_id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;

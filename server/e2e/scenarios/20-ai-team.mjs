@@ -657,8 +657,13 @@ export default {
 
     await s.step('Board health: "Check the board now" makes a round and says when the next one is', async () => {
       await home(s);
-      await p.getByRole('button', { name: 'Board health' }).click();
-      const d = p.getByRole('dialog', { name: 'Board health' });
+      // past the first look: somebody chose "Only tell me" for this board
+      const listed = await (await p.request.get(`${s.server.base}/projects`)).json();
+      for (const project of listed) {
+        await p.request.post(`${s.server.base}/projects/${project.id}/board-ai/choose`, { data: { mode: 'tell', first: false } });
+      }
+      await p.getByTestId('board-health-chip').click();
+      const d = p.getByRole('dialog', { name: 'Board AI' });
       await d.getByText(/Not checked yet/).waitFor();
       await d.getByRole('button', { name: 'Check the board now' }).click();
       await d.getByText(/Updated \d\d:\d\d today/).waitFor({ timeout: 40000 });

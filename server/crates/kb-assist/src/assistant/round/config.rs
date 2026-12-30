@@ -9,6 +9,7 @@ use kb_base::{ApiError, pyjson};
 use kb_db::Session;
 use kb_db::entities::ai_project_settings;
 use kb_db::sea_orm::DbErr;
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::assistant::settings::default_health;
@@ -324,6 +325,71 @@ pub async fn save(session: &Session, project_id: &str, mut values: Map<String, V
     })
     .await?;
     Ok(())
+}
+
+/// One of the three choices of the first look and of the settings (issue #540).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// "Only tell me": looks and rounds, and nothing is changed or asked of AI.
+    Tell,
+    /// "Help me": the kinds as they are meant, AI help once a day and teams are asked.
+    Help,
+    /// "Not here": no looks, no rounds, no note.
+    Off,
+}
+
+/// What a choice writes over the settings. "Not here" keeps the kinds as they are, for the day it is turned on again.
+fn write_mode(map: &mut Map<String, Value>, mode: Mode) {
+    map.insert("on".into(), json!(mode != Mode::Off));
+    if mode == Mode::Off {
+        return;
+    }
+    let helps = mode == Mode::Help;
+    let kinds = may::choices(None, true);
+    let all: Map<String, Value> = kinds
+        .into_iter()
+        .map(|(kind, choice)| {
+            let choice = match mode {
+                Mode::Tell if kind == Kind::Comment => Choice::Leaves,
+                Mode::Tell => Choice::Asks,
+                _ => choice,
+            };
+            (kind.word().to_string(), json!(choice.word()))
+        })
+        .collect();
+    map.insert("may".into(), Value::Object(all));
+    map.insert("ai".into(), json!(helps));
+    map.insert("ask_teams".into(), json!(helps));
+}
+
+/// Takes `mode` as the project's choice and commits. `first`: it is the first look, which gives way to a choice that
+/// is already there. Returns `false`, and changes nothing, in that case.
+///
+/// # Errors
+/// When the database fails.
+pub async fn choose(session: &Session, project_id: &str, mode: Mode, first: bool, by: &str) -> Result<bool, DbErr> {
+    stored(session, project_id).await?;
+    let mut taken = false;
+    change(session, project_id, |own| {
+        taken = first && own.get("chosen").is_some_and(pyjson::truthy);
+        if taken {
+            return;
+        }
+        over_defaults(own, |map| {
+            write_mode(map, mode);
+            let word = match mode {
+                Mode::Tell => "tell",
+                Mode::Help => "help",
+                Mode::Off => "off",
+            };
+            map.insert("mode".into(), json!(word));
+            map.insert("chosen".into(), json!(kb_base::time::now_iso()));
+            map.insert("chosen_by".into(), json!(by));
+        });
+    })
+    .await?;
+    Ok(!taken)
 }
 
 /// Takes `kind` back to "Asks me" after it was undone too often, and keeps what to tell the owner once. `false`, and

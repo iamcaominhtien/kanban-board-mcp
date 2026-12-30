@@ -246,14 +246,14 @@ export default {
 
     await s.step('keyboard: the board header is tabbed left to right', async () => {
       await goHome();
-      const first = await tab(named(/^Board health$/));
+      const first = await tab(named(/^Board AI$/));
       const stops = [first];
       while (stops[stops.length - 1].name !== 'New Ticket') {
         await p.keyboard.press('Tab');
         const a = note(await active(p));
         if (!a) throw new Error('focus left the page inside the header');
         stops.push(a);
-        if (stops.length > 20) throw new Error('"New Ticket" was not reached from "Board health"');
+        if (stops.length > 20) throw new Error('"New Ticket" was not reached from "Board AI"');
       }
       for (let i = 1; i < stops.length; i++) {
         if (Math.abs(stops[i].y - stops[i - 1].y) > 12 || stops[i].x <= stops[i - 1].x)

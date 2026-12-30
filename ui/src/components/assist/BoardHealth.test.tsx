@@ -8,6 +8,7 @@ import type {
   BoardActions,
   BoardChange,
   BoardRound,
+  Desk,
   HealthConfig,
   HealthPanel,
   Insight,
@@ -27,10 +28,15 @@ const api = vi.hoisted(() => ({
   boardYes: vi.fn(async () => ({})),
   boardNo: vi.fn(async () => ({})),
   boardUndo: vi.fn(async (): Promise<{ learned: string | null }> => ({ learned: null })),
+  visit: vi.fn(async (): Promise<{ since: string | null }> => ({ since: null })),
+  choose: vi.fn(async () => {}),
 }));
 const shown = vi.hoisted(() => ({
   panel: undefined as unknown,
+  desk: undefined as unknown,
+  refetchDesk: vi.fn(async () => ({})),
   failed: null as Error | null,
+  deskError: null as Error | null,
   state: undefined as unknown,
   refetch: vi.fn(async () => ({})),
   actions: undefined as unknown,
@@ -47,6 +53,12 @@ vi.mock('../../api/assist', () => ({
   assistApi: api,
   useHealth: () => ({ data: shown.panel, isError: !!shown.failed, error: shown.failed, refetch: shown.refetch }),
   useAssistState: () => ({ data: shown.state }),
+  useDesk: () => ({
+    data: shown.desk,
+    isError: !!shown.deskError,
+    error: shown.deskError,
+    refetch: shown.refetchDesk,
+  }),
   useBoardActions: () => ({
     data: shown.actions,
     isPending: shown.actionsPending,
@@ -192,10 +204,30 @@ function open(over: Partial<HealthPanel> = {}) {
   return render(tree());
 }
 
-const text = () => screen.getByRole('dialog', { name: 'Board health' }).textContent ?? '';
+const text = () => screen.getByRole('dialog', { name: 'Board AI' }).textContent ?? '';
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
+/** The desk of a board somebody chose for. */
+const today: Desk = {
+  day: {
+    text: ['1 ticket is stuck.', 'I tidied nothing this morning.', '1 thing needs your yes.'],
+    greet: true,
+    byAi: false,
+    at: null,
+    nextLook: null,
+    nextFull: null,
+  },
+  done: { total: 1, since: at(13, 17, 40) },
+  teams: [],
+  mode: 'help',
+  chosen: at(1, 8),
+  chosenBy: 'An Nguyen',
+  canChange: true,
+  noTeam: false,
+};
+
 beforeEach(() => {
+  shown.desk = today;
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(NOW);
   localStorage.clear();
@@ -241,7 +273,7 @@ describe('the Board health panel', () => {
     expect(text()).toContain('No round yet. The first is tomorrow at 08:00.');
     expect(text()).toContain('Nothing to show yet');
     expect(text()).toContain('Press “Check the board now” when you do not want to wait.');
-    expect(button('Needs action 0')).toBeTruthy();
+    expect(button('Today')).toBeTruthy();
   });
 
   it('before the first round still shows what a look found', () => {
@@ -479,7 +511,7 @@ describe('the Board health panel', () => {
         <BoardHealthPanel onClose={close} />
       </AiBoardContext.Provider>,
     );
-    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board health. No connection");
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board AI. No connection");
     expect(text()).not.toContain('Not checked yet');
     fireEvent.click(button('Try again'));
     expect(shown.refetch).toHaveBeenCalled();
@@ -587,7 +619,7 @@ describe('the findings of each kind', () => {
 });
 
 describe('the label and the number beside Board AI', () => {
-  const head = () => screen.getByRole('dialog', { name: 'Board health' }).querySelector('header')?.textContent ?? '';
+  const head = () => screen.getByRole('dialog', { name: 'Board AI' }).querySelector('header')?.textContent ?? '';
 
   it('says beside "Check the board now" that a round uses the Claude plan', () => {
     open();
@@ -860,7 +892,7 @@ describe('what Board AI did and asks', () => {
     expect(document.activeElement).toBe(button('Undo: Added the tag “import”, KAN-145'));
   });
 
-  it('puts the focus on the Undo of the row a Yes moved down', async () => {
+  it('puts the focus on the Undo of the row the last Yes moved down', async () => {
     shown.refetchActions.mockImplementationOnce(async () => {
       shown.actions = { total: 1, items: [{ ...priority, state: 'done', decidedBy: 'user' }], canChange: true };
       return {};
@@ -869,6 +901,50 @@ describe('what Board AI did and asks', () => {
     button('Yes: Give KAN-162 a higher priority?').focus();
     await press('Yes: Give KAN-162 a higher priority?');
     expect(document.activeElement).toBe(button(/^Undo: /));
+  });
+
+  it('answers one suggestion after the other with Y and N from the heading', async () => {
+    const second = { ...date, id: 'ba-20' };
+    const third = { ...start, id: 'ba-21' };
+    const answered = { ...priority, state: 'done' as const, decidedBy: 'user' };
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 3, items: [answered, second, third], canChange: true };
+      return {};
+    });
+    withActions([priority, second, third]);
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    heading.focus();
+    await act(async () => void fireEvent.keyDown(heading, { key: 'y' }));
+    expect(api.boardYes).toHaveBeenCalledWith(priority.id, false, false);
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'n' }));
+    expect(api.boardNo).toHaveBeenCalledWith('ba-20');
+  });
+
+  it('puts what a round brings at the end of the list, and says so', async () => {
+    withActions([priority, tagged]);
+    const newer = { ...date, id: 'ba-30' };
+    shown.actions = { total: 3, items: [newer, priority, tagged], canChange: true };
+    shown.panel = panel({ rounds: [round({ id: 'full-later', endedAt: at(14, 8, 16) })] });
+    await act(async () => void shown.event!('p1 board_ai.round'));
+    const rows = within(screen.getByTestId('needs-yes')).getAllByRole('listitem');
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['suggestion-priority', 'suggestion-due_date']);
+    expect(text()).toContain('Checked just now. 1 new thing needs your yes, at the end of the list.');
+  });
+
+  it('answers nothing more while a key is held down', async () => {
+    withActions([priority]);
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    await act(async () => void fireEvent.keyDown(heading, { key: 'y', repeat: true }));
+    const yes = button('Yes: Give KAN-162 a higher priority?');
+    await act(async () => void fireEvent.keyDown(yes, { key: 'y', repeat: true }));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    // false: the press was refused, so no click follows it
+    expect(fireEvent.keyDown(yes, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(yes, { key: 'Enter' })).toBe(true);
+    await press('Why: Give KAN-162 a higher priority?');
+    const opened = screen.getByTestId('suggestion-open').querySelector('button')!;
+    expect(fireEvent.keyDown(opened, { key: 'Enter', repeat: true })).toBe(false);
   });
 
   it('says that a ticked criterion keeps the written criteria', async () => {
@@ -1235,12 +1311,13 @@ describe('what Board AI did and asks', () => {
     );
   });
 
-  it('shows somebody who only reads what waits, with nothing to press', () => {
+  it('shows somebody who only reads what waits, with the buttons switched off', () => {
     withActions([priority, tagged], { canChange: false });
     expect(screen.getByTestId('needs-yes').textContent).toContain(
       'You can read this project, not change it. A member who can change it answers here.',
     );
-    expect(screen.queryByRole('button', { name: /^(Yes|No|Undo)/ })).toBeNull();
+    for (const found of screen.getAllByRole('button', { name: /^(Yes|No|Undo)/ }))
+      expect(found.getAttribute('aria-disabled')).toBe('true');
     expect(button('Why: Give KAN-162 a higher priority?')).toBeTruthy();
   });
 
@@ -1807,5 +1884,115 @@ describe('the settings for asking teams', () => {
     fireEvent.click(button('Settings'));
     const teams = screen.getByTestId('team-settings');
     expect(teams.parentElement?.lastElementChild).toBe(teams);
+  });
+});
+
+describe('the page Board AI', () => {
+  it('says that it could not load, with "Try again", and shows nothing of the day', () => {
+    shown.desk = undefined;
+    shown.deskError = new Error('no answer');
+    open();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board AI. no answer");
+    expect(screen.queryByTestId('insight-stuck')).toBeNull();
+    fireEvent.click(button('Try again'));
+    expect(shown.refetchDesk).toHaveBeenCalled();
+    shown.deskError = null;
+  });
+
+  it('after "Not here" asks nothing, says who chose it and counts once on a press', async () => {
+    shown.desk = { ...today, mode: 'off' };
+    withActions([priority]);
+    expect(screen.queryByTestId('needs-yes')).toBeNull();
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    for (const key of ['y', 'n']) await act(async () => void fireEvent.keyDown(heading, { key }));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('chose-off').textContent).toContain('An Nguyen chose “Not here”');
+    expect(screen.queryByTestId('health-digest')).toBeNull();
+    await press('Check the board now');
+    expect(text()).toContain('Counted just now, without AI. Nothing was changed.');
+    expect(screen.queryByTestId('chose-off')).toBeNull();
+  });
+
+  it('says that the AI does not help with the round, and leads to the setting', async () => {
+    shown.desk = { ...today, aiOn: false };
+    open();
+    expect(screen.getByTestId('no-ai').textContent).toContain('I count what is stuck and late');
+    fireEvent.click(button('Turn it on in Settings'));
+    expect(screen.getByTestId('health-settings')).toBeTruthy();
+  });
+
+  it('gives a reader the buttons switched off', async () => {
+    shown.actions = { total: 1, items: [priority], canChange: false };
+    open();
+    const yes = button('Yes: Give KAN-162 a higher priority?');
+    expect(yes.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => void fireEvent.click(yes));
+    await act(async () => void fireEvent.click(button('No: Give KAN-162 a higher priority?')));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
+    shown.actions = undefined;
+  });
+
+  it('says what happened to a finding that was dismissed', async () => {
+    open();
+    const row = screen.getByTestId('insight-stuck');
+    await act(async () => void fireEvent.click(within(row).getByRole('button', { name: /^Dismiss: / })));
+    expect(text()).toContain('is dismissed. It comes back only if it gets worse.');
+  });
+
+  it('keeps the Tab key inside the question before a team starts', async () => {
+    withActions([start]);
+    await press('Yes: Start the Frontend team on KAN-174?');
+    expect(document.activeElement).toBe(button('Not now'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(button('Start the team'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(button('Not now'));
+  });
+
+  it('notes the visit once', async () => {
+    shown.desk = today;
+    await act(async () => void open());
+    expect(api.visit).toHaveBeenCalledTimes(1);
+    expect(api.visit).toHaveBeenCalledWith('p1');
+  });
+
+  it('shows the first look, and nothing else, until somebody chose', () => {
+    shown.desk = { ...today, chosen: null };
+    open();
+    expect(screen.getByTestId('first-look')).toBeTruthy();
+    expect(screen.queryByTestId('insight-stuck')).toBeNull();
+    expect(screen.queryByLabelText('Ask Board AI')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check the board now' })).toBeNull();
+  });
+
+  it('shows the lines of today, the teams and the field that asks', () => {
+    shown.desk = today;
+    open();
+    expect(screen.getByTestId('desk-day').textContent).toContain('Good morning. 1 ticket is stuck.');
+    expect(screen.getByTestId('teams-say').textContent).toContain('No team was asked in the last day.');
+    expect(screen.getByLabelText('Ask Board AI')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Log' }).getAttribute('href')).toContain('member=board-ai');
+  });
+
+  it('opens the snoozed list from under the findings and leads back', () => {
+    open({ snoozed: [{ ...panel().needsAction[0], id: 'i9', state: 'snoozed' }] });
+    fireEvent.click(button('1 snoozed'));
+    expect(button('Restore: Keep the width of a column')).toBeTruthy();
+    fireEvent.click(button('Back to today'));
+    expect(button('Dismiss: Keep the width of a column')).toBeTruthy();
+  });
+});
+
+describe('the keys from the heading of the page', () => {
+  it('lands on the Yes of the first suggestion, not on the ticket key before it', () => {
+    shown.actions = { total: 1, canChange: true, items: [action({ state: 'suggested' })] };
+    open();
+    const heading = screen.getByRole('heading', { level: 2, name: 'Board AI' });
+    heading.focus();
+    fireEvent.keyDown(heading, { key: 'ArrowDown' });
+    expect(document.activeElement?.getAttribute('data-key')).toBe('y');
   });
 });

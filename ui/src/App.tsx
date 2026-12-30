@@ -99,7 +99,7 @@ function AssistOverlays() {
   if (!ctx?.projectId) return null;
   return (
     <>
-      {ctx.healthOpen && <BoardHealthPanel onClose={() => ctx.setHealthOpen(false)} />}
+      {ctx.healthOpen && <BoardHealthPanel key={ctx.projectId} onClose={() => ctx.setHealthOpen(false)} />}
       <BoardHealthToast />
     </>
   );
@@ -1187,6 +1187,13 @@ export default function App() {
               setActiveBoard('main');
               switchToProject(projectId);
               openDocsPage(pageId);
+            }}
+            onOpenBoard={(projectId) => {
+              setSettingsTarget(null);
+              setAiPage(null);
+              setNotifPage(false);
+              setActiveBoard('main');
+              switchToProject(projectId);
             }}
             onOpenAiTab={(tab, projectId) => {
               setSettingsTarget(null);

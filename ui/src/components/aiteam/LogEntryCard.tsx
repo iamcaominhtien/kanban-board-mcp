@@ -81,7 +81,7 @@ function whoDecided(entry: LogEntry, you: string): string | null {
   if (!entry.action.startsWith('board_ai_')) return null;
   if (entry.result === 'done') {
     const kind = ALLOWED[entry.action] ?? 'this kind of change';
-    return `By itself. You allow ${kind} in the settings of Board health.`;
+    return `By itself. You allow ${kind} in the settings of Board AI.`;
   }
   if (!entry.onBehalfOf) return null;
   return `${entry.onBehalfOf === you ? 'You' : entry.onBehalfOf}, at ${clockTime(entry.createdAt)}.`;

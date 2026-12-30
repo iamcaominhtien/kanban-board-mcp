@@ -97,6 +97,7 @@ fn strip_post_python_tables(dump: &mut Value) {
         "board_round",
         "board_action",
         "board_checkin",
+        "board_seen",
     ] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");

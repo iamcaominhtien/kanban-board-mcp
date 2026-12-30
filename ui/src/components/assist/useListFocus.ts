@@ -57,6 +57,11 @@ function act(cards: HTMLElement, { row, fromHeading }: { row: HTMLElement; fromH
 
 function onKey(cards: HTMLElement, event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // a key that is held down answers one row, not the whole list
+  if (event.repeat && !event.key.startsWith('Arrow')) {
+    if (event.key === 'Enter') event.preventDefault();
+    return;
+  }
   const found = rowFor(event.target as HTMLElement);
   if (!found || !act(cards, found, event.key)) return;
   event.preventDefault();
