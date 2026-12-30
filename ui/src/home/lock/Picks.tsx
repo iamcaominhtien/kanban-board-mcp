@@ -15,7 +15,8 @@ interface PicksProps {
 /** "Room for 4 more squares.", or why there is none. */
 function roomWords(chosen: readonly LockPick[]): string {
   if (chosen.length >= MOST_WIDGETS) return 'Six widgets is the most: hide one to add another.';
-  return `Room for ${MOST_SQUARES - squaresOf(chosen)} more squares.`;
+  const room = MOST_SQUARES - squaresOf(chosen);
+  return `Room for ${room} more ${room === 1 ? 'square' : 'squares'}.`;
 }
 
 function stateOf(on: boolean, none: boolean): string {

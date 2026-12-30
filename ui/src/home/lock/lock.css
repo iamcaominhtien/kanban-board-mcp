@@ -343,3 +343,16 @@
   padding-top: var(--mark-room);
   clip-path: inset(0 0 0.09em);
 }
+/* a locked card is a picture: the pointer changes nothing on it */
+.desk.lock div.tk:hover,
+.desk.lock div.tk:active {
+  box-shadow: var(--shadow-widget);
+}
+/* the lock screen draws what is overdue right under its number (`LkNames`) */
+.desk.lock .wg-k-overdue .low {
+  margin-top: var(--space-0);
+}
+/* not connected: nothing can be chosen */
+.desk button.lock-pick:disabled {
+  opacity: 0.55;
+}

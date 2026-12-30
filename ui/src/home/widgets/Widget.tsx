@@ -146,6 +146,9 @@ function classOfContent(moved: boolean, arrived: boolean | undefined): string {
 /** Set on the lock screen: its widgets are pictures, with nothing to press. */
 export const PictureContext = createContext(false);
 
+/** Set in the saved lock screen picture: it stays, so it says at what time something was read, not how long ago. */
+export const SavedContext = createContext(false);
+
 /** A widget. `children` is its content once it is read. */
 export function Frame(props: FrameProps) {
   const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
@@ -180,9 +183,11 @@ export function Frame(props: FrameProps) {
             <Head>{name}</Head>
             <span className="wg-grow" />
             <span className="wg-s">No project yet.</span>
-            <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
-              Add a project
-            </button>
+            {!picture && (
+              <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
+                Add a project
+              </button>
+            )}
           </>
         )}
         {state === 'loading' && (
@@ -201,9 +206,11 @@ export function Frame(props: FrameProps) {
             <Head>{name}</Head>
             <span className="wg-grow" />
             <span className="wg-s">{size === '1x1' ? 'No answer.' : `Couldn't read ${what}.`}</span>
-            <button type="button" className="wg-link" onClick={retry}>
-              Try again
-            </button>
+            {!picture && (
+              <button type="button" className="wg-link" onClick={retry}>
+                Try again
+              </button>
+            )}
           </>
         )}
       </div>

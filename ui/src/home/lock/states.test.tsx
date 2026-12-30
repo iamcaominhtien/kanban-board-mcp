@@ -35,7 +35,7 @@ const SAYS: Readonly<Record<string, string[]>> = {
   ],
   'lock.page.asks_hidden': ['PM, Frontend team waits'],
   'lock.page.asks_many': ['+5 wait'],
-  'lock.page.rest': ['Nobody is working', 'Nothing waits for you', 'next run at', 'done today'],
+  'lock.page.rest': ['Nobody is working', 'Nothing waits for you', 'next run tomorrow at', 'done today'],
   'lock.page.offline': ['as of'],
   'lock.page.loading': ['Reading the board…'],
   'lock.page.failed': ["Couldn't read the board."],

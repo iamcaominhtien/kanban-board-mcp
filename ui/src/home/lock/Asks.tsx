@@ -1,7 +1,7 @@
 /** Who waits: the first with its question, up to three more beside it, all one row (`CallLock`). */
 import { Character } from '../characters/Character';
 import type { Box } from '../layout';
-import { placeRow } from './place';
+import { placeRow, rowsOf } from './place';
 import type { Waiter } from './waiting';
 import { Layer } from './Layer';
 
@@ -32,6 +32,9 @@ export function liftOver(box: Box, waiters: readonly Waiter[]): number {
   return box.height - 72 - Math.min(...places.map((p) => p.y));
 }
 
+/** How many rows the question and the faces take. */
+export const askRows = (box: Box, waiters: readonly Waiter[]): number => rowsOf(box, rowOf(waiters).widths);
+
 export interface AsksProps {
   box: Box;
   waiters: readonly Waiter[];
@@ -50,7 +53,15 @@ export function Asks({ box, waiters, hidden, timeless = false }: AsksProps) {
   return (
     <Layer name="lock-row">
       <div className="lock-asks" style={at(0)}>
-        <Character role={first.role} team={first.team} state="ask" size={214} spoken />
+        <Character
+          role={first.role}
+          team={first.team}
+          state="ask"
+          size={214}
+          subject={first.subject}
+          spoken
+          tip={false}
+        />
         <div className="lock-asks-head">
           <span>{`${first.who} ${hidden ? 'waits' : 'asks'}`}</span>
           {!hidden && !timeless && first.age && <span>{first.age}</span>}
@@ -60,7 +71,15 @@ export function Asks({ box, waiters, hidden, timeless = false }: AsksProps) {
       </div>
       {faces.map((w, i) => (
         <div key={w.id} className={w.calm ? 'lock-face is-news' : 'lock-face'} style={at(i + 1)}>
-          <Character role={w.role} team={w.team} state={w.news ? 'done' : 'ask'} size={96} spoken />
+          <Character
+            role={w.role}
+            team={w.team}
+            state={w.news ? 'done' : 'ask'}
+            size={96}
+            subject={w.subject}
+            spoken
+            tip={false}
+          />
           <span>{w.tag}</span>
         </div>
       ))}

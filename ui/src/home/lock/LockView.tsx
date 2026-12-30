@@ -10,14 +10,16 @@ import { Painting } from '../Painting';
 import '../tokens.css';
 import type { HomeSnapshot, HomeTicket } from '../types';
 import type { Reading } from '../useSnapshot';
-import { Asks, liftOver } from './Asks';
+import { SavedContext } from '../widgets/Widget';
+import { Asks, askRows, liftOver } from './Asks';
 import './lock.css';
 import { NUMBER_WIDGETS, widgetsOf, type LockPrefs, type LockShow, type LockTitles } from './prefs';
 import { useLeave } from '../useLeave';
 import { Layer } from './Layer';
+import { rowsOf } from './place';
 import { withoutTimes, withoutTitles } from './redact';
 import { nobodyWorks, waitersOf, type Waiter } from './waiting';
-import { Rest, WidgetRow } from './Widgets';
+import { Rest, WidgetRow, widthsOf } from './Widgets';
 import { dateOf, lockCard, timeOf } from './words';
 
 /** The clock of each ratio: its look and where its box starts. */
@@ -30,6 +32,9 @@ const CLOCKS = {
 
 const NO_REVIEWS: ReadonlySet<string> = new Set();
 
+/** How much higher the cards end than on Home: the widgets, and a character above its question, stand higher here. */
+const FACE_ROOM = 40;
+
 export interface LockViewProps {
   box: Box;
   data: HomeSnapshot | null;
@@ -38,6 +43,8 @@ export interface LockViewProps {
   since: number | null;
   now: number;
   prefs: LockPrefs & { show: LockShow; titles: LockTitles };
+  /** All the project's tickets, however old, when the period shows none; `null` while that is not known. */
+  older?: number | null;
   /** The reviews there were when the screen was locked: those that came later are news. */
   seen?: ReadonlySet<string>;
   /** Leaves Backlog out, as Home does. */
@@ -90,12 +97,14 @@ interface LockBoardProps {
   data: HomeSnapshot;
   now: number;
   asks: boolean;
+  /** The rows of widgets, or of the question and faces, under the columns. */
+  rows: number;
   hidden: boolean;
   backlog: boolean;
 }
 
 /** The columns of Home's project in the middle of the screen, with the words of a locked screen. */
-function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
+function LockBoard({ box, data, now, asks, rows, hidden, backlog }: LockBoardProps) {
   const columns = backlog ? data.columns : data.columns.filter((c) => c.status !== 'backlog');
   const count = shownColumns(box, columns).length;
   const upright = box.ratio === '9x16';
@@ -106,10 +115,10 @@ function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
     <Layer name="lock-board" style={{ left: dx }}>
       <Board
         locked
-        box={{ ...box, head: headOf(box, asks) }}
+        box={{ ...box, head: headOf(box, asks), height: box.height - FACE_ROOM }}
         columns={columns}
         reviews={reviews}
-        rows={1}
+        rows={rows}
         state="ready"
         now={now}
         off={false}
@@ -122,11 +131,19 @@ function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
   );
 }
 
-/** What stands on the painting when there is no board to show; `''` when there is one. */
-function noteOf(data: HomeSnapshot | null, state: Reading['state']): string {
+/** Why a project that is there shows no card at all. */
+function emptyWords(days: HomeSnapshot['days'], older: number | null): string {
+  if (days === 'all' || older === 0) return 'This project has no tickets.';
+  return days === 1 ? 'Nothing changed today' : `Nothing changed in ${days} days`;
+}
+
+/** What stands on the painting when there is no board to show; `''` when there is one, or somebody asks. */
+function noteOf(data: HomeSnapshot | null, state: Reading['state'], asks: boolean, older: number | null): string {
   if (!data) return state === 'failed' ? "Couldn't read the board." : 'Reading the board…';
-  if (!data.project || data.columns.every((c) => c.total === 0)) return 'This project has no tickets.';
-  return '';
+  if (!data.project) return 'No project yet.';
+  if (asks || data.columns.some((c) => c.total > 0)) return '';
+  // a project with work at hand but no card in the period is not an empty one
+  return emptyWords(data.days, older);
 }
 
 interface BodyProps {
@@ -140,16 +157,19 @@ function Body({ props, data, waiters }: BodyProps) {
   const { box, now, prefs, backlog = true } = props;
   const asks = waiters.length > 0;
   if (prefs.show === 'picture') return null;
-  if (!asks && nobodyWorks(data)) return <Rest box={box} snapshot={data} now={now} />;
+  // the small picture in Settings shows the look that is chosen, also while nobody works
+  if (!asks && !props.preview && nobodyWorks(data)) return <Rest box={box} snapshot={data} now={now} />;
   if (prefs.show === 'numbers') {
     const lift = asks ? liftOver(box, waiters) : 0;
     return <WidgetRow box={box} picks={NUMBER_WIDGETS} snapshot={data} now={now} lift={lift} />;
   }
   const hidden = prefs.titles === 'hidden';
+  const picks = widgetsOf(prefs, box.width);
+  const rows = asks ? askRows(box, waiters) : rowsOf(box, widthsOf(picks));
   return (
     <>
-      <LockBoard box={box} data={data} now={now} asks={asks} hidden={hidden} backlog={backlog} />
-      {!asks && <WidgetRow box={box} picks={widgetsOf(prefs, box.width)} snapshot={data} now={now} />}
+      <LockBoard box={box} data={data} now={now} asks={asks} rows={rows || 1} hidden={hidden} backlog={backlog} />
+      {!asks && <WidgetRow box={box} picks={picks} snapshot={data} now={now} />}
     </>
   );
 }
@@ -165,31 +185,33 @@ export function LockView(props: LockViewProps) {
   }, [props.data, hidden, saved]);
   // the preview calls nobody, and its counts still have who waits
   const waiters = data?.project && !preview ? waitersOf(data, seen, now) : [];
-  const note = noteOf(data, state);
   const asks = waiters.length > 0;
+  const note = noteOf(data, state, asks, props.older ?? null);
   // a saved picture is drawn unscaled and scaled as a picture
   const style = saved || preview ? { ...deskStyle(box), zoom: 1 } : deskStyle(box);
   const Root = preview ? 'div' : 'main';
   const classes = ['desk lock', lively && 'is-live', saved && 'is-saved'].filter(Boolean).join(' ');
   return (
-    <Root className={classes} style={style}>
-      <Painting box={box} />
-      {!saved && <Clock box={box} now={now} asOf={state === 'offline' ? since : null} head={headOf(box, asks)} />}
-      {saved && state === 'offline' && since !== null && (
-        <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
-      )}
-      {data && !note && <Body props={props} data={data} waiters={waiters} />}
-      {asks && !note && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
-      {note && (
-        <div className="lock-line" style={{ top: box.height - 160 }}>
-          {note}
-        </div>
-      )}
-      {!saved && (
-        <div className="lock-pass" style={{ left: Math.round(box.width / 2) - 162, top: box.height - 88 }}>
-          Password, drawn by the system
-        </div>
-      )}
-    </Root>
+    <SavedContext.Provider value={saved}>
+      <Root className={classes} style={style}>
+        <Painting box={box} />
+        {!saved && <Clock box={box} now={now} asOf={state === 'offline' ? since : null} head={headOf(box, asks)} />}
+        {saved && state === 'offline' && since !== null && (
+          <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
+        )}
+        {data && !note && <Body props={props} data={data} waiters={waiters} />}
+        {asks && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
+        {note && (
+          <div className="lock-line" style={{ top: box.height - 160 }}>
+            {note}
+          </div>
+        )}
+        {!saved && (
+          <div className="lock-pass" style={{ left: Math.round(box.width / 2) - 162, top: box.height - 88 }}>
+            Password, drawn by the system
+          </div>
+        )}
+      </Root>
+    </SavedContext.Provider>
   );
 }

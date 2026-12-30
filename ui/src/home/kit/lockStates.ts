@@ -195,6 +195,7 @@ export interface LockPageState {
 const quiet = (base: HomeSnapshot): HomeSnapshot => ({
   ...base,
   questions: [],
+  reviews: [],
   doneToday: 5,
   queue: [{ key: 'KAN-160', title: '', reason: 'limit', after: null, at: at(15, 8) }],
   columns: base.columns.map((c) => ({
@@ -230,7 +231,9 @@ export const LOCK_PAGES: Readonly<Record<string, LockPageState>> = {
   offline: { data: (s) => counted(s), state: 'offline' },
   loading: { data: () => null, state: 'loading' },
   failed: { data: () => null, state: 'failed' },
-  empty: { data: (s) => ({ ...counted(s), columns: s.columns.map((c) => ({ ...c, total: 0, tickets: [] })) }) },
+  empty: {
+    data: (s) => ({ ...counted(s), days: 'all', columns: s.columns.map((c) => ({ ...c, total: 0, tickets: [] })) }),
+  },
   long: {
     data: (s) => retitled(counted(s), (t) => (t.key === 'KAN-145' ? LONG_TITLE : t.title)),
   },

@@ -32,3 +32,7 @@ export function placeRow(box: Box, widths: readonly number[], y: number): Spot[]
     });
   });
 }
+
+/** How many rows those widths take. */
+export const rowsOf = (box: Box, widths: readonly number[]): number =>
+  new Set(placeRow(box, widths, 0).map((at) => at.y)).size;

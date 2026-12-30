@@ -7,10 +7,11 @@ import { CastContext } from '../characters/stage';
 import { boxOf, type Box } from '../layout';
 import { loadSettings, type HomeSettings } from '../settings';
 import type { HomeSnapshot } from '../types';
-import type { Reading } from '../useSnapshot';
+import { isBoard, type Reading } from '../useSnapshot';
 import { lastReading } from './last';
 import { LockView } from './LockView';
 import { readLock } from './prefs';
+import { newsKey } from './waiting';
 import { useStage } from './useStage';
 
 /** The longest side of a picture: more than any screen, and a canvas can still hold it. */
@@ -30,11 +31,12 @@ async function read({ project, days }: HomeSettings): Promise<Seen> {
   try {
     const params = { project: project ?? undefined, days };
     const { data } = await client.get<HomeSnapshot>('/api/home', { params, timeout: LOAD_MS });
-    return { data, state: 'ready', since: null };
+    if (isBoard(data)) return { data, state: 'ready', since: null };
   } catch {
-    const last = lastReading();
-    return last ? { data: last.data, state: 'offline', since: last.at } : { data: null, state: 'failed', since: null };
+    // no answer: what was read last is shown
   }
+  const last = lastReading();
+  return last ? { data: last.data, state: 'offline', since: last.at } : { data: null, state: 'failed', since: null };
 }
 
 interface PictureProps {
@@ -52,6 +54,8 @@ function Picture({ box, seen, settings }: PictureProps) {
         box={box}
         {...seen}
         now={Date.now()}
+        // nothing got ready since the screen was locked: the picture is taken as it locks
+        seen={new Set(seen.data?.reviews.map(newsKey))}
         prefs={readLock(settings.lock)}
         backlog={settings.backlog !== false}
       />
@@ -71,6 +75,42 @@ async function drawn(root: HTMLElement) {
   await document.fonts?.ready;
 }
 
+/** What of a drawing's style comes from the style sheet, which a picture does not take with it. */
+const PAINT = [
+  'fill',
+  'fill-opacity',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'opacity',
+  'color',
+  'display',
+  'visibility',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'letter-spacing',
+  'text-anchor',
+  'dominant-baseline',
+  'transform',
+  'transform-origin',
+];
+
+/** Writes onto every part of every drawing under `root` what the style sheet says of it. */
+export function inlineArt(root: HTMLElement) {
+  for (const part of root.querySelectorAll<SVGElement>('svg *')) {
+    const said = getComputedStyle(part);
+    for (const name of PAINT) {
+      const value = said.getPropertyValue(name);
+      // "none" as a transform would take away the one of the drawing's own attribute
+      if (value && !(name === 'transform' && value === 'none')) part.style.setProperty(name, value);
+    }
+  }
+}
+
 const sizeOk = (side: number) => Number.isInteger(side) && side > 0 && side <= LARGEST;
 
 /**
@@ -80,8 +120,9 @@ const sizeOk = (side: number) => Number.isInteger(side) && side > 0 && side <= L
  */
 export async function renderLockImage(width: number, height: number): Promise<File> {
   if (!sizeOk(width) || !sizeOk(height)) throw new RangeError('A picture is 1 to 8192 pixels on each side.');
+  const seen = await read(loadSettings());
+  // read again: titles may have been hidden while the board was asked
   const settings = loadSettings();
-  const seen = await read(settings);
   const box = boxOf(width, height);
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
@@ -95,6 +136,7 @@ export async function renderLockImage(width: number, height: number): Promise<Fi
     await drawn(host);
     const main = host.querySelector<HTMLElement>('main');
     if (!main) throw new Error('The lock screen could not be drawn.');
+    inlineArt(main);
     const size = { width: box.width, height: box.height, canvasWidth: width, canvasHeight: height };
     const canvas = await toCanvas(main, { ...size, pixelRatio: 1 });
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));

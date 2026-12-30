@@ -10,6 +10,8 @@ export interface Waiter {
   team: { name: string; color: string | null };
   /** "PM, Frontend team". */
   who: string;
+  /** The ticket in the cast's log, so that a calm character hops when something happens to it. */
+  subject?: string;
   /** "KAN-208 waits", under a face. */
   tag: string;
   /** The question; `''` for news, and with titles hidden. */
@@ -51,6 +53,7 @@ function asked(question: Question, snapshot: HomeSnapshot, now: number): Waiter 
     role: outside ? 'guest' : (asker.role ?? 'lead'),
     team: { name, color: colorOf(snapshot, asker.team) },
     who: askerName(question),
+    subject: question.ticketId ? `ticket:${question.ticketId}` : undefined,
     tag: tagOf(snapshot, question.ticketId),
     text: question.text,
     age: since(question.askedAt, now),

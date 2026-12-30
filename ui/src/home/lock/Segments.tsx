@@ -18,17 +18,17 @@ const STEPS: Partial<Record<string, number>> = { ArrowRight: 1, ArrowDown: 1, Ar
 
 /** A row of choices of which one is taken; the arrows move between them and `off` turns every one off. */
 export function Segments<T extends string>({ name, value, options, off, onChoose }: SegmentsProps<T>) {
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const step = STEPS[e.key];
     if (!step) return;
     e.preventDefault();
     const at = options.findIndex((o) => o.value === value);
     const to = (at + step + options.length) % options.length;
     onChoose(options[to].value);
-    e.currentTarget.querySelectorAll('button')[to]?.focus();
+    e.currentTarget.parentElement?.querySelectorAll('button')[to]?.focus();
   };
   return (
-    <div className="lock-seg" role="radiogroup" aria-label={name} onKeyDown={onKey}>
+    <div className="lock-seg" role="radiogroup" aria-label={name}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -38,6 +38,7 @@ export function Segments<T extends string>({ name, value, options, off, onChoose
           tabIndex={option.value === value ? 0 : -1}
           disabled={off}
           onClick={() => onChoose(option.value)}
+          onKeyDown={onKey}
         >
           {option.words}
         </button>

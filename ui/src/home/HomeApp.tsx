@@ -1,6 +1,6 @@
 /** Home: the painting, the grid, the board and its widgets (`index.html?home=1`). */
+import { useOlder } from './useOlder';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { client } from '../api/client';
 import './arrange/arrange.css';
 import { ArrangeLayer } from './arrange/ArrangeLayer';
 import { Gallery, type GalleryProps } from './arrange/Gallery';
@@ -86,24 +86,6 @@ function useAsk() {
     if (!twice) askApp(action);
   }, []);
   return { opening, ask };
-}
-
-/** How many tickets the project has in all, asked only when the period shows none. */
-function useOlder(project: string | null, empty: boolean, answer: string): number | null {
-  const [older, setOlder] = useState<number | null>(null);
-  useEffect(() => {
-    setOlder(null);
-    if (!project || !empty) return undefined;
-    let live = true;
-    client
-      .get<HomeSnapshot>('/api/home', { params: { project, days: 'all' } })
-      .then((r) => live && setOlder(r.data.columns.reduce((sum, c) => sum + c.total, 0)))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [project, empty, answer]);
-  return older;
 }
 
 /** The project the app's own window shows, as it keeps it. */

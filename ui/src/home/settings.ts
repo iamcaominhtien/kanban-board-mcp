@@ -170,7 +170,8 @@ export function loadSettings(storage: Storage = window.localStorage): HomeSettin
     // storage that is off or full: what was read is shown, else the defaults
   }
   if (found) return found.settings;
-  return text === null ? DEFAULTS : UNREADABLE;
+  // the storage could not be read at all: what was chosen about titles is not known either
+  return UNREADABLE;
 }
 
 /**

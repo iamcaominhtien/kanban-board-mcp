@@ -48,14 +48,14 @@ export interface RowProps {
   lift?: number;
 }
 
+/** The widths of the picks that can be drawn. */
+export const widthsOf = (picks: readonly LockPick[]): number[] =>
+  picks.filter((p) => widgetOf(p.id)).map((p) => WIDE[p.size] ?? 140);
+
 /** The widgets in one centred row, `lift` pixels higher than usual. */
 export function WidgetRow({ box, picks, snapshot, now, lift = 0 }: RowProps) {
   const drawn = picks.filter((p) => widgetOf(p.id));
-  const places = placeRow(
-    box,
-    drawn.map((p) => WIDE[p.size] ?? 140),
-    box.height - WIDGETS_UP - lift,
-  );
+  const places = placeRow(box, widthsOf(drawn), box.height - WIDGETS_UP - lift);
   return (
     <PictureContext.Provider value>
       <Layer name="lock-row lock-tiles">
@@ -79,15 +79,33 @@ const STARS: readonly (readonly [number, number])[] = [
 
 const DAY = 86_400_000;
 
-/** "next run at 08:00" within a day, else "next run Friday at 08:00"; `''` without one. */
+/** The calendar day after the day of `now`. */
+const tomorrow = (now: number): string => {
+  const day = new Date(now);
+  day.setDate(day.getDate() + 1);
+  return day.toDateString();
+};
+
+/** "next run at 08:00" today, then "tomorrow at", within a week the day, else its date; `''` without one. */
 export function nextRun(snapshot: HomeSnapshot, now: number): string {
   const times = (snapshot.queue ?? []).map((q) => Date.parse(q.at ?? '')).filter((at) => at >= now);
   if (!times.length) return '';
   const at = Math.min(...times);
-  // within a day the time alone names one moment
-  if (at - now < DAY) return `next run at ${timeOf(at)}`;
-  const day = new Date(at).toLocaleDateString('en-GB', { weekday: 'long' });
+  const date = new Date(at);
+  if (date.toDateString() === new Date(now).toDateString()) return `next run at ${timeOf(at)}`;
+  if (date.toDateString() === tomorrow(now)) return `next run tomorrow at ${timeOf(at)}`;
+  // a week later the weekday would name today again
+  const far = at - now >= 6 * DAY;
+  const day = date.toLocaleDateString('en-GB', far ? { day: 'numeric', month: 'short' } : { weekday: 'long' });
   return `next run ${day} at ${timeOf(at)}`;
+}
+
+/** What waits for the person: a question of any asker, or something to review. */
+function waitingWords(snapshot: HomeSnapshot): string {
+  const questions = (snapshot.questions ?? []).filter((q) => q.state === 'open').length;
+  const reviews = snapshot.reviews.length;
+  const words = [questions && `${questions} to answer`, reviews && `${reviews} to review`].filter(Boolean);
+  return words.join(', ') || 'Nothing waits for you';
 }
 
 /** "Nobody is working": the quiet night and what was done today. */
@@ -100,7 +118,7 @@ export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot;
         <div className="wg-p">
           <Art size="2x1">{moon(62)}</Art>
           <Head>Nobody is working</Head>
-          <span className="wg-b b-18 w-150">Nothing waits for you</span>
+          <span className="wg-b b-18 w-150">{waitingWords(snapshot)}</span>
           {next && <span className="wg-s low">{next}</span>}
         </div>
       </div>
