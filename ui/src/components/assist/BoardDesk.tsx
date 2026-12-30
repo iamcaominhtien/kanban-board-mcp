@@ -185,7 +185,9 @@ function inOwnTime(line: string, day: Desk['day']): string {
 
 /** Why there is nothing to do on a board where somebody chose "Not here", and the way back. */
 export function ChoseOff({ desk, onSettings }: { desk: Desk; onSettings: () => void }) {
-  const who = !desk.chosenBy || desk.chosenBy === currentActor() ? 'You' : desk.chosenBy;
+  let who = !desk.chosenBy || desk.chosenBy === currentActor() ? 'You' : desk.chosenBy;
+  // the board's own user has no name to say
+  if (who === 'user') who = 'Somebody';
   return (
     <section className="bh-section" data-testid="chose-off">
       <h3 className="bh-h">{who} chose “Not here”</h3>

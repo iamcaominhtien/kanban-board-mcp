@@ -1173,3 +1173,7 @@ a.bh-small {
 .bh-news {
   padding: 8px 20px 0;
 }
+/* a card that is put away stays away, whatever it is laid out as */
+.bh-panel [hidden] {
+  display: none;
+}

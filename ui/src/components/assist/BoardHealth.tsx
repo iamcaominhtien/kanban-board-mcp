@@ -329,6 +329,9 @@ function useNews(items: BoardAction[] | undefined, end: string | null | undefine
   return news;
 }
 
+const newsText = (news: number) =>
+  `Checked just now. ${news} new ${news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.`;
+
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
 function headingKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -370,8 +373,11 @@ function PanelBody({
   onTab,
   onSettings,
   counted,
+  news,
 }: {
   panel: HealthPanel;
+  /** The suggestions a round just brought. */
+  news: number;
   /** "Check the board now" was pressed on a board that is off. */
   counted: boolean;
   tab: Tab;
@@ -400,6 +406,11 @@ function PanelBody({
   });
   const [said, setSaid] = useState<string | null>(null);
   const off = desk.mode === 'off' && !!desk.chosen;
+  const findings = useRef<HTMLElement>(null);
+  // the button of a finding goes with its row: the focus stays in the list
+  useEffect(() => {
+    if (said && document.activeElement === document.body) findings.current?.querySelector('button')?.focus();
+  });
   const nothingYet = noneYet(panel) && !running;
   const list = (
     <ul className="bh-rows">
@@ -428,7 +439,7 @@ function PanelBody({
     );
   }
   let found: ReactNode = (
-    <section className="bh-section">
+    <section className="bh-section" ref={findings}>
       <div className="bh-top">
         <h3 className="bh-h">What I found</h3>
         <span className="bh-count" data-testid="found-count">
@@ -452,7 +463,9 @@ function PanelBody({
   return (
     <>
       <DayLines desk={desk} />
-      {counted && <output className="bh-small-text bh-name">Counted just now, without AI. Nothing was changed.</output>}
+      {off && counted && (
+        <output className="bh-small-text bh-name">Counted just now, without AI. Nothing was changed.</output>
+      )}
       {!off && desk.chosen && desk.aiOn === false && (
         <div className="bh-note bh-note-warn" data-testid="no-ai">
           <LineIcon name="warning" size={13} />
@@ -466,7 +479,7 @@ function PanelBody({
       {!running && !off && (
         <>
           <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} />
-          <p className="bh-when">{whenText(panel)}</p>
+          <p className="bh-when">{news ? <output>{newsText(news)}</output> : whenText(panel)}</p>
         </>
       )}
       {cards}
@@ -686,11 +699,6 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </header>
-        {news > 0 && (
-          <output className="bh-small-text bh-name bh-news">
-            Checked just now. {news} new {news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.
-          </output>
-        )}
         {/* outside the part that scrolls, so that a failed press or save is seen */}
         {error && (
           <p className="bh-wrong bh-failed" role="alert">
@@ -752,6 +760,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             <PanelBody
               desk={d}
               counted={counted}
+              news={news}
               onTab={setTab}
               onSettings={() => setSettings('open')}
               asked={asked}

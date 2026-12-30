@@ -480,6 +480,15 @@ export default {
       await block.getByRole('radio', { name: 'Not here' }).check();
       await block.getByRole('radio', { name: 'Not here', checked: true }).waitFor();
       await block.getByRole('switch', { name: 'Ask teams that are quiet', disabled: true }).waitFor();
+      // the page of a board that is off: nothing is asked, and it says who chose that
+      await p.getByRole('button', { name: 'Back to board' }).click();
+      await p.getByTestId('board-health-chip').click();
+      await health().getByTestId('chose-off').getByText(/chose “Not here”/).waitFor();
+      await health().getByTestId('needs-yes').waitFor({ state: 'hidden' });
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Settings', exact: true }).click();
+      await p.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Board assistant', exact: true }).click();
       await block.getByRole('radio', { name: 'Only tell me' }).check();
       await block.getByRole('radio', { name: 'Only tell me', checked: true }).waitFor();
       const { schedule } = await api('GET', `/projects/${ids.project}/ai/assist/health`);

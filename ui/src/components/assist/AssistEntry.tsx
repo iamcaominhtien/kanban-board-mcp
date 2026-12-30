@@ -1,7 +1,7 @@
 import { useAssistState, useBoardActions, useHealth } from '../../api/assist';
 import type { HealthPanel } from '../../types/assist';
 import { LineIcon } from '../ui/LineIcon';
-import { clockText, isRunning } from './roundText';
+import { clockText, dayText, isRunning } from './roundText';
 import { SparkleIcon } from '../ai/aiUi';
 import { shortcutLabel, useAssist } from './AssistContext';
 import { featureBlock } from './assistUi';
@@ -49,7 +49,9 @@ function chipState(panel: HealthPanel | undefined, waits: number) {
   if (full?.error && full.endedAt)
     return { icon: 'warning' as const, said: `The round at ${at(full.endedAt)} did not finish` };
   if (!waits && panel?.nextLook) return { said: `All quiet. Next look at ${at(panel.nextLook)}.` };
-  return { said: full?.endedAt ? `Last check at ${at(full.endedAt)}` : 'Not checked yet' };
+  return {
+    said: full?.endedAt ? `Last check ${dayText(new Date(full.endedAt))} at ${at(full.endedAt)}` : 'Not checked yet',
+  };
 }
 
 /** Header "Board AI" chip: opens the page; shows how many things wait for a yes and how the rounds stand. */
