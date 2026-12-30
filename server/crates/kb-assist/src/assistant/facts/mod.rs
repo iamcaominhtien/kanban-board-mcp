@@ -211,8 +211,9 @@ fn source(query: Query<'_>, ids: &[&str], answers: &[Value]) -> Source {
     }
 }
 
-/// The most characters of one answer: about 15,000 tokens, which an MCP client still takes from one call.
-const ANSWER_MAX: usize = 60_000;
+/// The most characters of one answer: about 20,000 tokens, which an MCP client still takes from one call. 200 short
+/// entries of the log come to about 55,000.
+const ANSWER_MAX: usize = 70_000;
 
 /// The size and the path of the longest list under a key, `projects` apart: every project stays in the answer.
 fn longest(value: &Value, path: &str) -> Option<(usize, String)> {

@@ -260,7 +260,7 @@ describe('why the chat cannot be asked', () => {
     probe({ why: 'limit', until });
     const field = `Held back by your limit until ${clockText(new Date(until))}`;
     expect(held?.field).toBe(field);
-    expect(screen.getByRole('status').textContent).toBe(`${field}. The log still works.Open the log`);
+    expect(screen.getByRole('status').textContent).toBe(`${field}. The page Today and the log still work.Open the log`);
     fireEvent.click(screen.getByRole('button', { name: 'Open the log' }));
     expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters: {}, entry: null });
   });

@@ -29,7 +29,7 @@ export function useHeld(state: AssistState | undefined): Held | null {
   // a limit that has opened since the state was read holds nothing back
   if (blocked?.why !== 'limit' || !blocked.until || Date.parse(blocked.until) <= Date.now()) return null;
   const field = `Held back by your limit until ${opens(new Date(blocked.until))}`;
-  return { why: 'limit', field, note: `${field}. The log still works.` };
+  return { why: 'limit', field, note: `${field}. The page Today and the log still work.` };
 }
 
 /** "08:00", or with its day when that is not today: a weekly limit opens days away. */
