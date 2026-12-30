@@ -113,8 +113,8 @@ export function TicketCard({
       : null;
   // A pending ticket shows one signal: the pending chip replaces the blocked lock (TicketPending I)
   // a finished ticket waits for nothing any more
-  const isBlocked = (ticket.blockedBy ?? []).length > 0 && !ticket.pending && ticket.status !== 'done';
   const isClosed = ticket.status === 'done' || ticket.status === 'wont_do';
+  const isBlocked = (ticket.blockedBy ?? []).length > 0 && !ticket.pending && !isClosed;
   const isDone = ticket.status === 'done';
   const isReopened = (ticket.reopenCount ?? 0) > 0 && !isClosed;
   const isPending = !!ticket.pending;

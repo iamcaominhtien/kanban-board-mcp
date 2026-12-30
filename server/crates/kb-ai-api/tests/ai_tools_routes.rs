@@ -262,6 +262,14 @@ async fn a_command_that_works_when_it_is_run_is_saved_for_the_project() {
     // what works and was run: the failing lint and the build that was not run stay unsaved
     assert_eq!([kept(&ops, "test"), kept(&ops, "lint"), kept(&ops, "build")], ["true", "", ""], "{ops}");
     assert_eq!(ops["worktrees"]["prepare"], "true", "{ops}");
+    // a run fills what is empty and replaces nothing: a saved command changes only by "Save these commands"
+    let body = json!({"commands": {"prepare": "echo other", "test": "echo other", "build": "true"},
+        "only": ["test", "build"], "save": true});
+    c.post(&format!("/ai/scans/{sid}/try"), body).await.assert_status(200);
+    settled(c, &sid).await;
+    let ops = c.get(&saved).await.json()["ops"].clone();
+    assert_eq!([kept(&ops, "test"), kept(&ops, "build")], ["true", "true"], "{ops}");
+    assert_eq!(ops["worktrees"]["prepare"], "true", "{ops}");
 }
 
 #[tokio::test]

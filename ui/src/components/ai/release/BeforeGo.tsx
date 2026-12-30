@@ -27,6 +27,8 @@ interface Said {
   untilTicked?: boolean;
   /** Said when no answer came back: how the release stood then. It leaves once that changes. */
   stood?: string;
+  /** It answers a press of Go, so it is said at the button. */
+  atGo?: boolean;
 }
 
 const NO_ANSWER = 'No answer from the board, so it is not known whether that was done.';
@@ -166,16 +168,25 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
   );
 }
 
-/** Why the last Go did not work, said beside the button, where the person who pressed it is. */
-function GoFailed({ data }: Readonly<{ data: Data }>) {
-  const { failed } = data;
-  if (!failed || data.state !== 'ready') return null;
+/** The failure of the last Go, while the release still waits for another. */
+const failureOf = (data: Data) => (data.state === 'ready' ? (data.failed ?? null) : null);
+
+/** Why Go did not work, said beside the button, where the person who pressed it is. */
+function GoFailed({ data, said }: Readonly<{ data: Data; said: Said | null }>) {
+  const failed = failureOf(data);
+  // the board refuses with the failure itself: once the list tells it, the refusal is not said a second time
+  const other = said && !(failed && said.text.includes(failed.detail)) ? said : null;
   return (
-    <div>
-      <Note tone="bad">{failureWords(failed, data)}</Note>
-      <p className="go-line-why go-detail">{failed.detail}</p>
-      <p className="go-detail">{failureNext(failed)}</p>
-    </div>
+    <>
+      {other && <Note tone={other.tone}>{other.text}</Note>}
+      {failed && (
+        <div>
+          <Note tone="bad">{failureWords(failed, data)}</Note>
+          <p className="go-line-why go-detail go-long">{failed.detail}</p>
+          {data.ok && <p className="go-detail">{failureNext(failed)}</p>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -307,16 +318,16 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   };
   const reads = () => qc.getQueryState(releaseKeys.beforeGo(releaseKey))?.dataUpdateCount ?? 0;
   /** Says why a press did nothing: in the server's words, or that nothing came back and so nothing is known. */
-  const say = (error: unknown, readBefore: number) => {
+  const say = (error: unknown, readBefore: number, atGo = false) => {
     const words = refusal(error);
     if (words) {
-      setSaid({ tone: 'warn', text: words, untilTicked: words.startsWith('Not sent:') });
+      setSaid({ tone: 'warn', text: words, untilTicked: words.startsWith('Not sent:'), atGo });
       return;
     }
     const seen = cached();
     if (!seen || isSent(seen)) return;
     const text = reads() > readBefore ? `${NO_ANSWER} The list was read again.` : NO_ANSWER;
-    setSaid({ tone: 'warn', text, stood: standing(seen) });
+    setSaid({ tone: 'warn', text, stood: standing(seen), atGo });
   };
   /** Sends what a person pressed; a refusal is said in the server's words, and the list is read again. */
   const send = async (what: () => Promise<unknown>) => {
@@ -344,8 +355,7 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
     } catch (error) {
       const before = reads();
       await look();
-      // a push or a merge the server says has failed is said by the list itself
-      if (!(refusal(error) && cached()?.failed)) say(error, before);
+      say(error, before, true);
     } finally {
       pressed(cached());
       setBusy(false);
@@ -367,9 +377,12 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       .seen(releaseKey, [url])
       .then(look)
       .catch(() => undefined);
+  // a sent or closed release has no Go to say it at
+  const inBar = !!said?.atGo && !isSent(data) && data.state !== 'closed';
+  const failed = failureOf(data);
   const list = (
     <>
-      <Told data={data} said={said} changed={changed} />
+      <Told data={data} said={inBar ? null : said} changed={changed && !said} />
       <h2 className="go-h2" id="before-go-head" tabIndex={-1}>
         {countLine(data)}
       </h2>
@@ -410,7 +423,8 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
         onNotYet={notYet}
         holdNotYet={holdNotYet}
         onOpenTicket={onOpenTicket}
-        failure={<GoFailed data={data} />}
+        failure={<GoFailed data={data} said={inBar ? said : null} />}
+        told={`${failed?.detail ?? ''}|${inBar ? said?.text : ''}`}
       />
     );
   if (children) return children({ list, pictures, bar });

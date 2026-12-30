@@ -415,7 +415,7 @@ export function RepoCommands({ projectId }: { projectId: string }) {
           </button>
           <span className="ai-hint" style={{ flex: 1 }}>
             {dirty
-              ? 'A command that works is saved when you run it. A failing one you can still save.'
+              ? 'Run saves a command that works where none is saved yet. Save keeps your other changes.'
               : 'Saved for this project. Nothing else changes.'}
           </span>
           <button

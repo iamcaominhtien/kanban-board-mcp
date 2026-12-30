@@ -386,6 +386,58 @@ describe('go.send: Go and what follows', () => {
     expect(isOff(button(GO))).toBe(false);
   });
 
+  const pressGo = () => {
+    press(GO);
+    press('Go');
+  };
+
+  it('a refused Go is said above the button, not at the top of the list', async () => {
+    const text = 'Not sent: main has 2 new commits. The list was read again.';
+    http.post.mockImplementation(async () => {
+      // the list the refusal is about is no longer ticked
+      board.now = ready({ ok: false });
+      throw refuse(text);
+    });
+    show(ready());
+    await shows('6 of 6');
+    pressGo();
+    await shows(text);
+    expect(screen.getByText(text).closest('.go-bar')).not.toBeNull();
+  });
+
+  it('a failure the server refused with is said once, also when the list tells it a moment later', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    http.post.mockRejectedValue(refuse("Couldn't push. The release is still ready. remote: no entry"));
+    show(ready());
+    await shows('6 of 6');
+    pressGo();
+    await shows('remote: no entry');
+    const before = scroll.mock.calls.length;
+    board.now = ready({ failed: { kind: 'push_failed', detail: 'remote: no entry' } });
+    await act(() => client.invalidateQueries({ queryKey: releaseKeys.all }));
+    await shows('press Go again');
+    expect(words().split('remote: no entry')).toHaveLength(2);
+    // and it is brought into view, with the button, also when it comes after the press was answered
+    expect(scroll.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it.each([
+    ['origin is not on GitHub, so no pull request can be opened from here.', 'set “Hand over finished code by” to'],
+    ['gh is not signed in to GitHub on this computer.', 'Run “gh auth login” in a terminal on this computer'],
+    ["gh, GitHub's command line tool, is not installed on this computer.", 'Install gh from cli.github.com'],
+  ])('pr_failed, %s: says what to do about that', async (detail, next) => {
+    show(ready({ failed: { kind: 'pr_failed', detail } }));
+    await shows(detail, next, 'press Go again');
+    expect(words()).not.toContain('Open the pull request yourself');
+  });
+
+  it('a failure whose Go is off says no "press Go again"', async () => {
+    show(ready({ ok: false, failed: { kind: 'dirty', detail: 'README.md' } }));
+    await shows('README.md');
+    expect(words()).not.toContain('press Go again');
+  });
+
   it('red_ci: says which check fails and starts no run', async () => {
     show(ready({ ok: false, state: 'handed_over', pr: PR, ci: ['test'] }));
     await shows('CI fails on pull request #812: test. No run starts by itself.');

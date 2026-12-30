@@ -168,10 +168,14 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     } else {
         keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
     }
-    let asks_given = match truthy("asks") {
+    let mut asks_given = match truthy("asks") {
         Some(Value::Array(list)) => list.clone(),
         _ => Vec::new(),
     };
+    // a release run that ends on a question in words only would pass for done, and its page would say Ready
+    if of_release && status == "question" && asks_given.is_empty() {
+        asks_given.push(json!(summary.clone()));
+    }
     if status == "question" && !asks_given.is_empty() {
         let asks: Vec<Ask> = asks_given.iter().filter_map(questions::ask_of).take(6).collect();
         // (`asks[0]` of a list with no text in it: Python's IndexError ends the run as failed)

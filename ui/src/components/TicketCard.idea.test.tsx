@@ -69,4 +69,7 @@ it('a finished ticket no longer looks blocked', () => {
   cleanup();
   card(ticket({ blockedBy: ['KAN-1'], status: 'done' }));
   expect(screen.queryByLabelText('Blocked')).toBeNull();
+  cleanup();
+  card(ticket({ blockedBy: ['KAN-1'], status: 'wont_do' }));
+  expect(screen.queryByLabelText('Blocked')).toBeNull();
 });

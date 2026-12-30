@@ -129,6 +129,12 @@
   overflow-wrap: anywhere;
 }
 
+/* a long list of files or a long answer of git must not push Go off the window */
+.go-long {
+  max-height: 8em;
+  overflow-y: auto;
+}
+
 .rl button.go-link,
 .rl a.go-link {
   padding: 0;

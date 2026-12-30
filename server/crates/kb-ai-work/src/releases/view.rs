@@ -185,7 +185,9 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         ticket["shown_at"] = json!(shown.get(&row.ticket_id));
         tickets.push(ticket);
     }
-    let questions = if at_work { open_questions(&session, &rows, key).await? } else { 0 };
+    // also while it is ready: the last pass may ask
+    let asks = at_work || rows::release_state(&release)? == ReleaseState::Ready;
+    let questions = if asks { open_questions(&session, &rows, key).await? } else { 0 };
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;

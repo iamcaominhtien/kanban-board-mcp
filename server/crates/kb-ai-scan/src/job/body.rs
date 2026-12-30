@@ -361,9 +361,17 @@ async fn job_body(job: &Arc<Job>, args: &Args, cancel: &Arc<Cancel>) -> Result<(
     job.save(true).await
 }
 
-/// Saves as the project's own what the person ran and saw working, with the folders it ran with: the page may be left
-/// before "Save these commands" is seen.
+/// Saves what the person ran and saw working, with the folders it ran with, where the project has none yet: the page may
+/// be left before "Save these commands" is seen. A saved command decides whether a ticket joins and a run has no undo, so
+/// nothing saved is replaced.
 async fn keep_working(job: &Job, args: &Args) -> Result<(), Error> {
+    let session = kb_db::database::session();
+    let read = store::get_settings(&session, &args.project_id).await?;
+    let saved = ops::get(Some(&read));
+    let empty = |group: &str, name: &str| {
+        let value = saved.get(group).and_then(|group| group.get(name)).and_then(Value::as_str);
+        value.is_none_or(|command| command.trim().is_empty())
+    };
     let ran = |name: &str| name == "prepare" || args.only.as_ref().is_none_or(|only| only.iter().any(|o| o == name));
     let works = |name: &str| {
         let (command, trial) = (command_of(&args.commands, name), job.trial_get(name));
@@ -373,10 +381,10 @@ async fn keep_working(job: &Job, args: &Args) -> Result<(), Error> {
     };
     let checks: Map<String, Value> = COMMANDS
         .into_iter()
-        .filter(|name| *name != "prepare")
+        .filter(|name| *name != "prepare" && empty("commands", name))
         .filter_map(|name| works(name).map(|command| (name.to_string(), json!(command))))
         .collect();
-    let prepare = works("prepare");
+    let prepare = works("prepare").filter(|_| empty("worktrees", "prepare"));
     if checks.is_empty() && prepare.is_none() {
         return Ok(());
     }
@@ -385,11 +393,10 @@ async fn keep_working(job: &Job, args: &Args) -> Result<(), Error> {
     if let Some(prepare) = prepare {
         patch.insert("worktrees".into(), json!({"prepare": prepare}));
     }
-    if !args.env_path.is_empty() {
+    let no_folders = saved.get("env_path").and_then(Value::as_array).is_none_or(Vec::is_empty);
+    if no_folders && !args.env_path.is_empty() {
         patch.insert("env_path".into(), json!(args.env_path));
     }
-    let session = kb_db::database::session();
-    let read = store::get_settings(&session, &args.project_id).await?;
     let mut settings = read.clone();
     ops::update(&mut settings, &patch);
     kb_db::save_model(&session, &read, settings).await?;

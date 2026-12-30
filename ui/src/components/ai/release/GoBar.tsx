@@ -110,6 +110,8 @@ interface GoBarProps {
   holdNotYet?: string | null;
   /** What went wrong at the last Go, said above the button. */
   failure?: ReactNode;
+  /** The words of `failure`: when they change after a press, the bar is brought into view again. */
+  told?: string;
 }
 
 /** Why nothing can be written while Go is on its way. */
@@ -127,6 +129,7 @@ export function GoBar({
   onOpenTicket,
   holdNotYet = null,
   failure,
+  told = '',
 }: Readonly<GoBarProps>) {
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -136,11 +139,11 @@ export function GoBar({
   const goRef = useRef<HTMLDivElement>(null);
   // after a press, why it did not work stays in view with the button, also when that pushed them below the fold
   const bar = useRef<HTMLDivElement>(null);
-  const sending = useRef(false);
+  const pressed = useRef(false);
   useEffect(() => {
-    if (sending.current && !busy) bar.current?.scrollIntoView?.({ block: 'nearest' });
-    sending.current = busy;
-  }, [busy]);
+    if (busy) pressed.current = true;
+    else if (pressed.current) bar.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [busy, told]);
   const notYetRef = useRef<HTMLDivElement>(null);
   const { why, line } = goWords(data, offline);
   const back = (to: HTMLDivElement | null) => focusNow(to?.querySelector('button') ?? null);

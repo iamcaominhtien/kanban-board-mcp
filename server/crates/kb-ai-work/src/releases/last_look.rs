@@ -1166,11 +1166,19 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
             line.until = pass.resume_at.clone();
             line
         }
+        _ if asks(session, look).await? => Line::with("last_pass", "open", "The last pass waits for your answer."),
         _ => match held_back(session, look).await? {
             Some(why) => Line::with("last_pass", "open", format!("The last pass waits to start: {why}.")),
             None => Line::with("last_pass", "work", WORKS),
         },
     })
+}
+
+/// Whether the run of the pass is parked on a question to a person.
+async fn asks(session: &Session, look: &LastLook) -> Result<bool, Error> {
+    let Some(pass) = &look.pass else { return Ok(false) };
+    let run = ai_run::Entity::find_by_id(pass.run_id.as_str()).one(session).await?;
+    Ok(run.is_some_and(|run| run.state == "needs_input"))
 }
 
 /// Why the run of the pass is still in the queue; `None` once it has started, or before the queue said why.
