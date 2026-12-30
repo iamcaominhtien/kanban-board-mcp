@@ -4,7 +4,8 @@ People and the next AI judge your work by what they can see on the ticket, not b
 
 ## Show it
 - **Something a person will look at** (a screen, a page, a canvas): a screenshot of it, taken by you, in a ticket
-  comment: `![What it shows](path/in/your/folder.png)`. One picture per state that matters.
+  comment: `![What it shows](path/in/your/folder.png)`. One picture per state that matters. The browser you take it
+  with keeps its profile and downloads outside the ticket's folder.
 - **Code**: the command you ran and its real output in a ``` block (the test run, the build), and the branch or PR
   link. A failing run first and a passing one after, when you fixed a bug.
 - **Docs, diagrams, canvases**: the embed line (`![Name](canvas:cv_…)`, `[Name](diagram:dg_…)`, `[[Page]]`) so it opens

@@ -69,6 +69,10 @@ export const RELEASE_CHIP: Record<ReleaseState, Chip> = {
   closed: { text: 'Closed', tone: 'grey' },
 };
 
+/** The chip of a release: one whose tickets are all in is not ready while the last pass goes on. */
+export const releaseChip = ({ state, looking }: Pick<Release, 'state' | 'looking'>): Chip =>
+  state === 'ready' && looking ? { text: 'Last look', tone: 'work' } : RELEASE_CHIP[state];
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Whether the release never changes any more. */
@@ -467,9 +471,44 @@ export function stopWords(release: Release): string {
   return `${runs} Nothing is set aside, and the release is paused.`;
 }
 
-/** What the window lists that a person accepts a ticket without. */
+/** How the board's sentence about files a branch's commits hold begins. */
+const HELD_FILES = 'Commits of this branch hold files that must not be pushed';
+
+/** How many held files the board's sentence names before it only counts the rest. */
+export const NAMED_FILES = 8;
+
+const heldLines = (lines: string[]) => lines.filter((line) => line.startsWith(HELD_FILES));
+
+/** Whether the board's sentence only counts some of the held files. */
+export const countsMoreFiles = (lines: string[]) => heldLines(lines).some((line) => / and \d+ more\./.test(line));
+
+/**
+ * Whether an accept over these lines is also the person's word that the held files are fine: only when all can be seen,
+ * in the sentence or in `files`.
+ */
+export const acceptsHeldFiles = (lines: string[], files: string[] = []) =>
+  heldLines(lines).length > 0 && (files.length > 0 || !countsMoreFiles(lines));
+
+/** What a window that accepts says when [`acceptsHeldFiles`]. */
+export const acceptingSaysFine = (files: string[] = []) => {
+  const which = files.length > NAMED_FILES ? `all ${files.length} files` : 'these files';
+  return `Accepting also says you looked at ${which} and they are fine to push.`;
+};
+
+/**
+ * What the window lists that a person accepts a ticket without: why it was set aside, and the board's sentence about
+ * held files wherever the row has it, so no held file is accepted unseen.
+ */
 export function acceptWithout(t: ReleaseTicket, me: string): string[] {
+  const lines = setAsideFor(t, me);
+  const held = [...t.missing, t.reason?.text ?? ''].filter((line) => line.startsWith(HELD_FILES));
+  return [...lines, ...new Set(held.filter((line) => !lines.includes(line)))];
+}
+
+function setAsideFor(t: ReleaseTicket, me: string): string[] {
   switch (t.reason?.code) {
+    case 'refused':
+      return t.reason.text?.startsWith(HELD_FILES) ? [t.reason.text] : t.missing;
     case 'missing':
       return t.missing;
     case 'run_failed':

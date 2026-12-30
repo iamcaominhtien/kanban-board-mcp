@@ -8,6 +8,7 @@
 pub mod rules;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, PoisonError};
 
 use kb_ai_work::releases::last_look::STARTS_PASS;
@@ -97,6 +98,8 @@ struct Handed {
 
 /// The [`Handed`] runs, by run id. Without them the page would say for a moment that nothing goes on.
 static HANDING_OVER: std::sync::Mutex<BTreeMap<String, Handed>> = std::sync::Mutex::new(BTreeMap::new());
+/// How many hand-overs began since the board started.
+static HAND_OVERS_BEGUN: AtomicU64 = AtomicU64::new(0);
 /// How often the plan of each release was stopped, since the board started.
 static STOPS: std::sync::Mutex<BTreeMap<String, u64>> = std::sync::Mutex::new(BTreeMap::new());
 
@@ -108,6 +111,29 @@ fn handing_over() -> std::sync::MutexGuard<'static, BTreeMap<String, Handed>> {
 fn handed_of(key: &str) -> Vec<(String, Step)> {
     let all = handing_over();
     all.iter().filter(|(_, one)| one.release == key).map(|(run, one)| (run.clone(), one.step)).collect()
+}
+
+/// The hand-overs of the release `key` together with what `read` says of its runs, neither older than the other: a run
+/// whose end `read` sees is in the hand-overs, or what follows it is written down. `read` is asked again when a
+/// hand-over began while it read, so it must change nothing.
+async fn with_handed<T, F>(key: &str, read: impl Fn() -> F) -> Result<(Vec<(String, Step)>, T), Error>
+where
+    F: Future<Output = Result<T, Error>>,
+{
+    loop {
+        let begun = HAND_OVERS_BEGUN.load(Ordering::SeqCst);
+        // before the runs are read: a hand over that ends in between has its next run written down
+        let handed = handed_of(key);
+        let found = read().await?;
+        if HAND_OVERS_BEGUN.load(Ordering::SeqCst) == begun {
+            return Ok((handed, found));
+        }
+    }
+}
+
+fn begin_hand_over(run_id: &str, handed: Handed) {
+    handing_over().insert(run_id.to_string(), handed);
+    HAND_OVERS_BEGUN.fetch_add(1, Ordering::SeqCst);
 }
 
 fn stops_of(key: &str) -> u64 {
@@ -140,7 +166,7 @@ pub fn hand_over(run: &ai_run::Model, state: &str) -> Option<HandOver> {
     let step = step_of(run).filter(|_| state == "finished")?;
     let release = run.ticket_id.clone()?;
     let stops = stops_of(&release);
-    handing_over().insert(run.id.clone(), Handed { release, step, stops });
+    begin_hand_over(&run.id, Handed { release, step, stops });
     Some(HandOver(run.id.clone()))
 }
 
@@ -310,10 +336,8 @@ async fn cancel_if_held(session: &Session, run: &ai_run::Model) -> Result<(), Er
 /// Why nothing new may be queued on the release ticket: a run of the plan goes on or is between two steps, or another
 /// run is there, which a new request would join.
 async fn busy(session: &Session, key: &str) -> Result<Option<&'static str>, Error> {
-    if !handed_of(key).is_empty() {
-        return Ok(Some(PLANNING_ALREADY));
-    }
-    on_ticket(session, key, None).await
+    let (handed, other) = with_handed(key, || on_ticket(session, key, None)).await?;
+    Ok(if handed.is_empty() { other } else { Some(PLANNING_ALREADY) })
 }
 
 /// Holds the planning's turn for a question about the goal of the release `key`, so that no run of the plan starts
@@ -798,9 +822,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let mut out = releases::view(key).await?;
     let session = database::session();
     let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(out) };
-    // before the runs are read: a hand over that ends in between has its next run written down
-    let handed = handed_of(key);
-    let all = runs_of(&session, key).await?;
+    let (handed, all) = with_handed(key, || runs_of(&session, key)).await?;
     let mut now = standing(&all);
     if let Some((_, step)) = handed.first().filter(|_| matches!(now.state, "idle" | "failed")) {
         now.state = match step {
@@ -1084,6 +1106,23 @@ mod tests {
         row.title = Set(title.into());
         row.activity_log = Set(history.to_string());
         row.try_into_model().expect("a ticket")
+    }
+
+    #[tokio::test]
+    async fn a_hand_over_that_begins_while_the_runs_are_read_is_seen() {
+        let release = "REL-handed";
+        let run = "run-that-ends-during-the-read";
+        // the planner's run ends between the look at the hand-overs and the read of the runs
+        let ended = std::cell::Cell::new(false);
+        let read = || {
+            if !ended.replace(true) {
+                begin_hand_over(run, Handed { release: release.to_string(), step: Step::Plan, stops: 0 });
+            }
+            std::future::ready(Ok("its run has finished, the reader's is not written yet"))
+        };
+        let (handed, _) = with_handed(release, read).await.expect("read");
+        handing_over().remove(run);
+        assert_eq!(handed, [(run.to_string(), Step::Plan)], "or the page says that nothing goes on");
     }
 
     #[test]

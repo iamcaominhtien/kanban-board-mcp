@@ -193,6 +193,8 @@ async fn rest_restored(path: &Path) -> Result<(), String> {
             let values = values.into_iter().map(Into::into).collect::<Vec<sea_orm::Value>>();
             conn.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite, sql, values)).await?;
         }
+        // into the file itself: the pool's connections close side by side, and the log beside the file is removed next
+        conn.execute_unprepared("PRAGMA wal_checkpoint(TRUNCATE)").await?;
         Ok::<(), sea_orm::DbErr>(())
     }
     .await;

@@ -67,6 +67,41 @@ fn taken(verdict: &Map<String, Value>) -> Option<String> {
     Some(verdict.get("message").map(text_of).unwrap_or_default())
 }
 
+/// How dear a model is; one the board does not know is taken as the dearest.
+fn rank(model: &str) -> u8 {
+    ["haiku", "sonnet", "opus"].iter().zip(0..).find(|(family, _)| model.contains(**family)).map_or(3, |(_, rank)| rank)
+}
+
+/// Gives each role of a new team that would start on a dearer model than its lead the lead's model: the person was
+/// asked for that one only. A role whose model they chose keeps it.
+fn no_dearer_than(lead: &str, team_roles: &[roles::Role], config: &mut Map<String, Value>) {
+    let mut chosen = match config.get("roles") {
+        Some(Value::Array(items)) => items.clone(),
+        _ => Vec::new(),
+    };
+    for role in team_roles {
+        let text = |name: &str| role.get(name).and_then(Value::as_str).unwrap_or_default();
+        let (key, model) = (text("key"), text("model"));
+        if model.is_empty() || rank(model) <= rank(lead) {
+            continue;
+        }
+        let entry = chosen
+            .iter_mut()
+            .filter_map(Value::as_object_mut)
+            .find(|item| item.get("key").and_then(Value::as_str) == Some(key));
+        match entry {
+            Some(item) if item.get("model").is_some_and(pyjson::truthy) => {}
+            Some(item) => {
+                item.insert("model".into(), json!(lead));
+            }
+            None => chosen.push(json!({"key": key, "model": lead})),
+        }
+    }
+    if !chosen.is_empty() {
+        config.insert("roles".into(), Value::Array(chosen));
+    }
+}
+
 /// Make a team: its Member row and its profile.
 ///
 /// Fails with `Error::Team` for invalid data or a duplicate name.
@@ -99,12 +134,16 @@ pub async fn create(
     profile.cli_path = Set(opt_text(data, "cli_path"));
     profile.working_dir = Set(Some(stripped(data, "working_dir")).filter(|d| !d.is_empty()));
     profile.account_id = Set(account_id);
-    profile.model = Set(Some(opt_text(data, "model").unwrap_or(default_model)));
+    let lead = opt_text(data, "model").unwrap_or(default_model);
+    profile.model = Set(Some(lead.clone()));
     profile.effort = Set(opt_text(data, "effort"));
     profile.persona = Set(stripped(data, "persona"));
-    profile.pack_key = Set(Some(opt_text(data, "pack_key").unwrap_or_else(|| roles::DEFAULT_TEAM_PACK.to_string())));
-    let config = truthy(data, "config").and_then(Value::as_object);
-    profile.config = Set(pyjson::dumps(&Value::Object(merged_config(config))));
+    let pack_key = opt_text(data, "pack_key").unwrap_or_else(|| roles::DEFAULT_TEAM_PACK.to_string());
+    let mut config = merged_config(truthy(data, "config").and_then(Value::as_object));
+    let team_roles = roles::roles_for(Some(session), project_id, Some(&pack_key), &config).await?;
+    no_dearer_than(&lead, &team_roles, &mut config);
+    profile.pack_key = Set(Some(pack_key));
+    profile.config = Set(pyjson::dumps(&Value::Object(config)));
     profile.permission_mode = Set(opt_text(data, "permission_mode").unwrap_or_else(|| "bypass".to_string()));
     profile.max_parallel = Set(match truthy(data, "max_parallel") {
         Some(value) => int_column("max_parallel", value)?,

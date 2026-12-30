@@ -386,6 +386,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const { onHold } = props;
   useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
   const draft = useDraft();
+  const [changed, setChanged] = useState<string | null>(null);
   const off = useOff(noRight);
   const left = useSecondsLeft(q);
   const watched = useWatched(q.state);
@@ -434,8 +435,19 @@ export function QuestionCard(props: QuestionCardProps) {
     return set;
   };
 
+  /** Sends an answer, also once more after "Couldn't send"; when the held files changed, their window comes back. */
+  const send = async (answer: AnswerBody) => {
+    setChanged(null);
+    const why = await actions.send(answer);
+    if (why) {
+      setChanged(why);
+      draft.setAsking(q.options.find((option) => option.key === answer.key) ?? null);
+    }
+    return why;
+  };
+
   const body = () => {
-    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft, keepIt };
+    const common = { ...props, noRight, actions: { ...actions, send, undo, later }, off, draft, keepIt };
     if (actions.pending) return <SendingBody {...common} />;
     if (q.state === 'open') return <OpenBody {...common} />;
     return <DoneBody {...common} left={left} watched={watched} />;
@@ -466,12 +478,16 @@ export function QuestionCard(props: QuestionCardProps) {
           question={q}
           option={draft.asking}
           reason={draft.reasons[draft.asking.key] ?? ''}
+          changed={changed}
           onReason={(value) => draft.setReasons({ ...draft.reasons, [(draft.asking as QuestionOption).key]: value })}
-          onCancel={() => draft.setAsking(null)}
-          onSend={() => {
+          onCancel={() => {
+            setChanged(null);
+            draft.setAsking(null);
+          }}
+          onSend={(heldMark) => {
             const key = (draft.asking as QuestionOption).key;
             draft.setAsking(null);
-            void actions.send({ key, text: (draft.reasons[key] ?? '').trim() });
+            void send({ key, text: (draft.reasons[key] ?? '').trim(), heldMark });
           }}
         />
       )}

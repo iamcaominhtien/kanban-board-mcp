@@ -10,7 +10,8 @@ only what is on the screen. You never read the code or the HTML to work out what
 
 ## Set up like them
 A fresh browser profile; the screen they would use (a phone is 390 × 844, and touch); keyboard only if that is who you
-play. Start the app yourself on the port the board gave, and stop it at the end.
+play. Keep that profile, the downloads and the pictures in a folder **outside the ticket's folder** (make one in the
+system's temporary folder). Start the app yourself on the port the board gave, and stop it at the end.
 
 ## Walk it
 1. **Five seconds**: the first screen. What is it for, and what would you press first? Screenshot.

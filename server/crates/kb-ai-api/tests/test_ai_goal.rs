@@ -190,6 +190,10 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     let view = d.view().await;
     assert_eq!(view["points"][0]["answer"]["text"], "Only on this computer");
     assert_eq!(view["points"][1]["answer"]["text"], "Yes");
+    // what the PM asked and a person answered counts as asked
+    let asked: Vec<&str> =
+        view["asked"].as_array().into_iter().flatten().filter_map(|a| a["answer"].as_str()).collect();
+    assert_eq!(asked, ["Only on this computer", "Yes"], "{view}");
     d.post("points/nope/answer", json!({"text": "x"})).await.assert_status(404);
 
     // asked again, the answered points stay answered and their lines stay in the list
