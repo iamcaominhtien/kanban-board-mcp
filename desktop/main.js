@@ -265,7 +265,7 @@ function createWindow({ hidden = false } = {}) {
   };
   const wireChildWindow = (win) => {
     docsWindows.add(win);
-    win.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, win));
+    win.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, win, () => (quitting = false)));
     win.on('closed', () => docsWindows.delete(win));
     // Child Docs / Workspace windows can pop out further child windows, focus the main window for board links,
     // or open external web links in the OS browser
@@ -481,9 +481,11 @@ function handleMenuCommand(id, payload) {
   }
 }
 
+/** False when it could not be written. */
 function savePreference(change) {
-  preferences = { ...preferencesNow(), ...change };
-  writePreferences(preferencesFile(), preferences);
+  // read again: another copy of the app writes the same file, and what it saved must not be undone
+  preferences = { ...readPreferences(preferencesFile()), ...change };
+  return writePreferences(preferencesFile(), preferences);
 }
 
 // View › Keep awake while AI runs, and the chip in the page that mirrors it (design ai-story-flow R2)
@@ -575,6 +577,14 @@ function makeDesktopHome() {
     wire: (win) => wireHomeWindow?.(win),
     openFallback: (query) => home.open(query),
     startWithComputer,
+    // Home changes the system's wallpaper, so only one copy of the app may have it
+    claim: () => singleInstance.take(),
+    refused: () =>
+      void dialog.showMessageBox(mainWindow ?? undefined, {
+        type: 'info',
+        message: 'Home was not turned on',
+        detail: 'Another Kanban Board is running. Quit it first, then try again.',
+      }),
     openBoard: showBoard,
     quit: () => app.quit(),
     changed: homeDesktopChanged,
@@ -599,7 +609,8 @@ const fromHome = (event) =>
 ipcMain.handle('home-state-get', (event) => (desktopHome ? desktopHome.state(event.sender) : { ...UNKNOWN }));
 ipcMain.handle('home-desktop-get', async () => {
   if (!desktopHome) return { supported: false, on: false };
-  await desktopHome.refreshOtherWallpaper();
+  // answered at once: what Plasma says about the wallpaper follows, and the page is told if it changed
+  void desktopHome.refreshOtherWallpaper();
   return desktopHome.view();
 });
 ipcMain.handle('home-desktop-set', (event, change) => {

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
+const crypto = require('node:crypto');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 
 const PLUGIN = 'com.kanbanboard.home';
 /** The wallpapers that come with Plasma. Any other one is another app drawing the desktop. */
@@ -32,42 +34,101 @@ function install(dir, source = path.join(__dirname, 'kde-wallpaper')) {
 
 const uninstall = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
-/** `[{screen, plugin}]` of the desktops on a screen. */
+/**
+ * `[{id, screen, plugin, image}]` of every desktop: also one of another activity or of an unplugged screen, whose
+ * `screen` is -1. `id` names the desktop for good; screens change their numbers. `image` is the picture of Plasma's
+ * own picture wallpaper, else empty.
+ */
 const READ_SCRIPT = `var out = [];
-desktops().forEach(function (d) { if (d.screen >= 0) out.push({ screen: d.screen, plugin: d.wallpaperPlugin }); });
+desktops().forEach(function (d) {
+  var image = '';
+  if (d.wallpaperPlugin === 'org.kde.image') {
+    d.currentConfigGroup = ['Wallpaper', 'org.kde.image', 'General'];
+    image = String(d.readConfig('Image') || '');
+  }
+  out.push({ id: d.id, screen: d.screen, plugin: d.wallpaperPlugin, image: image });
+});
 print(JSON.stringify(out));`;
 
-const applyScript = (url) => `desktops().forEach(function (d) {
+/**
+ * `before` is, by desktop, the picture to show while the app does not answer; `run` names this run of the app, so that
+ * its watcher knows its own Home.
+ */
+const applyScript = (url, before = {}, run = '') => `var before = ${JSON.stringify(before)};
+desktops().forEach(function (d) {
   if (d.screen < 0) return;
+  var had = d.wallpaperPlugin;
   d.wallpaperPlugin = ${JSON.stringify(PLUGIN)};
   d.currentConfigGroup = ['Wallpaper', ${JSON.stringify(PLUGIN)}, 'General'];
   d.writeConfig('Url', ${JSON.stringify(url)});
+  d.writeConfig('Run', ${JSON.stringify(run)});
+  if (had !== ${JSON.stringify(PLUGIN)}) d.writeConfig('Before', before[d.id] || '');
   d.reloadConfig();
 });`;
 
-/** Puts back only the desktops that still show Home: a wallpaper the person chose meanwhile is theirs. */
-const restoreScript = (saved) => `var saved = ${JSON.stringify(saved)};
+/**
+ * Puts back only the desktops that still show Home: a wallpaper the person chose meanwhile is theirs. With `run`, only
+ * those of that run: a watcher may act after the next run has put Home up again.
+ */
+const restoreScript = (saved, run = '') => `var saved = ${JSON.stringify(saved)};
+var run = ${JSON.stringify(run)};
 desktops().forEach(function (d) {
   if (d.wallpaperPlugin !== ${JSON.stringify(PLUGIN)}) return;
+  if (run) {
+    d.currentConfigGroup = ['Wallpaper', ${JSON.stringify(PLUGIN)}, 'General'];
+    if (String(d.readConfig('Run')) !== run) return;
+  }
   var before = 'org.kde.image';
-  saved.forEach(function (s) { if (s.screen === d.screen) before = s.plugin; });
+  saved.forEach(function (s) { if (s.id === d.id) before = s.plugin; });
   d.wallpaperPlugin = before;
 });`;
 
 /**
- * What to remember before Home goes on: what each screen has now; a screen that shows Home already keeps what was
- * saved for it, so the person's own wallpaper is never replaced by ours.
+ * What to remember before Home goes on: what each desktop has now; one that shows Home already, or is not there at the
+ * moment, keeps what was saved for it, so the person's own wallpaper is never replaced by ours.
  */
 function toSave(current, saved) {
-  const bySaved = new Map(saved.map((entry) => [entry.screen, entry.plugin]));
-  for (const { screen, plugin } of current) {
-    if (plugin !== PLUGIN) bySaved.set(screen, plugin);
+  const byId = new Map(saved.map((entry) => [entry.id, entry.plugin]));
+  for (const { id, plugin } of current) {
+    if (plugin !== PLUGIN) byId.set(id, plugin);
   }
-  return [...bySaved].map(([screen, plugin]) => ({ screen, plugin }));
+  return [...byId].map(([id, plugin]) => ({ id, plugin }));
 }
 
-/** Whether some screen is drawn by another app. */
-const drawnByAnother = (current) => current.some(({ plugin }) => plugin !== PLUGIN && !KDE_OWN.has(plugin));
+/** Whether some screen is drawn by another app, or would be once Home leaves it. */
+function drawnByAnother(current, saved = []) {
+  const byId = new Map(saved.map((entry) => [entry.id, entry.plugin]));
+  return current.some(({ id, screen, plugin }) => {
+    const own = plugin === PLUGIN ? byId.get(id) : plugin;
+    return screen >= 0 && own !== undefined && !KDE_OWN.has(own);
+  });
+}
+
+/** The pixels a picture of a wallpaper package is made for, out of its name (`2560x1440.jpg`); 0 for another file. */
+function pixelsOf(name) {
+  const size = /^(\d+)x(\d+)\.(?:jpe?g|png|webp)$/i.exec(name);
+  return size ? size[1] * size[2] : 0;
+}
+
+/**
+ * The address of the picture Plasma's picture wallpaper was set to: a file, or the largest one of a wallpaper package.
+ * Empty when there is none to show.
+ */
+function pictureOf(image, files = fs) {
+  if (!image) return '';
+  try {
+    const given = image.startsWith('file:') ? fileURLToPath(image) : image;
+    if (files.statSync(given).isFile()) return pathToFileURL(given).href;
+    const folder = path.join(given, 'contents', 'images');
+    const [largest] = files
+      .readdirSync(folder)
+      .filter((name) => pixelsOf(name) > 0)
+      .sort((a, b) => pixelsOf(b) - pixelsOf(a));
+    return largest ? pathToFileURL(path.join(folder, largest)).href : '';
+  } catch {
+    return '';
+  }
+}
 
 const dbusArguments = (script) => [
   '--session',
@@ -94,7 +155,7 @@ function createPlasma({ processes = childProcess, env = process.env } = {}) {
     });
   return {
     current: async () => JSON.parse(await run(READ_SCRIPT)),
-    apply: (url) => run(applyScript(url)),
+    apply: (url, before, name) => run(applyScript(url, before, name)),
     restore: (saved) => run(restoreScript(saved)),
     /** At quit, when nothing asynchronous finishes any more. False when Plasma did not answer. */
     restoreSync(saved) {
@@ -105,9 +166,9 @@ function createPlasma({ processes = childProcess, env = process.env } = {}) {
      * A small process of its own that puts the wallpapers back when the app ends without doing it (a crash, a kill).
      * Returns a function that ends it.
      */
-    watch(pid, saved) {
+    watch(pid, saved, name) {
       const wait = 'tail --pid="$1" -f /dev/null; shift; exec dbus-send "$@"';
-      const child = processes.spawn('sh', ['-c', wait, 'sh', String(pid), ...dbusArguments(restoreScript(saved))], {
+      const child = processes.spawn('sh', ['-c', wait, 'sh', String(pid), ...dbusArguments(restoreScript(saved, name))], {
         env,
         detached: true,
         stdio: 'ignore',
@@ -131,9 +192,10 @@ function createPlasma({ processes = childProcess, env = process.env } = {}) {
  *
  * @param {object} deps
  * @param {() => object[]} deps.saved - the wallpapers saved before
- * @param {(saved: object[]) => void} deps.save - stored before anything changes
+ * @param {(saved: object[]) => boolean} deps.save - stored before anything changes; false when it could not be
  */
 function createKdeLayer({ saved, save, plasma = createPlasma(), dir = pluginDir(), pid = process.pid }) {
+  const run = crypto.randomUUID();
   let unwatch = null;
   const stopWatching = () => {
     unwatch?.();
@@ -150,11 +212,13 @@ function createKdeLayer({ saved, save, plasma = createPlasma(), dir = pluginDir(
     /** Puts Home on every screen; `url` is where the plugin asks for its pictures. */
     async attach(url) {
       install(dir);
-      const keep = toSave(await plasma.current(), saved());
-      save(keep);
+      const current = await plasma.current();
+      const keep = toSave(current, saved());
+      if (save(keep) === false) throw new Error('the wallpaper in place could not be saved');
       stopWatching();
-      unwatch = plasma.watch(pid, keep);
-      await plasma.apply(url);
+      unwatch = plasma.watch(pid, keep, run);
+      const pictures = current.map(({ id, image }) => [id, pictureOf(image)]);
+      await plasma.apply(url, Object.fromEntries(pictures.filter(([, picture]) => picture)), run);
     },
     async detach() {
       // the watcher stays until the wallpapers are back: the app may end in between
@@ -166,7 +230,7 @@ function createKdeLayer({ saved, save, plasma = createPlasma(), dir = pluginDir(
       // wallpaper back or takes Home up again
       if (plasma.restoreSync(saved())) forget();
     },
-    otherWallpaper: async () => drawnByAnother(await plasma.current()),
+    otherWallpaper: async () => drawnByAnother(await plasma.current(), saved()),
   };
 }
 
@@ -177,9 +241,11 @@ module.exports = {
   pluginDir,
   install,
   uninstall,
+  READ_SCRIPT,
   applyScript,
   restoreScript,
   toSave,
+  pictureOf,
   drawnByAnother,
   printed,
   createPlasma,

@@ -7,6 +7,12 @@
   white-space: normal;
   animation: home-news-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
+.desk .hello.hello-news.is-middle {
+  left: 50%;
+  width: max-content;
+  /* `translate`, not `transform`: the line's own moves use that */
+  translate: -50% 0;
+}
 @keyframes home-news-in {
   from {
     opacity: 0;

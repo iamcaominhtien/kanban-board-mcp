@@ -73,7 +73,7 @@ function setStartWithComputer({ platform, on, app, command, configHome, files = 
     app.setLoginItemSettings({ openAtLogin: on, args: [BACKGROUND_FLAG] });
     return;
   }
-  const file = path.join(configHome, 'autostart', 'kanban-board.desktop');
+  const file = path.join(configHome, 'autostart', 'kanban-board-home.desktop');
   if (!on) {
     files.rmSync(file, { force: true });
     return;

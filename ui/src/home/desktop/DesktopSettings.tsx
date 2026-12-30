@@ -37,7 +37,7 @@ export function DesktopSettings({ view: forced }: Props) {
       <SettingRow title={WORDS.name} hint={WORDS.help}>
         <Switch on={view.on} label={WORDS.name} disabled={busy} onChange={turn} />
       </SettingRow>
-      {view.on && view.otherWallpaper && (
+      {view.otherWallpaper && (
         <p role="alert" className="home-note home-note-bad">
           {WORDS.otherWallpaper}
         </p>

@@ -1,6 +1,7 @@
 // The line between the app and a layer that draws Home outside the app (KDE's wallpaper): pictures go out, clicks,
-// keys and the places of windows come in. It listens on 127.0.0.1 only, and every address starts with a word made anew for each
-// run, so another user of the computer gets nothing.
+// keys and the places of windows come in. It listens on 127.0.0.1 only, every address starts with a word made anew for
+// each run, and on Linux the caller has to be this user: the word is on a command line, which others can read.
+const fs = require('node:fs/promises');
 const http = require('node:http');
 const crypto = require('node:crypto');
 
@@ -42,6 +43,33 @@ function screenRect(key) {
   return { x, y, width, height };
 }
 
+/** The end of an address of `/proc/net/tcp`: the port, in four hexadecimal digits. */
+const portOf = (address) => Number.parseInt(address.slice(address.lastIndexOf(':') + 1), 16);
+
+/** Loopback as the table writes it, over IPv4 and over IPv6. */
+const LOOPBACK = /^(?:0100007F|0{16}FFFF00000100007F|0{24}01000000):/;
+
+/**
+ * The user who holds the other end of a loopback connection to us, out of the text of `/proc/net/tcp` (and `tcp6`);
+ * `null` when no line says.
+ */
+function uidOfPeer(table, { remotePort, localPort }) {
+  for (const line of table.split('\n')) {
+    const [, from, to, , , , , uid] = line.trim().split(/\s+/);
+    if (from && to && LOOPBACK.test(from) && portOf(from) === remotePort && portOf(to) === localPort) return Number(uid);
+  }
+  return null;
+}
+
+/** Whether a connection comes from this user. Elsewhere than on Linux there is no layer that needs the bridge. */
+async function isOwnUser(socket) {
+  if (process.platform !== 'linux') return true;
+  const tables = await Promise.all(
+    ['/proc/net/tcp', '/proc/net/tcp6'].map((file) => fs.readFile(file, 'utf8').catch(() => '')),
+  );
+  return uidOfPeer(tables.join('\n'), socket) === process.getuid();
+}
+
 /**
  * @param {object} on
  * @param {(screen: string) => void} on.screen - a screen asks for pictures for the first time
@@ -49,7 +77,7 @@ function screenRect(key) {
  * @param {(screen: string, key: string, shift: boolean) => void} on.key - a key pressed after such a click
  * @param {(screen: string, report: {area: object, windows: object[]}) => void} on.windows
  */
-function createBridge(on, { waitMs = WAIT_MS } = {}) {
+function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
   const token = crypto.randomBytes(16).toString('hex');
   const screens = new Map();
   let server = null;
@@ -143,20 +171,39 @@ function createBridge(on, { waitMs = WAIT_MS } = {}) {
     });
   }
 
-  function handle(req, res) {
-    const url = new URL(req.url, 'http://127.0.0.1');
+  // asked once for each connection
+  const callers = new WeakMap();
+  const callerIsUs = (socket) => {
+    if (!callers.has(socket)) callers.set(socket, ownUser(socket));
+    return callers.get(socket);
+  };
+
+  /** `[path, query]` of an address that starts with this run's word; `null` for any other. */
+  function asked(address) {
+    const url = new URL(address, 'http://127.0.0.1');
     const [, given, path] = url.pathname.split('/');
     const known = given?.length === token.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
-    if (!known) res.writeHead(403).end();
-    else if (req.method === 'GET') get(res, path, url.searchParams);
-    else if (req.method === 'POST') post(req, res, path);
-    else res.writeHead(405).end();
+    return known ? [path, url.searchParams] : null;
+  }
+
+  async function handle(req, res) {
+    try {
+      const to = asked(req.url);
+      if (!to || !(await callerIsUs(req.socket))) res.writeHead(403).end();
+      else if (req.method === 'GET') get(res, ...to);
+      else if (req.method === 'POST') post(req, res, to[0]);
+      else res.writeHead(405).end();
+    } catch {
+      // an address nothing can be read from
+      if (!res.headersSent) res.writeHead(400);
+      res.end();
+    }
   }
 
   return {
     /** Starts listening; resolves to the address a layer is given. */
     listen() {
-      server = http.createServer(handle);
+      server = http.createServer((req, res) => void handle(req, res));
       return new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}/${token}`));
@@ -185,4 +232,4 @@ function createBridge(on, { waitMs = WAIT_MS } = {}) {
   };
 }
 
-module.exports = { createBridge, bmp, screenRect, WAIT_MS };
+module.exports = { createBridge, bmp, screenRect, uidOfPeer, WAIT_MS };

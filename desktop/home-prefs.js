@@ -24,12 +24,13 @@ function homeChange(preferences, change) {
 }
 
 /**
- * The wallpaper plugins Home replaced, `[{screen, plugin}]`; empty when there is nothing to put back.
+ * The wallpaper plugins Home replaced, `[{id, plugin}]` by the desktop's own name; empty when there is nothing to put
+ * back.
  */
 function savedWallpapers(preferences) {
   const list = preferences?.homeKde?.saved;
   if (!Array.isArray(list)) return [];
-  return list.filter((entry) => Number.isInteger(entry?.screen) && typeof entry.plugin === 'string' && entry.plugin);
+  return list.filter((entry) => Number.isInteger(entry?.id) && typeof entry.plugin === 'string' && entry.plugin);
 }
 
 module.exports = { DEFAULT_HOME, DISPLAYS, readHome, homeChange, savedWallpapers };

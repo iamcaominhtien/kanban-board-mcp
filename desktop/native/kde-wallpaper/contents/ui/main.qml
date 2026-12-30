@@ -147,6 +147,14 @@ Rectangle {
         });
     }
 
+    // the person's own picture, while the app has drawn nothing or does not answer
+    Image {
+        anchors.fill: parent
+        source: (wallpaper && wallpaper.configuration.Before) || ""
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        visible: !first.visible && !second.visible
+    }
     Image { id: first; anchors.fill: parent; cache: false; asynchronous: true; visible: false; onStatusChanged: root.shown(first) }
     Image { id: second; anchors.fill: parent; cache: false; asynchronous: true; visible: false; onStatusChanged: root.shown(second) }
 

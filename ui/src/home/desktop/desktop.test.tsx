@@ -154,6 +154,12 @@ describe('the Settings card', () => {
     expect(desktop.set).toHaveBeenCalledWith({ on: true });
   });
 
+  it('warns of another wallpaper app before Home is turned on, too', async () => {
+    app({ ...view, on: false, status: 'off', otherWallpaper: true });
+    render(<DesktopSettings />);
+    expect((await screen.findByRole('alert')).textContent).toBe(WORDS.otherWallpaper);
+  });
+
   it('turns Home off at once, and changes only "Start with the computer" with its own switch', async () => {
     const desktop = app(view);
     render(<DesktopSettings />);
@@ -185,6 +191,28 @@ describe('the line about the desktop', () => {
     expect(desktop.acknowledge).toHaveBeenCalledTimes(1);
     rerender(line({}));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('takes Esc on a line with "OK" as read, as the keyboard behind the icons sends it', () => {
+    const desktop = app(view);
+    render(line({ done: true }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'OK' }), { key: 'Escape' });
+    expect(desktop.acknowledge).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'OK' }), { key: 'a' });
+    expect(desktop.acknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it('stands in the middle behind the real desktop, where the icons of the left corner do not cover it', () => {
+    expect(renderHook(() => useDeskHome({ role: 'main' })).result.current.underIcons).toBe(false);
+    window.history.pushState({}, '', '/?home=1&desktop=main');
+    expect(renderHook(() => useDeskHome()).result.current.underIcons).toBe(true);
+    window.history.pushState({}, '', '/?home=1&desktop=window');
+    expect(renderHook(() => useDeskHome()).result.current.underIcons).toBe(false);
+    window.history.pushState({}, '', '/');
+    app(view);
+    render(<DesktopLine left={40} middle view={{ ...view, paused: true }} lost={false} onRetry={() => undefined} />);
+    expect(screen.getByRole('status').className).toContain('is-middle');
+    expect(screen.getByRole('status').getAttribute('style')).toBeNull();
   });
 
   it('says it reconnects, and only after a while that what is shown may be old', () => {
@@ -227,6 +255,13 @@ describe('how often Home reads behind the desktop', () => {
     useSnapshot({ project: null, days: 7 }, true, () => undefined, pace);
     return null;
   }
+
+  it('reads no board for a screen that shows only the painting', async () => {
+    get.mockClear();
+    render(createElement(DesktopScene, { id: 'desktop.layer.other_display' }));
+    await act(async () => undefined);
+    expect(get).not.toHaveBeenCalled();
+  });
 
   it('reads the board once for a page opened while resting, so a paused Home is not empty', async () => {
     vi.useFakeTimers();

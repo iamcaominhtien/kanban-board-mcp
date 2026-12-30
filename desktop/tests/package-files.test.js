@@ -37,7 +37,9 @@ test('the release workflow runs a Node that Electron can install under', () => {
 // The KDE layer copies its plugin out of the app: each of its files has to be inside it
 test('the files of the wallpaper plugin and the tray icon are packaged', () => {
   const { PLUGIN_FILES } = require('../native/linux-kde');
-  assert.ok(shipped.has('native/kde-wallpaper/**'));
-  for (const file of PLUGIN_FILES) assert.ok(fs.existsSync(path.join(root, 'native', 'kde-wallpaper', file)), file);
+  for (const file of PLUGIN_FILES) {
+    assert.ok(shipped.has(`native/kde-wallpaper/${file}`), `${file} is named in build.files`);
+    assert.ok(fs.existsSync(path.join(root, 'native', 'kde-wallpaper', file)), file);
+  }
   assert.ok(shipped.has('tray.png') && fs.existsSync(path.join(root, 'tray.png')));
 });

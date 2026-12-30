@@ -440,11 +440,15 @@ function readPreferences(file) {
 }
 
 function writePreferences(file, preferences) {
+  const next = `${file}.${process.pid}.new`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(preferences, null, 2), 'utf8');
+    // written beside and moved over: a write cut short leaves what was there
+    fs.writeFileSync(next, JSON.stringify(preferences, null, 2), 'utf8');
+    fs.renameSync(next, file);
     return true;
   } catch {
+    fs.rmSync(next, { force: true });
     return false;
   }
 }

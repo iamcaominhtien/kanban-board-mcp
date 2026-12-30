@@ -421,7 +421,9 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const away = useAway();
   const { project: chosen, days } = settings;
   const desk = useDeskHome(desktop);
-  const reading = useSnapshot({ project: chosen, days, since: away?.since }, status === 'ready', gone, desk.pace);
+  // a screen with only the painting shows nothing of the board
+  const wanted = status === 'ready' && !desk.painting;
+  const reading = useSnapshot({ project: chosen, days, since: away?.since }, wanted, gone, desk.pace);
   const { data, state } = reading;
   const box = useBox();
   const allowed = useStill(forced ?? settings.movement);
@@ -470,6 +472,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
         {desk.role && (
           <DesktopLine
             left={box.left}
+            middle={desk.underIcons}
             view={desk.view}
             lost={desk.link !== undefined || state === 'offline'}
             offline={desk.link === 'offline'}

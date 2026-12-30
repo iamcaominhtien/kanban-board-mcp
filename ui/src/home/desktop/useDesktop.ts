@@ -61,6 +61,8 @@ export function useSystemState(): SystemState {
 export interface DeskHome {
   role: DesktopRole | null;
   view: DesktopView | null;
+  /** The desktop's icons lie over this page: it is really behind them, not a page of design states. */
+  underIcons: boolean;
   /** Only the painting: another display, or someone else looks at the screen. */
   painting: boolean;
   /** Home is being put behind the icons: the board is not there yet. */
@@ -98,6 +100,7 @@ export function useDeskHome(scene?: DesktopScene): DeskHome {
   return {
     role,
     view: role ? view : null,
+    underIcons: role === 'main' && !scene,
     painting: role === 'painting' || (layered && state.sharing === true),
     starting: layered && view?.status === 'starting',
     // not painted is not enough: a page that animates keeps the graphics process busy

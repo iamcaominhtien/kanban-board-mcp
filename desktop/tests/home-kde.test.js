@@ -2,11 +2,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { pathToFileURL } = require('node:url');
 const kde = require('../native/linux-kde');
-const { createBridge, bmp } = require('../home-bridge');
+const { createBridge, bmp, uidOfPeer } = require('../home-bridge');
 
 test('the layer is offered on KDE Plasma 5 and nowhere else', () => {
   const env = { XDG_CURRENT_DESKTOP: 'KDE', KDE_SESSION_VERSION: '5' };
@@ -39,21 +41,25 @@ test('the plugin is written for this user only, under its own name, and removed 
   fs.rmSync(root, { recursive: true });
 });
 
-test('the wallpaper saved for a screen is never replaced by Home', () => {
-  const saved = [{ screen: 0, plugin: 'org.kde.image' }];
-  assert.deepStrictEqual(kde.toSave([{ screen: 0, plugin: kde.PLUGIN }], saved), saved);
+test('the wallpaper saved for a desktop is never replaced by Home, and one out of sight is kept', () => {
+  const saved = [{ id: 1, plugin: 'org.kde.image' }, { id: 7, plugin: 'org.kde.potd' }];
+  assert.deepStrictEqual(kde.toSave([{ id: 1, screen: 0, plugin: kde.PLUGIN }], saved), saved);
   assert.deepStrictEqual(
-    kde.toSave([{ screen: 0, plugin: 'org.kde.color' }, { screen: 1, plugin: 'org.kde.potd' }], saved),
-    [{ screen: 0, plugin: 'org.kde.color' }, { screen: 1, plugin: 'org.kde.potd' }],
+    kde.toSave([{ id: 1, screen: 0, plugin: 'org.kde.color' }, { id: 2, screen: -1, plugin: 'org.kde.slideshow' }], saved),
+    [{ id: 1, plugin: 'org.kde.color' }, { id: 7, plugin: 'org.kde.potd' }, { id: 2, plugin: 'org.kde.slideshow' }],
   );
 });
 
 test('another wallpaper app is told from Plasma own wallpapers and Home', () => {
-  const on = (plugin) => kde.drawnByAnother([{ screen: 0, plugin }]);
+  const on = (plugin, screen = 0, saved = []) => kde.drawnByAnother([{ id: 3, screen, plugin }], saved);
   for (const plugin of ['org.kde.image', 'org.kde.color', 'org.kde.slideshow', 'org.kde.potd', kde.PLUGIN]) {
     assert.strictEqual(on(plugin), false, plugin);
   }
   assert.strictEqual(on('com.example.video'), true);
+  // one on no screen draws nothing
+  assert.strictEqual(on('com.example.video', -1), false);
+  // behind Home there is what was saved: it comes back when Home goes
+  assert.strictEqual(on(kde.PLUGIN, 0, [{ id: 3, plugin: 'com.example.video' }]), true);
 });
 
 /** Runs a script of ours against desktops made up, as Plasma would. */
@@ -62,26 +68,81 @@ function onDesktops(script, desktops) {
   return desktops;
 }
 
-test('Home goes on every screen, with where to ask, and only its own screens are put back', () => {
-  const written = [];
-  const made = (screen, wallpaperPlugin) => ({
+const made = (id, screen, wallpaperPlugin, image = '') => {
+  const written = {};
+  return {
+    id,
     screen,
     wallpaperPlugin,
-    writeConfig: (key, value) => written.push([screen, key, value]),
+    written,
+    writeConfig: (key, value) => (written[key] = value),
+    readConfig: () => image,
     reloadConfig() {},
-  });
-  const [zero, off] = onDesktops(kde.applyScript('http://127.0.0.1:1/t"o'), [made(0, 'org.kde.image'), made(-1, 'x')]);
+  };
+};
+
+test('Home goes on every screen, with where to ask and what was there before', () => {
+  const [zero, off, again] = onDesktops(kde.applyScript('http://127.0.0.1:1/t"o', { 1: 'file:///a%20b.png' }), [
+    made(1, 0, 'org.kde.image'),
+    made(2, -1, 'x'),
+    made(3, 1, kde.PLUGIN),
+  ]);
   assert.strictEqual(zero.wallpaperPlugin, kde.PLUGIN);
   assert.strictEqual(off.wallpaperPlugin, 'x');
-  assert.deepStrictEqual(written, [[0, 'Url', 'http://127.0.0.1:1/t"o']]);
+  assert.deepStrictEqual(zero.written, { Url: 'http://127.0.0.1:1/t"o', Run: '', Before: 'file:///a%20b.png' });
+  // a desktop that shows Home already keeps the picture it was given then
+  assert.deepStrictEqual(again.written, { Url: 'http://127.0.0.1:1/t"o', Run: '' });
+});
 
-  const desktops = [made(0, kde.PLUGIN), made(1, 'org.kde.color'), made(2, kde.PLUGIN)];
-  onDesktops(kde.restoreScript([{ screen: 0, plugin: 'org.kde.potd' }]), desktops);
+test('each desktop gets its own wallpaper back, also one whose screen is unplugged or of another activity', () => {
+  const desktops = [
+    made(1, 0, kde.PLUGIN),
+    made(2, 1, 'org.kde.color'),
+    made(3, -1, kde.PLUGIN),
+    made(4, -1, kde.PLUGIN),
+    made(5, 2, kde.PLUGIN),
+  ];
+  const saved = [
+    { id: 1, plugin: 'org.kde.potd' },
+    { id: 2, plugin: 'org.kde.image' },
+    { id: 3, plugin: 'org.kde.slideshow' },
+    { id: 4, plugin: 'com.example.video' },
+  ];
+  onDesktops(kde.restoreScript(saved), desktops);
   assert.deepStrictEqual(
     desktops.map((d) => d.wallpaperPlugin),
-    // the person chose another on screen 1: kept; nothing was saved for screen 2: Plasma's picture
-    ['org.kde.potd', 'org.kde.color', 'org.kde.image'],
+    // the person chose another on the second: kept; nothing was saved for the last: Plasma's picture
+    ['org.kde.potd', 'org.kde.color', 'org.kde.slideshow', 'com.example.video', 'org.kde.image'],
   );
+});
+
+test('every desktop is read, with its own name, and the picture of one that has one', () => {
+  let out = '';
+  vm.runInNewContext(kde.READ_SCRIPT, {
+    desktops: () => [made(1, 0, 'org.kde.image', 'file:///p.png'), made(2, -1, 'org.kde.color')],
+    print: (text) => (out = text),
+  });
+  assert.deepStrictEqual(JSON.parse(out), [
+    { id: 1, screen: 0, plugin: 'org.kde.image', image: 'file:///p.png' },
+    { id: 2, screen: -1, plugin: 'org.kde.color', image: '' },
+  ]);
+});
+
+test('the picture shown when the app is away is the old one: a file, or the largest of a package', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-before-'));
+  const file = path.join(root, 'a b.png');
+  fs.writeFileSync(file, 'x');
+  const images = path.join(root, 'Next', 'contents', 'images');
+  fs.mkdirSync(images, { recursive: true });
+  for (const name of ['800x600.jpg', '2560x1440.jpg', '1280x800.png', 'readme.txt']) {
+    fs.writeFileSync(path.join(images, name), 'x');
+  }
+  const url = pathToFileURL(file).href;
+  assert.strictEqual(kde.pictureOf(file), url);
+  assert.strictEqual(kde.pictureOf(url), url);
+  assert.strictEqual(kde.pictureOf(path.join(root, 'Next')), pathToFileURL(path.join(images, '2560x1440.jpg')).href);
+  for (const none of ['', undefined, path.join(root, 'gone.png'), root]) assert.strictEqual(kde.pictureOf(none), '');
+  fs.rmSync(root, { recursive: true });
 });
 
 test('the answer of dbus-send is what the script printed', () => {
@@ -107,7 +168,7 @@ function fakePlasma(current) {
 
 test('the wallpapers are saved and watched before they change, and forgotten once put back', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-layer-'));
-  const plasma = fakePlasma([{ screen: 0, plugin: 'org.kde.image' }]);
+  const plasma = fakePlasma([{ id: 1, screen: 0, plugin: 'org.kde.image' }]);
   let stored = [];
   const save = (saved) => {
     stored = saved;
@@ -130,7 +191,7 @@ test('a Plasma that does not answer keeps what was saved', async () => {
   plasma.restore = async () => {
     throw new Error('no plasmashell');
   };
-  const saved = [{ screen: 0, plugin: 'org.kde.image' }];
+  const saved = [{ id: 1, screen: 0, plugin: 'org.kde.image' }];
   let stored = saved;
   const layer = kde.createKdeLayer({ saved: () => stored, save: (s) => (stored = s), plasma, dir: '/nonexistent/p' });
   await assert.rejects(layer.detach(), /no plasmashell/);
@@ -139,13 +200,13 @@ test('a Plasma that does not answer keeps what was saved', async () => {
 
 test('at quit with Plasma already gone, as at log out, the wallpaper stays saved and the plugin stays', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-layer-'));
-  const plasma = fakePlasma([{ screen: 0, plugin: 'org.kde.slideshow' }]);
+  const plasma = fakePlasma([{ id: 1, screen: 0, plugin: 'org.kde.slideshow' }]);
   let stored = [];
   const layer = kde.createKdeLayer({ saved: () => stored, save: (s) => (stored = s), plasma, dir: path.join(root, 'p'), pid: 7 });
   await layer.attach('http://x');
   plasma.restoreSync = () => false;
   layer.detachSync();
-  assert.deepStrictEqual(stored, [{ screen: 0, plugin: 'org.kde.slideshow' }]);
+  assert.deepStrictEqual(stored, [{ id: 1, plugin: 'org.kde.slideshow' }]);
   assert.ok(fs.existsSync(path.join(root, 'p', 'metadata.json')));
   plasma.restoreSync = () => true;
   layer.detachSync();
@@ -232,4 +293,67 @@ test('the bridge answers only who knows its word, and takes only its reports', a
   ]);
   assert.deepStrictEqual(bridge.screens(), [key]);
   await assert.rejects(post('tap', 'x'.repeat(70_000)));
+});
+
+test('a wallpaper that cannot be saved is not replaced', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-layer-'));
+  const plasma = fakePlasma([{ id: 1, screen: 0, plugin: 'org.kde.image' }]);
+  const layer = kde.createKdeLayer({ saved: () => [], save: () => false, plasma, dir: path.join(root, 'p'), pid: 7 });
+  await assert.rejects(layer.attach('http://x'), /could not be saved/);
+  assert.deepStrictEqual(plasma.calls, []);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('the bridge turns away another user of the computer, whatever word they know', async (t) => {
+  const heard = [];
+  const bridge = createBridge({ screen: (key) => heard.push(key) }, { ownUser: async () => false });
+  t.after(() => bridge.close());
+  const url = await bridge.listen();
+  assert.strictEqual((await fetch(`${url}/next?screen=0,0,1,1`)).status, 403);
+  assert.deepStrictEqual(heard, []);
+});
+
+test('an address no bridge can read is refused, and the app goes on', async (t) => {
+  const bridge = createBridge({ screen() {} });
+  t.after(() => bridge.close());
+  const url = new URL(await bridge.listen());
+  const status = await new Promise((resolve, reject) => {
+    http.get({ host: url.hostname, port: url.port, path: '//' }, (res) => resolve(res.statusCode)).on('error', reject);
+  });
+  assert.strictEqual(status, 400);
+});
+
+test('who holds the other end of a connection is read from the system table', () => {
+  const table = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1
+   1: 0100007F:C350 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 2
+   2: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 3
+   3: 0000000000000000FFFF00000100007F:C351 0000000000000000FFFF00000100007F:1F90 01 0:0 00:0 00000000  1002 0 4`;
+  assert.strictEqual(uidOfPeer(table, { remotePort: 50000, localPort: 8080 }), 1001);
+  assert.strictEqual(uidOfPeer(table, { remotePort: 50001, localPort: 8080 }), 1002);
+  assert.strictEqual(uidOfPeer(table, { remotePort: 4, localPort: 8080 }), null);
+});
+
+test('the watcher of a run that ended leaves the Home a later run has put up', () => {
+  const desktops = [made(1, 0, kde.PLUGIN), made(2, 1, kde.PLUGIN)];
+  desktops[0].readConfig = () => 'ended';
+  desktops[1].readConfig = () => 'later';
+  onDesktops(kde.restoreScript([], 'ended'), desktops);
+  assert.deepStrictEqual(desktops.map((d) => d.wallpaperPlugin), ['org.kde.image', kde.PLUGIN]);
+  // at Home off and at a start, every Home goes
+  onDesktops(kde.restoreScript([]), desktops);
+  assert.deepStrictEqual(desktops.map((d) => d.wallpaperPlugin), ['org.kde.image', 'org.kde.image']);
+});
+
+test('each run puts its own name on the desktops, and its watcher is told that name', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-layer-'));
+  const plasma = fakePlasma([{ id: 1, screen: 0, plugin: 'org.kde.image' }]);
+  const applied = [];
+  plasma.apply = async (url, before, run) => applied.push(run);
+  plasma.watch = (pid, saved, run) => (applied.push(run), () => {});
+  const layer = kde.createKdeLayer({ saved: () => [], save: () => true, plasma, dir: path.join(root, 'p'), pid: 7 });
+  await layer.attach('http://x');
+  assert.match(applied[0], /^[0-9a-f-]{36}$/);
+  assert.strictEqual(applied[0], applied[1]);
+  fs.rmSync(root, { recursive: true });
 });

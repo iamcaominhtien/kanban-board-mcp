@@ -3,5 +3,7 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="Url" type="String"><default></default></entry>
+    <entry name="Before" type="String"><default></default></entry>
+    <entry name="Run" type="String"><default></default></entry>
   </group>
 </kcfg>

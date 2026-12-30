@@ -15,8 +15,15 @@ const RETRY_MS = 5000;
 const TRIES = 4;
 /** Two failures within this long: Home opens as a window instead of behind the icons. */
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
-/** How long a page has to draw "Home is paused." before painting stops. */
+/** How long a page has to draw "Home is paused." before its last picture is taken, and that one to arrive. */
 const SETTLE_MS = 1000;
+const LAST_MS = 300;
+/** How long after painting starts again the page's style is touched, and how long the touch lasts: a few pictures. */
+const TOUCH_MS = 100;
+const TOUCHED_MS = 200;
+/** A second click this soon and this near is the second half of a double click, which opens an icon, not two things. */
+const TWICE_MS = 500;
+const TWICE_PIXELS = 8;
 
 /** The failures that still count at `now`, this one included. */
 function recordFailure(failures, now) {
@@ -67,6 +74,8 @@ const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width &
  * @param {(win: object) => void} deps.wire - what every second window of the app gets (links, navigation)
  * @param {(query: object) => object} deps.openFallback - the normal Home window
  * @param {(on: boolean) => void} deps.startWithComputer
+ * @param {() => boolean} deps.claim - makes this the only copy of the app that may have Home; false when another is
+ * @param {() => void} deps.refused - says that Home was not turned on because another copy runs
  * @param {() => void} deps.openBoard
  * @param {() => void} deps.quit
  * @param {() => void} deps.changed - the menu and the app's pages read the view again
@@ -81,6 +90,13 @@ function createDesktopHome(deps) {
   let windowSaid = false;
   let failures = [];
   let other = false;
+  // asked to go off: what is being tried again for Home on is dropped
+  let leaving = false;
+  // what Electron does not tell the pages: the screen is switched off
+  let screenOff = false;
+  // "Show Desktop": the windows are still there for Plasma, and hide nothing
+  let desktopShown = false;
+  let lastTap = null;
   let bridge = null;
   let tray = null;
   let signals = null;
@@ -125,19 +141,53 @@ function createDesktopHome(deps) {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   }
 
+  /** What the windows hide, as the layer last reported it; nothing with "Show Desktop". */
+  function cover(entry) {
+    if (entry.hides) entry.state.set(desktopShown ? { covered: false, fullscreen: false } : entry.hides);
+  }
+
+  /**
+   * Touches the page's style and takes the touch back. A page that stood still while it was not painted hands out its
+   * old picture until something in it is drawn anew; `invalidate` alone does not do that, and neither does a change of
+   * `:root`.
+   */
+  async function touch(win) {
+    if (win.isDestroyed()) return;
+    try {
+      const key = await win.webContents.insertCSS('body { opacity: 0.999 !important; }');
+      await wait(TOUCHED_MS);
+      if (!win.isDestroyed()) await win.webContents.removeInsertedCSS(key);
+    } catch {
+      // the page went away meanwhile
+    }
+  }
+
+  /** Lets a paused page fade its line in, takes the finished picture of it and stops painting. */
+  function settleDown(entry) {
+    const alive = () => !entry.win.isDestroyed();
+    entry.settle = timers.setTimeout(() => {
+      if (!alive()) return;
+      entry.win.webContents.invalidate();
+      void touch(entry.win);
+      entry.settle = timers.setTimeout(() => alive() && entry.win.webContents.stopPainting(), LAST_MS);
+    }, SETTLE_MS);
+  }
+
   /** Draws, or rests: covered, full screen and locked stop at once, a pause once its line is on screen. */
   function pace(entry) {
     const { win } = entry;
     if (win.isDestroyed()) return;
     timers.clearTimeout(entry.settle);
-    if (draws(entry.state.get(), paused)) {
-      if (!win.webContents.isPainting()) {
-        win.webContents.startPainting();
-        win.webContents.invalidate();
-      }
-    } else if (paused && entry.state.get().locked !== true && entry.state.get().covered !== true) {
-      entry.settle = timers.setTimeout(() => !win.isDestroyed() && win.webContents.stopPainting(), SETTLE_MS);
-    } else {
+    const state = entry.state.get();
+    const seen = !screenOff && draws(state);
+    if (seen && !win.webContents.isPainting()) {
+      win.webContents.startPainting();
+      win.webContents.invalidate();
+      timers.setTimeout(() => void touch(win), TOUCH_MS);
+    }
+    if (seen && paused) {
+      settleDown(entry);
+    } else if (!seen) {
       win.webContents.stopPainting();
     }
   }
@@ -192,6 +242,8 @@ function createDesktopHome(deps) {
     win.webContents.on('did-finish-load', () => {
       send(win, 'home-state', entry.state.get());
       send(win, 'home-desktop', view());
+      // a page loaded while Home rests has its time to draw from now on
+      if (paused) pace(entry);
     });
     win.loadFile(deps.indexFile(), { query: { home: '1', desktop: painting ? 'painting' : 'main' } });
     windows.set(display.id, entry);
@@ -224,6 +276,23 @@ function createDesktopHome(deps) {
     for (const display of displays) {
       if (!windows.has(display.id)) createWindow(display);
     }
+    bindKnown();
+  }
+
+  /**
+   * Ties each window without a name to the one the layer asks by for its screen already: the layer asks for a new name
+   * only once, so a window made again or resized would get no picture to it.
+   */
+  function bindKnown() {
+    for (const key of bridge?.screens() ?? []) {
+      const rect = screenRect(key);
+      const display = matchDisplay(rect, screen.getAllDisplays());
+      const entry = display && distance(rect, display) === 0 && windows.get(display.id);
+      if (entry && !entry.key) {
+        entry.key = key;
+        if (entry.image) bridge.setFrame(key, entry.image);
+      }
+    }
   }
 
   /** The window of the screen the layer names, tied to that name from now on. */
@@ -252,6 +321,10 @@ function createDesktopHome(deps) {
     tap(key, x, y) {
       const entry = entryFor(key);
       if (!entry || entry.win.isDestroyed()) return;
+      const twice =
+        lastTap?.key === key && now() - lastTap.at < TWICE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < TWICE_PIXELS;
+      lastTap = { key, x, y, at: now() };
+      if (twice) return;
       const rect = screenRect(key);
       const [width, height] = entry.win.getContentSize();
       const at = { x: Math.round((x * width) / rect.width), y: Math.round((y * height) / rect.height) };
@@ -274,10 +347,8 @@ function createDesktopHome(deps) {
     windows(key, { area, windows: open }) {
       const entry = entryFor(key);
       if (!entry) return;
-      entry.state.set({
-        covered: isCovered(open, area),
-        fullscreen: open.some((window) => window.fullscreen === true),
-      });
+      entry.hides = { covered: isCovered(open, area), fullscreen: open.some((window) => window.fullscreen === true) };
+      cover(entry);
     },
   };
 
@@ -300,7 +371,7 @@ function createDesktopHome(deps) {
     }
   }
 
-  const running = () => Boolean(bridge) && (status === 'starting' || status === 'on');
+  const running = () => !leaving && Boolean(bridge) && (status === 'starting' || status === 'on');
 
   const onDisplays = () => {
     queue = queue.then(async () => {
@@ -337,10 +408,10 @@ function createDesktopHome(deps) {
     failures = recordFailure(failures, now());
     tearDown();
     queue = queue.then(async () => {
-      if (!active()) return;
+      if (leaving || !active()) return;
       if (failures.length < 2) {
         await wait(RETRY_MS);
-        if (active()) await attach();
+        if (!leaving && active()) await attach();
         return;
       }
       await detach();
@@ -395,7 +466,17 @@ function createDesktopHome(deps) {
     tray ??= deps.createTray(actions);
     tray.show(paused);
     if (!signals) {
-      signals = deps.createSignals((change) => common.set(change));
+      signals = deps.createSignals(({ screenOff: off, desktopShown: shown, ...change }) => {
+        if (off !== undefined && off !== screenOff) {
+          screenOff = off;
+          for (const entry of windows.values()) pace(entry);
+        }
+        if (shown !== undefined) {
+          desktopShown = shown;
+          for (const entry of windows.values()) cover(entry);
+        }
+        common.set(change);
+      });
       signals.start();
     }
   }
@@ -405,6 +486,8 @@ function createDesktopHome(deps) {
     tray = null;
     signals?.stop();
     signals = null;
+    screenOff = false;
+    desktopShown = false;
     common.reset();
   }
 
@@ -416,6 +499,8 @@ function createDesktopHome(deps) {
         if (hasSaved()) await detach();
         return;
       }
+      // the entry names the program it starts, which may have moved since it was written
+      if (settings().startWithComputer) deps.startWithComputer(true);
       arm();
       await attach();
     });
@@ -423,8 +508,14 @@ function createDesktopHome(deps) {
   }
 
   function turnOn() {
+    leaving = false;
     queue = queue.then(async () => {
       if (!supported() || status !== 'off') return;
+      if (!deps.claim()) {
+        deps.refused();
+        changed();
+        return;
+      }
       const first = deps.read().homeIntroduced !== true;
       deps.save({ ...prefs.homeChange(deps.read(), { on: true, startWithComputer: true }), homeIntroduced: true });
       deps.startWithComputer(true);
@@ -438,6 +529,7 @@ function createDesktopHome(deps) {
   }
 
   function turnOff() {
+    leaving = true;
     queue = queue.then(async () => {
       if (!active()) return;
       deps.save(prefs.homeChange(deps.read(), { on: false, startWithComputer: false }));
@@ -481,10 +573,15 @@ function createDesktopHome(deps) {
 
   async function refreshOtherWallpaper() {
     if (!supported()) return false;
+    let found = false;
     try {
-      other = await layer.otherWallpaper();
+      found = await layer.otherWallpaper();
     } catch {
-      other = false;
+      // Plasma does not say: nothing to warn about
+    }
+    if (found !== other) {
+      other = found;
+      changed();
     }
     return other;
   }

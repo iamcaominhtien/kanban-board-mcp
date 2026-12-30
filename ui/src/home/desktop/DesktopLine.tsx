@@ -10,6 +10,8 @@ export const OFFLINE_AFTER_MS = 10_000;
 interface Props {
   /** The left edge of the board, in board pixels. */
   left: number;
+  /** Stands in the middle of the top instead: the desktop's icons lie over the left corner. */
+  middle?: boolean;
   view: DesktopView | null;
   /** The server does not answer. */
   lost: boolean;
@@ -31,12 +33,24 @@ function useLong(lost: boolean): [boolean, () => void] {
   return [long, () => setRound((n) => n + 1)];
 }
 
-function News({ left, alert, children }: { left: number; alert?: boolean; children: ReactNode }) {
+interface NewsProps {
+  /** Where the line starts, in board pixels; `null` for the middle. */
+  left: number | null;
+  alert?: boolean;
+  children: ReactNode;
+}
+
+function News({ left, alert, children }: NewsProps) {
   const Tag = alert ? 'div' : 'output';
   const ref = useRef<HTMLDivElement & HTMLOutputElement>(null);
   useLeave(ref);
   return (
-    <Tag ref={ref} className="hello hello-news" role={alert ? 'alert' : undefined} style={{ left }}>
+    <Tag
+      ref={ref}
+      className={left === null ? 'hello hello-news is-middle' : 'hello hello-news'}
+      role={alert ? 'alert' : undefined}
+      style={left === null ? undefined : { left }}
+    >
       {children}
     </Tag>
   );
@@ -49,15 +63,16 @@ function Ok({ onClick }: { onClick: () => void }) {
     button.current?.focus();
   }, []);
   return (
-    <button ref={button} type="button" onClick={onClick}>
+    <button ref={button} type="button" onClick={onClick} onKeyDown={(event) => event.key === 'Escape' && onClick()}>
       OK
     </button>
   );
 }
 
 /** The most pressing line about the desktop, or nothing. */
-export function DesktopLine({ left, view, lost, offline, onRetry }: Props) {
+export function DesktopLine({ left: edge, middle, view, lost, offline, onRetry }: Props) {
   const [long, again] = useLong(lost);
+  const left = middle ? null : edge;
   const desktop = window.electronAPI?.homeDesktop;
   const ok = () => desktop?.acknowledge();
   // one key for each line: a new one comes while the old one fades

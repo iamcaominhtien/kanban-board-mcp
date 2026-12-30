@@ -10,6 +10,7 @@ const { createHomeState, draws, coveredArea, isCovered, UNKNOWN } = require('../
 const lifecycle = require('../home-lifecycle');
 const { trayTemplate, createHomeTray } = require('../home-tray');
 const { createMonitorReader, readInhibited, createLinuxSignals } = require('../home-signals');
+const { writePreferences } = require('../main-helpers');
 
 test('the preference is off for a new install and for anything that cannot be read', () => {
   const off = { on: false, displays: 'main', startWithComputer: false };
@@ -30,7 +31,7 @@ test('a change of the preference keeps the keys this version does not know', () 
 });
 
 test('only whole entries of saved wallpapers are put back', () => {
-  const saved = [{ screen: 0, plugin: 'org.kde.image' }, { screen: '1', plugin: 'x' }, { screen: 2 }, null];
+  const saved = [{ id: 1, plugin: 'org.kde.image' }, { id: '2', plugin: 'x' }, { id: 3 }, null];
   assert.deepStrictEqual(prefs.savedWallpapers({ homeKde: { saved } }), [saved[0]]);
   assert.deepStrictEqual(prefs.savedWallpapers({}), []);
 });
@@ -135,7 +136,7 @@ test('the second start is refused only while the lock is held', () => {
 
 test('starting with the computer writes an autostart entry on Linux, for this user only, and removes it', () => {
   const configHome = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-autostart-'));
-  const file = path.join(configHome, 'autostart', 'kanban-board.desktop');
+  const file = path.join(configHome, 'autostart', 'kanban-board-home.desktop');
   const command = ['/opt/My Apps/Kanban $1.AppImage', '--user-data-dir=/tmp/50%'];
   lifecycle.setStartWithComputer({ platform: 'linux', on: true, command, configHome });
   const entry = fs.readFileSync(file, 'utf8');
@@ -238,4 +239,53 @@ test('the Linux signals give battery, lock and remote session, and say nothing t
     signals.stop();
     assert.deepStrictEqual(Object.keys(listeners), []);
   }
+});
+
+test('the Linux signals tell a screen switched off, asking while they run', () => {
+  const told = [];
+  const ticks = new Set();
+  let monitor = 'Monitor is On';
+  const processes = {
+    spawn: () => ({ on() {}, kill() {}, stdout: { setEncoding() {}, on() {} } }),
+    execFile: (file, args, options, done) => done(null, file === 'xset' ? `DPMS is Enabled\n  ${monitor}\n` : ''),
+  };
+  const powerMonitor = { isOnBatteryPower: () => false, getSystemIdleState: () => 'active', on() {}, removeListener() {} };
+  const timers = { setInterval: (fn) => (ticks.add(fn), fn), clearInterval: (fn) => ticks.delete(fn) };
+  const signals = createLinuxSignals({ set: (c) => told.push(c), powerMonitor, processes, env: { DISPLAY: ':0' }, timers });
+  signals.start();
+  for (const [state, heard] of [
+    ['Monitor is Off', [{ screenOff: true }]],
+    // still off: nothing new to say
+    ['Monitor is in Standby', []],
+    ['Monitor is On', [{ screenOff: false }]],
+  ]) {
+    told.length = 0;
+    monitor = state;
+    for (const tick of ticks) tick();
+    assert.deepStrictEqual(told, heard, state);
+  }
+  signals.stop();
+  assert.strictEqual(ticks.size, 0);
+});
+
+test('a preference is written whole or not at all', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-preferences-'));
+  const file = path.join(root, 'preferences.json');
+  assert.strictEqual(writePreferences(file, { a: 1 }), true);
+  const before = path.join(root, 'before');
+  fs.linkSync(file, before);
+  assert.strictEqual(writePreferences(file, { a: 2 }), true);
+  // replaced, not written over: a write cut short leaves the old file
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(before, 'utf8')), { a: 1 });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { a: 2 });
+  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['before', 'preferences.json']);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('the Linux signals tell "Show Desktop" of KWin', () => {
+  const told = [];
+  const read = createMonitorReader((change) => told.push(change));
+  read('signal time=1 sender=:1.0 -> destination=(null destination) serial=1 path=/KWin; interface=org.kde.KWin; member=showingDesktopChanged');
+  read('   boolean true');
+  assert.deepStrictEqual(told, [{ desktopShown: true }]);
 });

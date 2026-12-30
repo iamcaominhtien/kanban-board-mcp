@@ -40,7 +40,7 @@ function fakeTimers() {
   };
 }
 
-function world({ preferences = {}, displays = [display(1, 0)], failing = false, supported = true } = {}) {
+function world({ preferences = {}, displays = [display(1, 0)], failing = false, supported = true, claimed = false } = {}) {
   const timers = fakeTimers();
   const log = [];
   const stored = { ...preferences };
@@ -68,6 +68,9 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
         startPainting: () => (contents.painting = true),
         stopPainting: () => (contents.painting = false),
         invalidate: () => {},
+        styles: [],
+        insertCSS: async () => contents.styles.push('touched'),
+        removeInsertedCSS: async () => contents.styles.push('put back'),
       });
       this.webContents = contents;
       windows.push(this);
@@ -114,8 +117,11 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
     screen,
     layer: supported ? layer : null,
     createBridge: (on) => {
+      // as the real one: it remembers the screens that asked
+      const known = new Set();
       const bridge = {
-        on,
+        on: { ...on, screen: (name) => (known.add(name), on.screen(name)) },
+        screens: () => [...known],
         frames: [],
         listen: async () => `http://bridge/${bridges.length}`,
         setFrame: (key, image) => bridge.frames.push([key, image]),
@@ -139,6 +145,8 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
     wire: () => {},
     openFallback: (query) => log.push(`fallback ${JSON.stringify(query)}`),
     startWithComputer: (on) => log.push(`start with the computer ${on}`),
+    claim: () => !claimed,
+    refused: () => log.push('refused'),
     openBoard: () => log.push('board'),
     quit: () => log.push('quit'),
     changed: () => world_.told.push(world_.home?.view().status),
@@ -337,7 +345,7 @@ test('a start with Home on brings it back; with Home off a wallpaper left by a c
   await on.home.start();
   assert.strictEqual(on.bridges.length, 1);
 
-  const off = world({ preferences: { homeKde: { saved: [{ screen: 0, plugin: 'org.kde.image' }] } } });
+  const off = world({ preferences: { homeKde: { saved: [{ id: 1, plugin: 'org.kde.image' }] } } });
   await off.home.start();
   assert.deepStrictEqual(off.log, ['detach']);
   assert.strictEqual(off.tray, null);
@@ -347,7 +355,7 @@ test('at quit the wallpaper goes back at once, and Home stays on for the next st
   const w = world();
   await w.home.turnOn();
   await ask(w);
-  w.stored.homeKde = { saved: [{ screen: 0, plugin: 'org.kde.image' }] };
+  w.stored.homeKde = { saved: [{ id: 1, plugin: 'org.kde.image' }] };
   w.home.shutdown();
   assert.ok(w.log.includes('detachSync'));
   assert.strictEqual(w.stored.home.on, true);
@@ -393,4 +401,197 @@ test('an empty first picture is not passed on, and a new one is asked for', asyn
   webContents.emit('paint', {}, {}, empty);
   assert.deepStrictEqual(w.bridges[0].frames, []);
   assert.strictEqual(asked, 1);
+});
+
+const painted = (win) => win.webContents.emit('paint', {}, {}, `picture of ${win.query.desktop}`);
+
+test('with another copy of the app running Home is not turned on, and nothing is touched', async () => {
+  const w = world({ claimed: true });
+  await w.home.turnOn();
+  assert.deepStrictEqual(w.log, ['refused']);
+  assert.deepStrictEqual(w.stored, {});
+  assert.strictEqual(w.windows.length, 0);
+});
+
+test('a window made again for a changed screen goes on sending its pictures', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  // Plasma knows this screen already: it will not ask for it anew
+  w.screen.displays = [display(1, 0, 800, 600, 2)];
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[0], ['scaleFactor']);
+  await w.timers.pass(0);
+  assert.strictEqual(w.windows.length, 2);
+  painted(w.windows[1]);
+  assert.deepStrictEqual(w.bridges[0].frames.at(-1), ['0,0,800,600', 'picture of main']);
+});
+
+test('a resized screen is tied to the name Plasma asks by, whichever hears of the change first', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const [win] = w.windows;
+  painted(win);
+  // Plasma first: it asks for the new size while the app still has the old one
+  w.screen.displays = [display(1, 0, 1024, 768)];
+  w.bridges[0].on.screen('0,0,1024,768');
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[0], ['bounds']);
+  await w.timers.pass(0);
+  w.bridges[0].frames.length = 0;
+  painted(win);
+  assert.deepStrictEqual(w.bridges[0].frames, [['0,0,1024,768', 'picture of main']]);
+});
+
+test('paused and then uncovered, or on a new screen, Home still draws its paused line before it rests', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  const area = { x: 0, y: 0, width: 800, height: 560 };
+  w.bridges[0].on.windows('0,0,800,600', { area, windows: [area] });
+  w.actions.pause();
+  assert.strictEqual(contents.painting, false);
+  w.bridges[0].on.windows('0,0,800,600', { area, windows: [] });
+  assert.strictEqual(contents.painting, true);
+  await w.timers.pass(2000);
+  assert.strictEqual(contents.painting, false);
+
+  w.screen.displays = [display(1, 0), display(2, 800)];
+  w.screen.emit('display-added');
+  await w.timers.pass(0);
+  const added = w.windows.at(-1).webContents;
+  // its page takes a while to load: the wait begins then
+  await w.timers.pass(5000);
+  added.painting = false;
+  added.emit('did-finish-load');
+  assert.strictEqual(added.painting, true);
+  await w.timers.pass(2000);
+  assert.strictEqual(added.painting, false);
+});
+
+test('turning Home off does not wait for the retries of a Plasma that is away', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.layer.fails = true;
+  w.screen.emit('display-added');
+  await w.timers.pass(0);
+  const off = w.home.turnOff();
+  await w.timers.pass(RETRY_MS);
+  await off;
+  assert.strictEqual(w.home.view().status, 'off');
+  assert.strictEqual(w.log.filter((line) => line.startsWith('attach')).length, 2);
+});
+
+test('a start with "Start with the computer" on writes the entry again, so it names this program', async () => {
+  const w = world({ preferences: { home: { on: true, startWithComputer: true } } });
+  await w.home.start();
+  assert.ok(w.log.includes('start with the computer true'));
+  const off = world({ preferences: { home: { on: true, startWithComputer: false } } });
+  await off.home.start();
+  assert.ok(!off.log.some((line) => line.startsWith('start with the computer')));
+});
+
+test('a double click is one click on the page', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const { input } = w.windows[0].webContents;
+  const downs = () => input.filter((e) => e.type === 'mouseDown').length;
+  w.bridges[0].on.tap('0,0,800,600', 10, 20);
+  await w.timers.pass(150);
+  w.bridges[0].on.tap('0,0,800,600', 12, 21);
+  assert.strictEqual(downs(), 1);
+  w.bridges[0].on.tap('0,0,800,600', 300, 20);
+  assert.strictEqual(downs(), 2);
+  await w.timers.pass(600);
+  w.bridges[0].on.tap('0,0,800,600', 300, 20);
+  assert.strictEqual(downs(), 3);
+});
+
+test('the pages are told when what draws the wallpaper is found to have changed', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.told.length = 0;
+  await w.home.refreshOtherWallpaper();
+  assert.strictEqual(w.told.length, 1);
+  await w.home.refreshOtherWallpaper();
+  assert.strictEqual(w.told.length, 1);
+});
+
+test('a screen that is off draws nothing, and what the pages hear is as before', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  w.signal({ screenOff: true });
+  assert.strictEqual(contents.painting, false);
+  assert.ok(!('screenOff' in w.home.state(contents)));
+  w.signal({ screenOff: false });
+  assert.strictEqual(contents.painting, true);
+});
+
+test('with "Show Desktop" the windows hide nothing, until they come back', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  const area = { x: 0, y: 0, width: 800, height: 560 };
+  const windows = [{ ...area, fullscreen: true }];
+  w.bridges[0].on.windows('0,0,800,600', { area, windows });
+  assert.strictEqual(contents.painting, false);
+  w.signal({ desktopShown: true });
+  assert.strictEqual(contents.painting, true);
+  assert.deepStrictEqual([w.home.state(contents).covered, w.home.state(contents).fullscreen], [false, false]);
+  assert.ok(!('desktopShown' in w.home.state(contents)));
+  // what Plasma says meanwhile counts once the windows are back
+  w.bridges[0].on.windows('0,0,800,600', { area, windows });
+  assert.strictEqual(contents.painting, true);
+  w.signal({ desktopShown: false });
+  assert.strictEqual(contents.painting, false);
+});
+
+test('before a paused Home rests, the finished picture of its line is asked for', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  const calls = [];
+  contents.invalidate = () => calls.push('invalidate');
+  contents.stopPainting = () => (calls.push('stop'), (contents.painting = false));
+  w.actions.pause();
+  await w.timers.pass(2000);
+  // the first picture after painting starts again holds the line not yet faded in
+  assert.deepStrictEqual(calls, ['invalidate', 'stop']);
+});
+
+test('a picture painted again after a rest has its style touched, or it would be the old one', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  const area = { x: 0, y: 0, width: 800, height: 560 };
+  const report = (windows) => w.bridges[0].on.windows('0,0,800,600', { area, windows });
+  report([area]);
+  await w.timers.pass(1000);
+  contents.styles.length = 0;
+  report([]);
+  // the touch has to last past a picture: taken back at once it changes nothing
+  await w.timers.pass(150);
+  assert.deepStrictEqual(contents.styles, ['touched']);
+  await w.timers.pass(850);
+  assert.deepStrictEqual(contents.styles, ['touched', 'put back']);
+  // and once more for the finished picture of the paused line
+  w.actions.pause();
+  contents.styles.length = 0;
+  await w.timers.pass(2000);
+  assert.deepStrictEqual(contents.styles, ['touched', 'put back']);
+  // a window already gone is left alone
+  report([area]);
+  report([]);
+  w.home.shutdown();
+  contents.styles.length = 0;
+  await w.timers.pass(1000);
+  assert.deepStrictEqual(contents.styles, []);
 });
