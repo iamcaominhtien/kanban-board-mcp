@@ -387,7 +387,10 @@ const home = createHomeWindow({
   wire: (win) => wireHomeWindow?.(win),
   getMain: () => mainWindow,
   createMain: () => createWindow(),
-  send: (message) => sendToPage(message),
+  send: (message) => {
+    sendToPage(message);
+    desktopHome?.raise();
+  },
   hears: (sender) => Boolean(desktopHome?.owns(sender)),
 });
 ipcMain.on('home-action', (event, action) => home.ask(event, action));
@@ -515,12 +518,20 @@ ipcMain.on('app-state', (_event, state) => {
   }
 });
 
+async function startHome() {
+  await launchBackend();
+  desktopHome.start();
+}
+
 // ── Home on the desktop ─────────────────────────────────────────────────────────────────────────────────────────
 // home.js decides; this part gives it the app's windows, the tray and the system, and hears the pages.
 
 /** The app's window, shown and in front; made again when it is closed. */
 function showBoard() {
-  if (!mainWindow || mainWindow.isDestroyed()) return void createWindow();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -883,7 +894,7 @@ if (exportArgs) {
     createWindow({ hidden: lifecycle.startsHidden({ argv: process.argv, homeOn: desktopHome.active() }) });
 
     // it catches its own errors and shows them in the window; Home comes back either way, so the tray is there
-    void launchBackend().then(() => desktopHome.start());
+    void startHome();
 
     app.on('activate', () => {
       // Home alone is not the app: a click on the dock icon brings the app's window back

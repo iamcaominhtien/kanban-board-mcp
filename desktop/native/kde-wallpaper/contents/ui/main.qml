@@ -44,6 +44,7 @@ Rectangle {
             }
             var answer = JSON.parse(request.responseText);
             misses = 0;
+            if (answer.raise) raise(answer.raise);
             if (answer.frame > frame) load(answer.frame);
             else next();
         };
@@ -79,6 +80,17 @@ Rectangle {
         first.visible = !secondShown;
         second.visible = secondShown;
         next();
+    }
+
+    // Brings up the app's window, as a click on it in the task bar does: under Wayland the app may not do that itself.
+    function raise(pid) {
+        for (var i = 0; i < every.count; i++) {
+            var at = every.makeModelIndex(i);
+            if (every.data(at, TaskManager.AbstractTasksModel.AppPid) === pid) {
+                every.requestActivate(at);
+                return;
+            }
+        }
     }
 
     function post(path, body) {
@@ -171,6 +183,11 @@ Rectangle {
         virtualDesktop: desktops.currentDesktop
         filterByActivity: true
         activity: activities.currentActivity
+        groupMode: TaskManager.TasksModel.GroupDisabled
+    }
+    // every window, also on another desktop or screen: the one to bring up may be anywhere
+    TaskManager.TasksModel {
+        id: every
         groupMode: TaskManager.TasksModel.GroupDisabled
     }
     Instantiator {

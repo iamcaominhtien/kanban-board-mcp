@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Answers } from './answers';
 import type { CastState, Sheet } from './cast';
 import { compose } from './compose';
+import { boxOf } from '../layout';
+import { sizes } from '../useSized';
 
 const FILES = import.meta.glob<string>('../assets/characters/*.webp', {
   eager: true,
@@ -18,6 +20,22 @@ const file = (sheet: Sheet, state: CastState, what: 'art' | 'mask') =>
  * stay only while more are on screen.
  */
 export const KEPT = 24;
+
+/** The largest a character is drawn, in board pixels (`RestingTeams`); a face shows less of a frame no larger. */
+const LARGEST = 166;
+/** The height of a frame in the files. */
+const FRAME = 320;
+
+/**
+ * The tallest a frame is drawn on this screen, in its own pixels: behind the icons the sheets are made that small.
+ * `undefined` where they keep the size of their files.
+ */
+export function frameHeight(): number | undefined {
+  if (!sizes()) return undefined;
+  const zoom = window.electronAPI?.getZoomFactor?.() ?? 1;
+  const board = boxOf(window.innerWidth, window.innerHeight, zoom).zoom;
+  return Math.min(FRAME, Math.ceil(LARGEST * board * (window.devicePixelRatio || 1)));
+}
 
 interface Entry {
   url: Promise<string>;
@@ -46,17 +64,19 @@ export function blockSheets(how: typeof blocked) {
   blocked = how;
 }
 
-function drawn(sheet: Sheet, state: CastState, color: string): Promise<string> {
+function drawn(sheet: Sheet, state: CastState, color: string, frame?: number): Promise<string> {
   if (blocked === 'hang') return new Promise(() => undefined);
   if (blocked === 'fail') return Promise.reject(new Error('blocked'));
-  return compose(file(sheet, state, 'art'), file(sheet, state, 'mask'), color);
+  const art = file(sheet, state, 'art');
+  const mask = file(sheet, state, 'mask');
+  return frame ? compose(art, mask, color, frame) : compose(art, mask, color);
 }
 
-function take(sheet: Sheet, state: CastState, color: string): [Entry, () => void] {
-  const key = `${sheet}_${state}_${color}`;
+function take(sheet: Sheet, state: CastState, color: string, frame?: number): [Entry, () => void] {
+  const key = `${sheet}_${state}_${color}_${frame ?? FRAME}`;
   let entry = kept.get(key);
   if (entry) kept.delete(key);
-  else entry = { url: drawn(sheet, state, color), users: 0 };
+  else entry = { url: drawn(sheet, state, color, frame), users: 0 };
   // the last used one is last in the map
   kept.set(key, entry);
   entry.users += 1;
@@ -86,6 +106,8 @@ export interface Loaded {
   failed: boolean;
   /** What `url` shows: the last sheet stays while another loads. */
   state: CastState;
+  /** Which picture `url` is: it changes with the role, the state and the colour, not with the size it is made at. */
+  of: string;
 }
 
 /**
@@ -102,8 +124,9 @@ export function useSheet(
   reading: string,
   answers?: Answers,
 ): Loaded {
+  const frame = frameHeight();
   const key = `${sheet}_${state}_${color}`;
-  const [found, setFound] = useState<Loaded & { key: string }>({ key, url: null, failed: false, state });
+  const [found, setFound] = useState<Loaded & { key: string }>({ key, of: key, url: null, failed: false, state });
   const [seen, setSeen] = useState(reading);
   const [again, setAgain] = useState(0);
   if (seen !== reading) {
@@ -125,20 +148,20 @@ export function useSheet(
     if (!wanted) return undefined;
     let live = true;
     let handedOn = false;
-    const [entry, done] = take(sheet, state, color);
+    const [entry, done] = take(sheet, state, color, frame);
     const show = (url: string | null) => {
       if (!live) return;
       handedOn = true;
       shown.current?.();
       shown.current = done;
-      setFound({ key, url, failed: url === null, state });
+      setFound({ key, of: key, url, failed: url === null, state });
     };
     entry.url.then(show, () => show(null));
     return () => {
       live = false;
       if (!handedOn) done();
     };
-  }, [sheet, state, color, key, wanted, again]);
+  }, [sheet, state, color, key, wanted, again, frame]);
   if (found.key === key || found.url) return found;
-  return { url: null, failed: false, state };
+  return { url: null, failed: false, state, of: key };
 }

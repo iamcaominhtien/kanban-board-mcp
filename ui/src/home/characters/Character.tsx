@@ -195,7 +195,7 @@ function useFigure({ role, team, state, size, subject }: CharacterProps) {
   const changedAt = (calm ? eventAt : seen?.changedAt) ?? 0;
   const moving = usePlace(wants && url ? id : null, subject, changedAt) && wants;
   if (moving !== running) setRunning(moving);
-  const turn = useTurn(url && `${loaded.state} ${url}`, shown.role);
+  const turn = useTurn(url && loaded.of, shown.role);
   return {
     face,
     calm,

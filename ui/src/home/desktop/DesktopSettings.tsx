@@ -27,14 +27,16 @@ export function DesktopSettings({ view: forced }: Props) {
       setBusy(false);
     }
   };
-  const turn = (on: boolean) => {
-    if (on && !view.introduced) setAsking(true);
-    else void set({ on });
+  // the first time the question stands before it
+  const turnOn = () => {
+    if (view.introduced) void set({ on: true });
+    else setAsking(true);
   };
+  const turnOff = () => void set({ on: false });
   return (
     <SettingsCard title={WORDS.name} setting="home-desktop">
       <SettingRow title={WORDS.name} hint={WORDS.help}>
-        <Switch on={view.on} label={WORDS.name} disabled={busy} onChange={turn} />
+        <Switch on={view.on} label={WORDS.name} disabled={busy} onChange={(on) => (on ? turnOn() : turnOff())} />
       </SettingRow>
       {view.otherWallpaper && (
         <p role="alert" className="home-note home-note-bad">

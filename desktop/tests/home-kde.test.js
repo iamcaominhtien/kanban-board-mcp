@@ -313,6 +313,29 @@ test('the bridge answers only who knows its word, and takes only its reports', a
   await assert.rejects(post('tap', 'x'.repeat(70_000)));
 });
 
+test('a layer is told once to bring a window up: at once when it is waiting, else with its next question', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const bridge = createBridge({ screen() {} }, { waitMs: 50 });
+  t.after(() => bridge.close());
+  const url = await bridge.listen();
+  const next = () => fetch(`${url}/next?screen=0,0,800,600&after=0`).then((r) => r.json());
+  assert.deepStrictEqual(await next(), { frame: 0 });
+
+  const waiting = next();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  bridge.raise(42);
+  assert.deepStrictEqual(await waiting, { frame: 0, raise: 42 });
+  assert.deepStrictEqual(await next(), { frame: 0 });
+
+  bridge.raise(42);
+  assert.deepStrictEqual(await next(), { frame: 0, raise: 42 });
+
+  // a layer that comes back long after the click brings nothing up
+  bridge.raise(42);
+  t.mock.timers.tick(6000);
+  assert.deepStrictEqual(await next(), { frame: 0 });
+});
+
 test('a wallpaper that cannot be saved is not replaced', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-layer-'));
   const plasma = fakePlasma([{ id: 1, screen: 0, plugin: 'org.kde.image' }]);

@@ -1,7 +1,12 @@
 // What the page hears on the `home-state` channel, and when Home draws. A value the system does not give is `null`;
 // B7b, B13 and B14 read the same channel, so the names and the types stay.
 
-/** A system that tells nothing: macOS and Windows until B17 and B19. */
+/**
+ * A system that tells nothing: macOS and Windows until B17 and B19.
+ *
+ * @type {Readonly<Record<'covered' | 'fullscreen' | 'sharing' | 'focus' | 'locked' | 'battery', boolean | null>
+ *   & { unlockedAt: number | null }>}
+ */
 const UNKNOWN = Object.freeze({
   covered: null,
   fullscreen: null,
