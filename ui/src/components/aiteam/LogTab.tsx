@@ -350,7 +350,12 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   const online = useOnline();
   const pages = useLogPages(projectId, filters);
   const head = useLogHead(projectId, filters);
-  const entries = pages.data?.pages.flatMap((p) => p.entries) ?? [];
+  // how a line ended follows the newest answer; nothing on the screen moves for it
+  const ends = new Map(head.data?.entries.map((e) => [e.id, e.ending]));
+  const entries = (pages.data?.pages.flatMap((p) => p.entries) ?? []).map((e) => ({
+    ...e,
+    ending: ends.get(e.id) ?? e.ending,
+  }));
   const you = pages.data?.pages[0]?.you ?? '';
   const top = pages.data?.pages[0]?.entries[0]?.seq ?? 0;
   const waiting = pages.data ? (head.data?.entries ?? []).filter((e) => e.seq > top).length : 0;

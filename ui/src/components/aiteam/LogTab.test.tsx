@@ -347,4 +347,36 @@ describe('the Log tab', () => {
     expect(client.getQueryState(logKeys.pages('p1', {}))?.isInvalidated).toBe(false);
     expect(client.getQueryState(logKeys.head('p1', {}))?.isInvalidated).toBe(true);
   });
+
+  it('lets "Put back" win over an Undo that seemed to fail', async () => {
+    const state: Server = { entries: [priority], full: priority };
+    mount(state);
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    http.post.mockImplementation(() => {
+      state.full = { ...priority, canUndo: false, undoWhy: 'already_undone' };
+      serve(state);
+      return Promise.reject(new Error('the answer was lost'));
+    });
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(undo.getAttribute('aria-disabled')).toBe('false'));
+    fireEvent.click(undo);
+    expect(await screen.findByText('Put back.')).toBeTruthy();
+    expect(screen.queryByText(/Couldn’t undo this/)).toBeNull();
+  });
+
+  it('shows how a line ended by the newest answer', async () => {
+    const running = entry(2, { ending: 'at_work' });
+    const state: Server = { entries: [running] };
+    serve(state);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <LogTab projectId="p1" onOpenTicket={openTicket} />
+      </QueryClientProvider>,
+    );
+    await screen.findAllByTestId('log-line');
+    state.entries = [{ ...running, ending: 'done' }];
+    await client.invalidateQueries({ queryKey: ['ailog', 'head'] });
+    await waitFor(() => expect(lines()[0]).toContain('Done'));
+  });
 });

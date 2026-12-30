@@ -296,6 +296,9 @@
     padding-left: 0;
     padding-right: 0;
   }
+  .at-root:has(> .lg) > .at-head {
+    padding: 0 28px;
+  }
 }
 @container (max-width: 820px) {
   .lg-cols {

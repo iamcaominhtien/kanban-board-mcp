@@ -287,8 +287,9 @@ export function LogEntryCard(props: Props) {
   const { who, did, face } = words;
   // a change on a ticket that is gone cannot be put back
   const undoable = full.actionId && full.undoWhy !== 'already_undone' && !full.ticketGone && !said?.kept;
-  // said again when the entry is opened later, or when somebody else put it back
-  const answer = said ?? (full.undoWhy === 'already_undone' ? { text: PUT_BACK, bad: false } : undefined);
+  // said again when the entry is opened later or somebody else put it back; it wins over an Undo that seemed to fail
+  const putBack = full.undoWhy === 'already_undone' && !said?.kept && (!said || said.bad);
+  const answer = putBack ? { text: 'Put back.', bad: false } : said;
   const undoRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   // once the answer is there the focus goes to "Undo" when it can be pressed, else to "Close"
