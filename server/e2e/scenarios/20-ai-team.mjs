@@ -644,7 +644,7 @@ export default {
       const a = p.getByRole('complementary', { name: 'Board AI' });
       await a.getByText(/online/).waitFor();
       await a.getByRole('tab', { name: 'This project' }).and(p.locator('[aria-selected="true"]')).waitFor();
-      await a.getByRole('button', { name: 'What should I pick up next?' }).waitFor();
+      await a.getByRole('button', { name: 'What should I do first today?' }).waitFor();
       await a.getByRole('textbox', { name: 'Ask the Board AI' }).fill('What is overdue?');
       await a.getByRole('button', { name: 'Send' }).click();
       await a.getByText('Nothing is overdue.').waitFor({ timeout: 40000 });

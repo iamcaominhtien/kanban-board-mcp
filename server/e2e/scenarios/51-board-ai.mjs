@@ -1,3 +1,4 @@
+import { boardAskSteps } from '../lib/boardAsk.mjs';
 import { closeTicket, ensureProject, openTicket } from '../lib/ui.mjs';
 
 // Board AI makes its round by itself: before the first round the panel says when it comes; the full round is set to
@@ -424,5 +425,7 @@ export default {
       const kept = await log.getByRole('textbox', { name: 'Ticket' }).inputValue();
       if (kept !== ids.shared) throw new Error('the filter is gone: ' + JSON.stringify([kept, ids.shared, p.url()]));
     });
+
+    await boardAskSteps(s, { ids, api, base });
   },
 };

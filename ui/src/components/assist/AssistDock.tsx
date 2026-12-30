@@ -6,6 +6,7 @@ import { useDocsTree } from '../../api/docs';
 import type { AssistScope, AssistState, Chat } from '../../types/assist';
 import { useAssist } from './AssistContext';
 import { AnswerBlock } from './AnswerBlock';
+import { HeldNote, useHeld } from './askState';
 import { BoardAiAvatar, dayOrTime } from './assistUi';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelResizer, panelSizing } from '../PanelResizer';
@@ -23,6 +24,8 @@ const SCOPES: { key: AssistScope; label: string; reads: string; size: string; wa
 ];
 
 const SUGGESTIONS = ['Who’s blocked this week?', 'What changed since Monday?'];
+/** The two questions Board AI's chat about the board offers to start with. */
+const BOARD_QUESTIONS = ['What did the teams do last night?', 'What should I do first today?'];
 
 /** G1 and A5: Claude Code is missing, so the Board AI cannot answer. The server says why and what to do. */
 export function ClaudeCodeMissing({ state }: { state: AssistState }) {
@@ -157,6 +160,99 @@ function History({
   );
 }
 
+/** What an empty chat shows: what can be asked, and a few questions to start with. */
+function Welcome({
+  scope,
+  about,
+  docTitle,
+  emptyBoard,
+  held,
+  onAsk,
+  onClose,
+}: Readonly<{
+  scope: AssistScope;
+  /** The ticket or the project the chat is about. */
+  about: string;
+  /** The title of the project's first page, for the chat of a page. */
+  docTitle: string | undefined;
+  emptyBoard: boolean;
+  /** Nothing can be asked now: no question to start with is offered. */
+  held: boolean;
+  onAsk: (question: string) => void;
+  onClose: () => void;
+}>) {
+  const onBoard = scope === 'project' || scope === 'all';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="assist-welcome">
+      <BoardAiAvatar size={38} />
+      {onBoard ? (
+        <p className="as-welcome-words">Ask what happened, what to do first, or why something changed.</p>
+      ) : (
+        <>
+          <div style={{ fontSize: 17, fontWeight: 700 }}>Ask about {about}</div>
+          <div className="ai-hint" style={{ fontSize: 13 }}>
+            I read tickets, comments and docs you can see. I do what can be undone at once and tell you what I did; for
+            anything hard to undo I ask you a question.
+          </div>
+        </>
+      )}
+      {emptyBoard && (
+        <div className="as-tile" data-testid="assist-empty-board">
+          <div className="as-tile-title">Nothing to analyse yet</div>
+          <div className="ai-hint">This project has no tickets. Chat can still help you start.</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="ai-btn ai-btn-primary ai-btn-sm"
+              disabled={held}
+              onClick={() => onAsk('Create a first ticket for this project.')}
+            >
+              Ask for a first ticket
+            </button>
+            <button type="button" className="ai-btn ai-btn-sm" onClick={onClose}>
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
+      {!emptyBoard && !held && <Starters scope={scope} docTitle={docTitle} onAsk={onAsk} />}
+    </div>
+  );
+}
+
+/** The questions to start with, by what the chat is about. */
+function Starters({
+  scope,
+  docTitle,
+  onAsk,
+}: Readonly<{ scope: AssistScope; docTitle: string | undefined; onAsk: (question: string) => void }>) {
+  let questions = BOARD_QUESTIONS;
+  if (scope === 'ticket') {
+    questions = ['Summarise this ticket', 'What is left to do here?', 'Who should review this?'];
+  } else if (scope === 'doc') {
+    const second = docTitle ? `Summarise doc “${docTitle}”` : 'What should I pick up next?';
+    questions = [SUGGESTIONS[0], second, SUGGESTIONS[1]];
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {(scope === 'ticket' || scope === 'doc') && (
+        <div className="as-label" style={{ margin: 0, fontSize: 10, letterSpacing: '0.08em' }}>
+          Try asking
+        </div>
+      )}
+      {questions.map((q) => (
+        <button key={q} type="button" className="as-suggest" onClick={() => onAsk(q)}>
+          <LineIcon name="chat" size={12} color="#2E6F40" strokeWidth={2} />
+          {q}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The narrowest the window beside the chat may be for a ticket to stand in it. */
+const TICKET_ROOM = 600;
+
 /** The 420 px Board AI dock on the right (A1, B). The board shrinks; nothing is covered. */
 export function AssistDock() {
   const ctx = useAssist();
@@ -178,6 +274,7 @@ export function AssistDock() {
   const scope = ctx?.scope ?? 'project';
   const panel = useResizablePanel('board-ai', 420, { min: 340 });
   const quotes = useQuoteReplies();
+  const held = useHeld(state);
   const outgoing = composeReplies(quotes.replies, text);
   const clearQuotes = quotes.clear;
   useEffect(() => clearQuotes(), [ctx?.chatId, clearQuotes]); // the passages belong to the chat they were picked in
@@ -263,8 +360,12 @@ export function AssistDock() {
     if (!dockOpen) return undefined;
     const root = document.documentElement;
     root.style.setProperty('--as-dock-w', `${panel.maximized ? 0 : panel.width}px`);
+    // the ticket window stands beside the chat while there is room for both
+    const beside = !panel.maximized && window.innerWidth - panel.width >= TICKET_ROOM;
+    root.style.setProperty('--as-chat-w', `${beside ? panel.width : 0}px`);
     return () => {
       root.style.removeProperty('--as-dock-w');
+      root.style.removeProperty('--as-chat-w');
     };
   }, [dockOpen, panel.maximized, panel.width]);
 
@@ -318,7 +419,7 @@ export function AssistDock() {
   const sessionFill = [...messages].reverse().find((m) => m.role === 'ai' && m.context.contextWindow)
     ?.context.contextWindow;
   const loadFailed = st.isError && !state;
-  const disabled = notConfigured || chatOff || loadFailed;
+  const disabled = notConfigured || chatOff || loadFailed || !!held;
   const sizing = panelSizing(panel);
   const f = ctx.filters;
   const filterLabel = f.assignee || f.type || f.priority || f.q ? 'Filtered' : 'No filters';
@@ -566,61 +667,16 @@ export function AssistDock() {
                 </button>
               </div>
             )}
-            {!messages.length && !disabled && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="assist-welcome">
-                <BoardAiAvatar size={38} />
-                <div style={{ fontSize: 17, fontWeight: 700 }}>
-                  Ask about{' '}
-                  {scope === 'ticket' && ctx.ticketId
-                    ? ctx.ticketId
-                    : scope === 'all'
-                      ? 'your projects'
-                      : ctx.projectName}
-                </div>
-                <div className="ai-hint" style={{ fontSize: 13 }}>
-                  I read tickets, comments and docs you can see. I do what can be undone at once and tell you what I
-                  did; for anything hard to undo I ask you a question.
-                </div>
-                {state && state.ticketCount === 0 ? (
-                  <div className="as-tile" data-testid="assist-empty-board">
-                    <div className="as-tile-title">Nothing to analyse yet</div>
-                    <div className="ai-hint">This project has no tickets. Chat can still help you start.</div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="ai-btn ai-btn-primary ai-btn-sm"
-                        onClick={() => void send('Create a first ticket for this project.')}
-                      >
-                        Ask for a first ticket
-                      </button>
-                      <button type="button" className="ai-btn ai-btn-sm" onClick={ctx.close}>
-                        Skip
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div className="as-label" style={{ margin: 0, fontSize: 10, letterSpacing: '0.08em' }}>
-                      Try asking
-                    </div>
-                    {(scope === 'ticket'
-                      ? ['Summarise this ticket', 'What is left to do here?', 'Who should review this?']
-                      : [
-                          SUGGESTIONS[0],
-                          tree.data?.[0]?.title
-                            ? `Summarise doc “${tree.data[0].title}”`
-                            : 'What should I pick up next?',
-                          SUGGESTIONS[1],
-                        ]
-                    ).map((s) => (
-                      <button key={s} type="button" className="as-suggest" onClick={() => void send(s)}>
-                        <LineIcon name="chat" size={12} color="#2E6F40" strokeWidth={2} />
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {!messages.length && !notConfigured && !chatOff && !loadFailed && (
+              <Welcome
+                scope={scope}
+                about={scope === 'ticket' && ctx.ticketId ? ctx.ticketId : ctx.projectName}
+                docTitle={tree.data?.[0]?.title}
+                emptyBoard={state?.ticketCount === 0}
+                held={!!held}
+                onAsk={(q) => void send(q)}
+                onClose={ctx.close}
+              />
             )}
             {(chat.data?.compactions ?? 0) > 0 && (
               <div className="ai-muted" style={{ textAlign: 'center' }} data-testid="assist-summarised">
@@ -651,6 +707,7 @@ export function AssistDock() {
           </div>
           <SelectToReply containerRef={bodyRef} onReply={quotes.add} disabled={disabled} />
           <div className="as-composer">
+            {held && <HeldNote held={held} onLeave={ctx.close} />}
             <ReplyTray
               replies={quotes.replies}
               focusId={quotes.focusId}
@@ -663,7 +720,7 @@ export function AssistDock() {
                 ref={inputRef}
                 rows={1}
                 value={text}
-                placeholder={quotes.replies.length ? 'Anything else? (optional)' : placeholder}
+                placeholder={held?.field ?? (quotes.replies.length ? 'Anything else? (optional)' : placeholder)}
                 disabled={disabled}
                 aria-label="Ask the Board AI"
                 data-testid="assist-input"

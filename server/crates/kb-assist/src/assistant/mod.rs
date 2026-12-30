@@ -13,6 +13,7 @@ pub mod drafts;
 pub mod editor;
 pub mod engine;
 pub mod errors;
+pub mod facts;
 pub mod health;
 pub mod idea_digest;
 pub mod ideas;

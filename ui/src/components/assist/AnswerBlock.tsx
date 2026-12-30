@@ -7,6 +7,7 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { AiAvatar, hhmm, secondsSince, useAiBoardState } from '../ai/aiUi';
 import { useAssist } from './AssistContext';
 import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
+import { BoardAnswer } from './BoardAnswer';
 import { DoneReceipt } from './DoneReceipt';
 import { LineIcon } from '../ui/LineIcon';
 import { answerErrorText } from './errorText';
@@ -42,6 +43,32 @@ function useTick(active: boolean) {
   }, [active]);
 }
 
+/** What was asked: the message of the person before this answer. */
+function questionOf(chat: ChatDetail, msg: ChatMessage): string {
+  const at = chat.messages.findIndex((m) => m.id === msg.id);
+  return (
+    chat.messages
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .find((m) => m.role === 'user')?.text ?? ''
+  );
+}
+
+/** What a failed turn did; Board AI's chat about the board says only that the question is still there. */
+function ErrorHint({ msg, onBoard }: Readonly<{ msg: ChatMessage; onBoard: boolean }>) {
+  const changed = !!msg.context.receipt?.applied.length;
+  if (onBoard) {
+    return changed ? <div className="ai-hint">It had changed some things before it stopped: see below.</div> : null;
+  }
+  return (
+    <div className="ai-hint">
+      {answerErrorText(msg.error.message)}{' '}
+      {changed ? 'It had changed some things before it stopped: see below.' : 'Nothing was changed.'} Your message is
+      kept.
+    </div>
+  );
+}
+
 /** One Board AI answer in every state: thinking with steps, streaming, slow, done with sources and the receipt of what
  * it did, stopped, error, rate-limited; truncated context, injection and private-doc notices (B, G). */
 export function AnswerBlock({
@@ -72,6 +99,9 @@ export function AnswerBlock({
   const live = ['thinking', 'streaming', 'queued', 'rate_limited'].includes(msg.state);
   useTick(live);
   const projectId = chat.projectId;
+  // Board AI's chat about the board, as design/detail/answer.md draws it; the chats of a panel and of a page stay
+  const onBoard = !panel && (chat.scope === 'project' || chat.scope === 'all' || chat.scope === 'ticket');
+  const writtenByBoard = onBoard || !!msg.context.sources || !!msg.context.offer;
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -127,7 +157,14 @@ export function AnswerBlock({
     body = (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="answer-thinking">
         <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
-        <Steps steps={msg.steps.length ? msg.steps : [{ text: 'Reading the board', at: msg.createdAt }]} live />
+        <Steps
+          steps={
+            msg.steps.length
+              ? msg.steps
+              : [{ text: onBoard ? 'Reading what happened on the board' : 'Reading the board', at: msg.createdAt }]
+          }
+          live
+        />
         {slow ? (
           <div className="as-tile as-tile-warn" data-testid="answer-slow">
             <div className="as-tile-title">
@@ -192,14 +229,10 @@ export function AnswerBlock({
     body = (
       <div>
         <div className="as-tile as-tile-error" data-testid="answer-error">
-          <div className="as-tile-title">Couldn’t get an answer</div>
-          <div className="ai-hint">
-            {answerErrorText(msg.error.message)}{' '}
-            {ctxInfo.receipt?.applied.length
-              ? 'It had changed some things before it stopped: see below.'
-              : 'Nothing was changed.'}{' '}
-            Your message is kept.
+          <div className="as-tile-title">
+            {onBoard ? 'Couldn’t answer. Your question is still here.' : 'Couldn’t get an answer'}
           </div>
+          <ErrorHint msg={msg} onBoard={onBoard} />
           <div style={{ display: 'flex', gap: 8 }}>
             {/* asking again would do the same work twice: after changes, the person writes a new message */}
             {!ctxInfo.receipt?.applied.length && (
@@ -212,16 +245,18 @@ export function AnswerBlock({
                 Try again
               </button>
             )}
-            <button
-              type="button"
-              className="ai-btn ai-btn-sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(JSON.stringify(msg.error, null, 2));
-                setCopied(true);
-              }}
-            >
-              {copied ? 'Copied' : 'Copy error details'}
-            </button>
+            {!onBoard && (
+              <button
+                type="button"
+                className="ai-btn ai-btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(JSON.stringify(msg.error, null, 2));
+                  setCopied(true);
+                }}
+              >
+                {copied ? 'Copied' : 'Copy error details'}
+              </button>
+            )}
           </div>
         </div>
         {receiptBlock}
@@ -252,7 +287,8 @@ export function AnswerBlock({
     const trunc = ctxInfo.truncated;
     body = (
       <div data-testid="answer-done">
-        {msg.text && (
+        {msg.text && writtenByBoard && <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} />}
+        {msg.text && !writtenByBoard && (
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">
             <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>

@@ -1,0 +1,97 @@
+// Scenario 51, Board AI's chat (issue #541): what it asks to start with, the line and the buttons under an answer, and
+// what the window says when nothing can be asked. The stand-in CLI reads the board through the real board_ai tool.
+
+export async function boardAskSteps(s, { ids, api, base }) {
+  const p = s.page;
+  const dock = () => p.getByTestId('assist-dock');
+  const answer = () => dock().getByTestId('answer-done').last();
+  const field = () => dock().getByRole('textbox', { name: 'Ask the Board AI' });
+  const ask = async (question) => {
+    await field().fill(question);
+    await field().press('Enter');
+  };
+  const NIGHT = 'What did the teams do last night?';
+  const FIRST = 'What should I do first today?';
+
+  await s.step('Board AI chat: it says what it can be asked, and offers two questions', async () => {
+    const actions = (await api('GET', `/projects/${ids.project}/board-ai/actions`)).items;
+    const done = actions.find((a) => a.kind === 'priority' && a.state === 'done');
+    if (!done) throw new Error('no change to take back: ' + JSON.stringify(actions.map((a) => [a.kind, a.state])));
+    // a team that works and says nothing: only such a ticket has somebody to ask
+    s.server.fake({ FAKE_CLAUDE_MODE: 'quiet' });
+    ids.busy = (await api('POST', `/projects/${ids.project}/tickets`, { title: 'Page through the log', status: 'todo' })).id;
+    const team = await api('POST', `/projects/${ids.project}/ai/teams`, { name: 'Web team', working_dir: s.server.dirs.repo });
+    await api('PATCH', `/tickets/${ids.busy}`, { assignee: team.id });
+    for (let i = 0; !(await api('GET', `/tickets/${ids.busy}/ai/runs`)).some((r) => r.state === 'running' && r.steps_count); i += 1) {
+      if (i === 300) throw new Error('no run on the ticket in 30 s');
+      await p.waitForTimeout(100);
+    }
+    const due = [1, 2, 3, 4, 5, 6, 7].map((n) => `- ${ids.shared} part ${n}`).join('\n');
+    s.server.fake({
+      FAKE_CLAUDE_MODE: 'assistant',
+      FAKE_CLAUDE_BOARD_ASK: JSON.stringify([
+        { when: FIRST, calls: [{ action: 'today' }], text: `Give ${ids.untagged} to somebody. Nobody has it.` },
+        { when: NIGHT, calls: [{ action: 'log' }], text: `The teams did this:\n\n${due}` },
+        {
+          when: 'How is it going?',
+          calls: [{ action: 'checkins', ticket_id: ids.busy }],
+          text: `The Web team works on ${ids.busy}.\n\n[[offer: ask_team ${ids.busy}]]`,
+        },
+        {
+          when: 'Why is it high?',
+          calls: [{ action: 'actions', ticket_id: done.ticket_id }],
+          text: `Board AI raised ${done.ticket_id}.\n\n[[offer: undo ${done.id}]]`,
+        },
+      ]),
+    });
+    await p.goto(`${base}/?proj=${ids.project}`);
+    await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+    await p.getByRole('button', { name: /^Ask AI/ }).first().click();
+    await dock().locator('button[title="New chat"]').click();
+    const welcome = dock().getByTestId('assist-welcome');
+    await welcome.getByText('Ask what happened, what to do first, or why something changed.').waitFor();
+    await welcome.getByRole('button', { name: NIGHT }).waitFor();
+  });
+
+  await s.step('a question is answered from the board, with where it comes from under it', async () => {
+    await dock().getByRole('button', { name: FIRST }).click();
+    await answer().getByText(/^From the look at \d\d:\d\d\.$/).waitFor({ timeout: 40000 });
+    // the key opens the ticket over the chat, and the chat stays
+    await answer().getByTestId(`ref-ticket-${ids.untagged}`).click();
+    const modal = p.getByRole('dialog', { name: `Ticket ${ids.untagged}` });
+    await modal.getByRole('button', { name: 'Close', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+    await answer().waitFor();
+  });
+
+  await s.step('a long list shows five, then all of them', async () => {
+    await ask(NIGHT);
+    await dock().getByRole('button', { name: 'Show all 7' }).waitFor({ timeout: 40000 });
+    if ((await answer().getByRole('listitem').count()) !== 5) throw new Error('not five items');
+    // the times are by the browser's clock, and the server's runs ahead in this scenario
+    await answer().getByText(/^From the log, .+ to now\.$/).waitFor();
+    await dock().getByRole('button', { name: 'Show all 7' }).click();
+    if ((await answer().getByRole('listitem').count()) !== 7) throw new Error('not all items');
+  });
+
+  await s.step('"Ask the team" under an answer asks at once, and the chat says when', async () => {
+    await ask('How is it going?');
+    await dock().getByRole('button', { name: 'Ask the team' }).click({ timeout: 40000 });
+    await dock().getByText(/^Asked at \d\d:\d\d\. The answer comes on the ticket\.$/).waitFor();
+  });
+
+  await s.step('without a connection the field says why it cannot be used', async () => {
+    await p.context().setOffline(true);
+    await dock().getByText('Not connected. You can ask when the connection is back.').waitFor();
+    if (!(await field().isDisabled())) throw new Error('the field can be used offline');
+    await p.context().setOffline(false);
+    await dock().getByText('Not connected. You can ask when the connection is back.').waitFor({ state: 'detached' });
+  });
+
+  await s.step('"Undo it in the log" opens the entry of the change in the Log', async () => {
+    await ask('Why is it high?');
+    await dock().getByRole('button', { name: 'Undo it in the log' }).click({ timeout: 40000 });
+    await p.getByTestId('at-log').getByTestId('log-entry').waitFor();
+    await dock().waitFor({ state: 'detached' });
+  });
+}

@@ -61,7 +61,7 @@ async fn the_tool_list_is_the_snapshot() {
     let listed = s.mcp().list_tools().await;
     assert_same_tools(&listed, &expected_tools("mcp-tools.json"));
     // (the Python server's 13 tools, and ask_person)
-    assert_eq!(snapshot("mcp-tools.json")["tools"].as_array().expect("tools").len(), 14);
+    assert_eq!(snapshot("mcp-tools.json")["tools"].as_array().expect("tools").len(), 15);
 }
 
 #[tokio::test]

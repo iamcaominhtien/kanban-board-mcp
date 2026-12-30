@@ -1,0 +1,123 @@
+/* What the page adds to an answer of Board AI (design/detail/answer.md, "Values"). */
+.as-board {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.as-board .as-quotable {
+  align-self: stretch;
+}
+.as-board .as-quotable:focus {
+  outline: none;
+}
+.as-board .is-ticket-text {
+  color: #2e6f40;
+  font-weight: 600;
+}
+.as-board .is-ticket-text:hover {
+  color: #275e37;
+}
+.as-board .is-ticket-text:active {
+  color: #1f4d2c;
+}
+.as-board .is-ticket-text:focus-visible {
+  outline: 2px solid #2e6f40;
+}
+.as-say-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #2e6f40;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.as-say-link:hover {
+  color: #275e37;
+}
+.as-say-link:active {
+  color: #1f4d2c;
+}
+.as-say-link:focus-visible {
+  outline: 2px solid #2e6f40;
+}
+.as-from {
+  margin: 0;
+  color: #5b6b60;
+  font-size: 14px;
+}
+.as-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.as-plan {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f8d978;
+  font-size: 12px;
+  font-weight: 700;
+}
+.as-asked {
+  display: block;
+  font-size: 13px;
+}
+.as-ask-failed {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+@media (max-width: 820px) {
+  .as-board .is-ticket-text {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .as-say-link,
+  .as-offer .ai-btn {
+    min-height: 44px;
+  }
+}
+
+/* "Line, needs you": why the chat cannot be asked */
+.as-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid #f0dfa8;
+  border-radius: 8px;
+  background: #fef3d9;
+  color: #7a5a06;
+  font-size: 12px;
+}
+.as-held-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #7a5a06;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.as-held-link:focus-visible {
+  outline: 2px solid #2e6f40;
+}
+.as-welcome-words {
+  margin: 0;
+  font-size: 13px;
+}
+@media (max-width: 820px) {
+  .as-held-link {
+    min-height: 44px;
+  }
+}

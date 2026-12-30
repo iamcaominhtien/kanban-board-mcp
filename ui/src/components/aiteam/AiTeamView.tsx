@@ -5,6 +5,7 @@ import { ResourcesTab } from './ResourcesTab';
 import { useKnowledge } from '../../api/aiKnowledge';
 import { KnowledgeSection, memoryWaiting } from '../ai/knowledge/KnowledgeSection';
 import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT, takePendingRun } from './runLink';
+import { OPEN_LOG_EVENT } from './logLink';
 import { TeamPage } from './TeamPage';
 import { FlowTab } from './FlowTab';
 import { SteppedInTab } from './SteppedInTab';
@@ -79,6 +80,17 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
     window.addEventListener(OPEN_RUN_EVENT, open);
     return () => window.removeEventListener(OPEN_RUN_EVENT, open);
   }, []);
+  // A link to a filter or an entry of the log: the tab reads the address again
+  const [logKey, setLogKey] = useState(0);
+  useEffect(() => {
+    const open = () => {
+      setTeamId(null);
+      setTab('log');
+      setLogKey((n) => n + 1);
+    };
+    window.addEventListener(OPEN_LOG_EVENT, open);
+    return () => window.removeEventListener(OPEN_LOG_EVENT, open);
+  }, []);
   // Health sends a person to the avoidable touches: the tab opens with that mark chosen
   const [steppedMark, setSteppedMark] = useState<'avoidable' | undefined>(undefined);
   const [steppedKey, setSteppedKey] = useState(0);
@@ -149,7 +161,9 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
         </div>
       </div>
 
-      {tab === 'log' ? <LogTab key={projectId} projectId={projectId} onOpenTicket={onOpenTicket} /> : null}
+      {tab === 'log' ? (
+        <LogTab key={`${projectId}:${logKey}`} projectId={projectId} onOpenTicket={onOpenTicket} />
+      ) : null}
       {tab === 'flow' ? (
         <FlowTab
           key={flowLink?.key ?? 0}

@@ -1,0 +1,293 @@
+{
+ "about": "Twenty questions on the seeded board of test_board_ask_cases.rs, and the facts a right answer must name. With the stand-in AI the test reads them from the tool's answer; with a real account it looks for them in the AI's answer.",
+ "cases": [
+  {
+   "kind": "happened",
+   "question": "What did the teams do last night?",
+   "calls": [
+    {
+     "action": "log"
+    }
+   ],
+   "facts": [
+    "KAN-10",
+    "KAN-9",
+    "KAN-1",
+    "Claude Code · Backend",
+    "run_failed"
+   ]
+  },
+  {
+   "kind": "happened",
+   "question": "What changed since yesterday?",
+   "calls": [
+    {
+     "action": "log"
+    }
+   ],
+   "facts": [
+    "KAN-9",
+    "board_ai_priority"
+   ]
+  },
+  {
+   "kind": "happened",
+   "question": "Which run failed last night?",
+   "calls": [
+    {
+     "action": "log"
+    }
+   ],
+   "facts": [
+    "KAN-1",
+    "run_failed",
+    "The tests did not pass"
+   ]
+  },
+  {
+   "kind": "happened",
+   "question": "What did Board AI change this morning?",
+   "calls": [
+    {
+     "action": "actions"
+    }
+   ],
+   "facts": [
+    "KAN-9",
+    "\"kind\":\"priority\"",
+    "\"state\":\"done\""
+   ]
+  },
+  {
+   "kind": "happened",
+   "question": "Đêm qua các đội đã làm gì?",
+   "calls": [
+    {
+     "action": "log"
+    }
+   ],
+   "facts": [
+    "KAN-10",
+    "KAN-9",
+    "KAN-1"
+   ]
+  },
+  {
+   "kind": "happened",
+   "question": "What did the last round of Board AI find?",
+   "calls": [
+    {
+     "action": "rounds"
+    }
+   ],
+   "facts": [
+    "\"kind\":\"quick\"",
+    "\"found\":2",
+    "\"new\":1"
+   ]
+  },
+  {
+   "kind": "first",
+   "question": "What should I do first today?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "SQLite or Postgres?",
+    "KAN-4",
+    "KAN-2",
+    "KAN-3",
+    "KAN-5"
+   ]
+  },
+  {
+   "kind": "first",
+   "question": "What waits for me?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "SQLite or Postgres?",
+    "KAN-2",
+    "\"waits_for_your_yes\"",
+    "KAN-5"
+   ]
+  },
+  {
+   "kind": "first",
+   "question": "What is due soon?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-3",
+    "KAN-5",
+    "\"overdue\":true"
+   ]
+  },
+  {
+   "kind": "first",
+   "question": "Which teams are working now?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-1",
+    "\"state\":\"running\"",
+    "Claude Code · Backend",
+    "Writing the PDF pages"
+   ]
+  },
+  {
+   "kind": "first",
+   "question": "Is there a risk I should know about?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-3",
+    "Due tomorrow and nobody has started it."
+   ]
+  },
+  {
+   "kind": "why",
+   "question": "Why is KAN-9 high now?",
+   "calls": [
+    {
+     "action": "log",
+     "ticket_id": "KAN-9"
+    }
+   ],
+   "facts": [
+    "KAN-11 waits for it",
+    "\"decided_by\":\"user\"",
+    "board_ai_priority"
+   ]
+  },
+  {
+   "kind": "why",
+   "question": "Why did the run on KAN-10 end?",
+   "calls": [
+    {
+     "action": "log",
+     "ticket_id": "KAN-10"
+    }
+   ],
+   "facts": [
+    "run_finished",
+    "The limit is 60 calls a minute"
+   ]
+  },
+  {
+   "kind": "why",
+   "question": "Who moved KAN-2 to Review?",
+   "calls": [
+    {
+     "action": "log",
+     "ticket_id": "KAN-2"
+    }
+   ],
+   "facts": [
+    "KAN-2",
+    "review"
+   ]
+  },
+  {
+   "kind": "how",
+   "question": "How is KAN-1 going?",
+   "calls": [
+    {
+     "action": "checkins",
+     "ticket_id": "KAN-1"
+    }
+   ],
+   "facts": [
+    "Half of the pages export; fonts are next.",
+    "Claude Code · Backend",
+    "\"a_team_works_on_it\":true"
+   ]
+  },
+  {
+   "kind": "how",
+   "question": "How is KAN-10 going?",
+   "calls": [
+    {
+     "action": "checkins",
+     "ticket_id": "KAN-10"
+    }
+   ],
+   "facts": [
+    "Rate limit the API",
+    "\"a_team_works_on_it\":false",
+    "\"cannot_ask_because\":\"no_run\""
+   ]
+  },
+  {
+   "kind": "how",
+   "question": "How is KAN-99 going?",
+   "calls": [
+    {
+     "action": "checkins",
+     "ticket_id": "KAN-99"
+    }
+   ],
+   "facts": [
+    "There is no KAN-99 on this board.",
+    "KAN-11"
+   ]
+  },
+  {
+   "kind": "stuck",
+   "question": "What is stuck and why?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-6",
+    "KAN-7",
+    "KAN-4",
+    "\"start_with\":\"KAN-4\""
+   ]
+  },
+  {
+   "kind": "stuck",
+   "question": "Why does KAN-6 not move?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-6",
+    "KAN-7",
+    "\"start_with\":\"KAN-4\""
+   ]
+  },
+  {
+   "kind": "stuck",
+   "question": "Why does KAN-11 wait?",
+   "calls": [
+    {
+     "action": "today"
+    }
+   ],
+   "facts": [
+    "KAN-11",
+    "KAN-9",
+    "\"start_with\":\"KAN-9\""
+   ]
+  }
+ ]
+}
