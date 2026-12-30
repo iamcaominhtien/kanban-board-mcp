@@ -56,6 +56,17 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     expect(screen.getByText('Thinking…')).toBeTruthy();
   });
 
+  it('lets the wait fade over what comes, and passes its focus on', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const page = chat('project');
+    const { rerender } = render(<AnswerBlock msg={answer({ state: 'thinking' })} chat={page} />);
+    screen.getByRole('button', { name: 'Stop' }).focus();
+    rerender(<AnswerBlock msg={answer({ state: 'error' })} chat={page} />);
+    expect(screen.getByTestId('answer-thinking').closest('.as-away')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
+    vi.unstubAllGlobals();
+  });
+
   it('keeps the words of the chat of a page', () => {
     render(<AnswerBlock msg={answer({ state: 'error' })} chat={chat('doc')} />);
     expect(screen.getByTestId('answer-error').textContent).toContain('Couldn’t get an answer');

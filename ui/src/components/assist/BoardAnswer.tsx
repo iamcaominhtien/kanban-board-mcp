@@ -16,6 +16,8 @@ import { notAsked, whyOff } from './HowItGoes';
 import { clockText } from './roundText';
 import { chatCoversThePage } from './dockRoom';
 import './boardAnswer.css';
+import { FadeAway } from './FadeAway';
+import { fadeChat } from './motion';
 
 const takeFocus = (el: HTMLElement | null) => el?.focus();
 
@@ -185,7 +187,7 @@ export function BoardAnswer({
   // what a key or a link opens leaves the chat open beside it; where there is no room for both, the chat makes way
   // and is there again when it is opened
   const makeWay = () => {
-    if (chatCoversThePage()) ctx?.close();
+    if (chatCoversThePage() && ctx) fadeChat(ctx.close);
   };
   const openTicket = (ticketId: string) => {
     makeWay();
@@ -207,11 +209,13 @@ export function BoardAnswer({
           {clipped && !open ? clipped.text : said}
         </MarkdownRenderer>
       </div>
-      {clipped && !open && (
-        <button type="button" className="as-say-link" onClick={() => setOpen(true)}>
-          Show all {clipped.total}
-        </button>
-      )}
+      <FadeAway>
+        {clipped && !open && (
+          <button type="button" className="as-say-link" onClick={() => setOpen(true)}>
+            Show all {clipped.total}
+          </button>
+        )}
+      </FadeAway>
       {line && !linked && <p className="as-from">{line}</p>}
       {linked && (
         <p className="as-from">

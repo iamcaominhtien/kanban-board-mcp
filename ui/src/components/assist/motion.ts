@@ -5,7 +5,22 @@ import { flushSync } from 'react-dom';
 /** How long a row that leaves takes, in milliseconds. */
 export const LEAVE_MS = 180;
 
-const animated = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === false;
+/** How long what leaves the chat takes, in milliseconds. */
+export const AWAY_MS = 120;
+
+/** Whether the person has not asked for less motion. */
+export const animated = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === false;
+
+/** Closes the chat for a link that leaves it, once the chat has faded out; at once for a person who wants no motion. */
+export function fadeChat(close: () => void) {
+  const dock = document.querySelector('.as-dock');
+  if (!dock || !animated()) {
+    close();
+    return;
+  }
+  dock.classList.add('is-leaving');
+  setTimeout(close, AWAY_MS);
+}
 
 /**
  * Makes a change of what shows so that the old view fades out and the new one in (the browser's view transition);

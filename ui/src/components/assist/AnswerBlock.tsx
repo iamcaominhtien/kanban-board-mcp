@@ -10,6 +10,7 @@ import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
 import { BoardAnswer } from './BoardAnswer';
 import { withoutMarker } from './boardAnswerText';
 import { DoneReceipt } from './DoneReceipt';
+import { FadeAway } from './FadeAway';
 import { LineIcon } from '../ui/LineIcon';
 import { answerErrorText } from './errorText';
 
@@ -139,7 +140,8 @@ export function AnswerBlock({
     // never from somebody who is writing the next message
     const at = document.activeElement;
     const chatField = at instanceof HTMLTextAreaElement && at.dataset.testid === 'assist-input' && !at.value;
-    if (at === document.body || chatField) retryRef.current?.focus();
+    // what is fading out, the Stop of the wait among it, is already gone for the person
+    if (at === document.body || at?.closest('.as-away') || chatField) retryRef.current?.focus();
   }, [msg.state, live, onBoard]);
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -178,6 +180,9 @@ export function AnswerBlock({
         />
       </div>
     ) : null;
+
+  const waiting = (msg.state === 'thinking' || msg.state === 'queued') && !ctxInfo.team;
+  const failed = msg.state === 'error';
 
   let body;
   if ((msg.state === 'thinking' || msg.state === 'queued') && ctxInfo.team) {
@@ -571,7 +576,16 @@ export function AnswerBlock({
         <BoardAiAvatar size={26} />
       )}
       <div className="as-ai-body">
-        {body}
+        {onBoard ? (
+          <>
+            {/* the wait and the failed note leave by fading over what comes after them */}
+            <FadeAway>{waiting && body}</FadeAway>
+            <FadeAway>{failed && body}</FadeAway>
+            {!waiting && !failed && body}
+          </>
+        ) : (
+          body
+        )}
         {error && <div className="ai-error-text">{error}</div>}
       </div>
     </div>

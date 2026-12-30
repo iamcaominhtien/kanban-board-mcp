@@ -7,10 +7,12 @@ import type { AssistScope, AssistState, Chat } from '../../types/assist';
 import { useAssist } from './AssistContext';
 import { AnswerBlock } from './AnswerBlock';
 import { HeldNote, useHeld } from './askState';
+import { FadeAway } from './FadeAway';
 import { BoardAiAvatar, dayOrTime } from './assistUi';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelResizer, panelSizing } from '../PanelResizer';
 import './assist.css';
+import { fadeChat } from './motion';
 import { ContextMeter } from './ContextMeter';
 import { LineIcon } from '../ui/LineIcon';
 import { ROLE_DIALOG } from '../../utils/openDialogs';
@@ -683,17 +685,20 @@ export function AssistDock() {
                 </button>
               </div>
             )}
-            {!messages.length && !notConfigured && !chatOff && !loadFailed && (
-              <Welcome
-                scope={scope}
-                about={scope === 'ticket' && ctx.ticketId ? ctx.ticketId : ctx.projectName}
-                docTitle={tree.data?.[0]?.title}
-                emptyBoard={state?.ticketCount === 0}
-                held={!!held}
-                onAsk={(q) => void send(q)}
-                onClose={ctx.close}
-              />
-            )}
+            <FadeAway>
+              {/* not while a chat loads: it would leave again over what was said in it */}
+              {!messages.length && (!ctx.chatId || chat.data) && !notConfigured && !chatOff && !loadFailed && (
+                <Welcome
+                  scope={scope}
+                  about={scope === 'ticket' && ctx.ticketId ? ctx.ticketId : ctx.projectName}
+                  docTitle={tree.data?.[0]?.title}
+                  emptyBoard={state?.ticketCount === 0}
+                  held={!!held}
+                  onAsk={(q) => void send(q)}
+                  onClose={ctx.close}
+                />
+              )}
+            </FadeAway>
             {(chat.data?.compactions ?? 0) > 0 && (
               <div className="ai-muted" style={{ textAlign: 'center' }} data-testid="assist-summarised">
                 Earlier messages summarised
@@ -723,7 +728,11 @@ export function AssistDock() {
           </div>
           <SelectToReply containerRef={bodyRef} onReply={quotes.add} disabled={disabled} />
           <div className="as-composer">
-            {held && <HeldNote held={held} onOpenToday={() => ctx.setHealthOpen(true)} onLeave={ctx.close} />}
+            <FadeAway>
+              {held && (
+                <HeldNote held={held} onOpenToday={() => ctx.setHealthOpen(true)} onLeave={() => fadeChat(ctx.close)} />
+              )}
+            </FadeAway>
             <ReplyTray
               replies={quotes.replies}
               focusId={quotes.focusId}

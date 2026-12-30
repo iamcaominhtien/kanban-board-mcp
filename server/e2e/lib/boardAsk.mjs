@@ -77,8 +77,22 @@ export async function boardAskSteps(s, { ids, api, base }) {
   });
 
   await s.step('a question is answered from the board, with where it comes from under it', async () => {
+    // what leaves is there for 120 ms only, so it is noted the moment it starts to leave
+    await p.evaluate(() => {
+      window.kbLeft = [];
+      const note = () => {
+        for (const away of document.querySelectorAll('.as-ai-body > .as-away > div')) {
+          const down = away.getBoundingClientRect().top - away.closest('.as-ai-body').getBoundingClientRect().top;
+          window.kbLeft.push({ words: away.textContent, down: Math.round(down) });
+        }
+      };
+      new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
     await dock().getByRole('button', { name: FIRST }).click();
     await answer().getByText(/^From the look at \d\d:\d\d\.$/).waitFor({ timeout: 40000 });
+    const left = await p.evaluate(() => window.kbLeft);
+    if (!left.some((one) => one.words.startsWith('Reading what happened') && one.down === 0))
+      throw new Error('the wait does not fade where it stood: ' + JSON.stringify(left.slice(0, 3)));
     await drawn('the text of an answer', answer().locator('.as-quotable p').first(), {
       color: 'rgb(30, 42, 34)',
       fontSize: '13px',

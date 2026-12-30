@@ -190,6 +190,50 @@
 .as-wait {
   animation: as-rise 240ms ease-out;
 }
+/* What leaves fades out over what comes: it takes no room and cannot be pressed (FadeAway.tsx) */
+.as-here,
+.as-here > div {
+  display: contents;
+}
+.as-away {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+.as-away > div {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  animation: as-leave 120ms ease-in forwards;
+}
+/* under an answer it starts where the answer starts, not below what has just come */
+.as-ai-body {
+  position: relative;
+}
+.as-ai-body > .as-away {
+  position: static;
+}
+/* a row of a column with gaps takes its gap back */
+.as-body > .as-away {
+  margin-bottom: -16px;
+}
+.as-board > .as-away {
+  align-self: stretch;
+  margin-bottom: -6px;
+}
+.as-dock.is-leaving {
+  pointer-events: none;
+  animation: as-leave 120ms ease-in forwards;
+}
+@keyframes as-leave {
+  to {
+    opacity: 0;
+  }
+}
+.as-composer .as-send {
+  transition: background-color 180ms ease-out;
+}
 @media (max-width: 820px) {
   .as-board .is-ticket-text {
     display: inline-flex;
@@ -253,8 +297,13 @@
   .as-asked,
   .as-ask-failed,
   .as-wait,
-  .as-held {
+  .as-held,
+  .as-away > div,
+  .as-dock.is-leaving {
     animation: none;
+  }
+  .as-composer .as-send {
+    transition: none;
   }
   .as-board .is-ticket-text {
     transition: none;
