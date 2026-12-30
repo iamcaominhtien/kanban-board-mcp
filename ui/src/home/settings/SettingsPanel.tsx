@@ -55,11 +55,13 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const { settings, change, projects, unreadable, onRead, onDone } = props;
   const root = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   useLeave(root);
   const { note, setNote } = useNote();
+  // "Try again" is what there is to do while the settings cannot be read
   useEffect(() => {
-    done.current?.focus();
-  }, []);
+    (again.current ?? done.current)?.focus();
+  }, [unreadable]);
 
   /** Stores `part`; when that fails the control goes back to what it showed. */
   const save = (part: Partial<HomeSettings>) => {
@@ -106,7 +108,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         {!props.loading && unreadable && (
           <div className="line line-bad" role="alert">
             <span className="grow">Couldn&apos;t read your settings.</span>
-            <button type="button" className="bt bt-sand" onClick={onRead}>
+            <button ref={again} type="button" className="bt bt-sand" onClick={onRead}>
               Try again
             </button>
           </div>
