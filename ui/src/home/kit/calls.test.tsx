@@ -86,7 +86,7 @@ describe('the states of the call', () => {
 
 /** The call alone on the design's window, 1600×1000. */
 function stage(view: CallView) {
-  const actions = new Proxy({}, { get: () => () => {} }) as CallActions;
+  const actions = new Proxy({}, { get: () => () => undefined }) as CallActions;
   const room = { width: 1600, height: 1000, head: 158 };
   render(<CallStage view={view} panel={null} room={room} actions={actions} />);
 }
