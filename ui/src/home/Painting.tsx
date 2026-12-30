@@ -72,8 +72,8 @@ export function Painting({ box }: { box: Box }) {
   return (
     <>
       <img className="desk-paint" alt="" src={url} />
-      {starsOf(box, id).map((star, i) => (
-        <Star key={`${id}-${box.ratio}-${i}`} box={box} id={id} {...star} />
+      {starsOf(box, id).map((star) => (
+        <Star key={`${id}-${box.ratio}-${star.file} ${star.left} ${star.top}`} box={box} id={id} {...star} />
       ))}
     </>
   );

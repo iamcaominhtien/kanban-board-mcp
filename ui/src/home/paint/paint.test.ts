@@ -8,7 +8,10 @@ import { boxOf } from '../layout';
 import { createElement } from 'react';
 import table from './colours.json';
 import { DRAWINGS } from './drawings';
-import { offered, paintingOf, previewOf } from './paintings';
+import { Card } from '../Card';
+import type { CardView } from '../cards';
+import { PaintingContext } from './context';
+import { offered, paintingOf, previewOf, type PaintingId } from './paintings';
 import { installPaintings, paintingCss, variablesOf } from './styles';
 
 const colour = (painting: string, name: string) =>
@@ -104,6 +107,41 @@ describe('the drawings', () => {
       expect(container.querySelectorAll('circle, path, rect, ellipse').length).toBeGreaterThan(20);
       expect(container.innerHTML).not.toContain('NaN');
       unmount();
+    }
+  });
+
+  it("marks the steps of a whole card with the painting's own small drawing", () => {
+    const card = { key: 'KAN-1', team: 'Team', title: 'T', line: '', done: 2, total: 4, tone: 'running' } as CardView;
+    const mark = (painting: PaintingId) => {
+      const { container, unmount } = render(
+        createElement(
+          PaintingContext.Provider,
+          { value: painting },
+          createElement(Card, { card, whole: true, x: 0, y: 0, now: 0, off: false, onOpen: () => undefined }),
+        ),
+      );
+      const html = container.querySelector('.tk-star')?.innerHTML;
+      unmount();
+      return html;
+    };
+    expect(new Set(offered().map(mark)).size).toBe(offered().length);
+  });
+
+  it('draws a whole pad, sun or tree for a window nothing is used of, and none of it for one used up', () => {
+    const at = (id: keyof typeof DRAWINGS, used: number) => {
+      const { container, unmount } = render(createElement('svg', null, DRAWINGS[id]!.usage(232, 72, 30, used)));
+      const html = container.innerHTML;
+      unmount();
+      return html;
+    };
+    // the green pad of Water Lilies is what is left
+    expect(at('lilies', 0)).toContain('#5DAE74');
+    expect(at('lilies', 0)).toMatch(/<circle[^>]*fill="#5DAE74"/);
+    expect(at('lilies', 1)).not.toMatch(/<circle[^>]*fill="#5DAE74"/);
+    for (const id of offered().filter((i) => i !== 'starry')) {
+      const paint = id as keyof typeof DRAWINGS;
+      expect(at(paint, 0), id).not.toBe(at(paint, 1));
+      expect(at(paint, 1), id).not.toContain('NaN');
     }
   });
 });

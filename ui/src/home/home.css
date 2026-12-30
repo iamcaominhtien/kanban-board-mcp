@@ -1294,6 +1294,10 @@ body:has(.desk) {
 .desk .t-run-0 {
   color: var(--orange);
 }
+/* on the other paintings' deep ground the warm colour is too close to it to read */
+.desk[data-painting]:not([data-painting='starry']) .t-run-0 {
+  color: var(--butter-soft);
+}
 .desk .t-run-1 {
   color: var(--work);
 }

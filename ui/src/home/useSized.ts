@@ -1,6 +1,6 @@
 /**
  * A picture at the size it is drawn at, for Home on the desktop: the screen then keeps no far larger bitmap. The
- * painting and its strips hold about 110 MB of pixels as they come, and under 10 MB at the size of a small screen.
+ * painting and its strips hold about 110 MB of pixels as they come, and a fraction of that at the size of a small screen.
  * In a window or a tab the file is used as it is.
  */
 import { useEffect, useRef, useState } from 'react';

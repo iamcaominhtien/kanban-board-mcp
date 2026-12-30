@@ -1,11 +1,12 @@
 // Checks that the words of Home can be read in every painting: every pair of a text colour and a ground of the table
-// ui/src/home/paint/colours.json is at least 4.5:1 (all of them are small text somewhere).
+// ui/src/home/paint/colours.json is at least 4.5:1 (all of them are small text somewhere), and every pair of large words at least 3:1.
 //   node design/home/contrast.mjs
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const TABLE = new URL('../../ui/src/home/paint/colours.json', import.meta.url);
 const LEAST = 4.5;
+const LEAST_LARGE = 3;
 /** Colours of words that no painting changes. */
 const FIXED = { cream: '#fff6dc', white: '#ffffff' };
 /** Text colour, then the grounds Home writes it on. Names are those of the table, or of FIXED. */
@@ -50,6 +51,13 @@ function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Large words (the 27 px counts of "At work") need 3:1. On The Starry Night the first count is "needs you". */
+export const LARGE_PAIRS = [
+  ['work', ['deep']],
+  ['own AI', ['deep']],
+  ['butter soft', ['deep']],
+];
+
 /** The WCAG contrast of two colours written `#rrggbb`. */
 export function contrast(a, b) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
@@ -61,10 +69,16 @@ export function unreadable(table) {
   const found = [];
   table.paintings.forEach((painting, column) => {
     const colour = (name) => FIXED[name] ?? table.colours.find((row) => row.name === name).values[column];
-    for (const [text, grounds] of PAIRS) {
-      for (const ground of grounds) {
-        const ratio = contrast(colour(text), colour(ground));
-        if (ratio < LEAST) found.push(`${painting}: ${text} on ${ground} is ${ratio.toFixed(2)}:1`);
+    const first = painting === 'starry' ? [['needs you', ['deep']]] : [];
+    for (const [pairs, least] of [
+      [PAIRS, LEAST],
+      [[...LARGE_PAIRS, ...first], LEAST_LARGE],
+    ]) {
+      for (const [text, grounds] of pairs) {
+        for (const ground of grounds) {
+          const ratio = contrast(colour(text), colour(ground));
+          if (ratio < least) found.push(`${painting}: ${text} on ${ground} is ${ratio.toFixed(2)}:1`);
+        }
       }
     }
   });
@@ -77,5 +91,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(found.join('\n'));
     process.exit(1);
   }
-  console.log('every pair of the table is at least 4.5:1');
+  console.log('every pair of the table can be read: 4.5:1 for small words, 3:1 for large ones');
 }

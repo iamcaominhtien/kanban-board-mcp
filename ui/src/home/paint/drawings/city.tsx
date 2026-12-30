@@ -71,7 +71,7 @@ function pine(x: number, base: number, h: number, leaves: string, snow: string, 
         const w = Math.round(((tiers - i) * (26 / tiers) + 3) / 6) * 6 + 3;
         const y = base - 4 - (i + 1) * ((h - 10) / tiers);
         return (
-          <g key={i}>
+          <g key={y}>
             {box(x - w / 2, y, w, (h - 10) / tiers + 0.4, leaves)}
             {box(x - w / 2 + 3, y, Math.max(3, w - 9), 2.4, snow)}
           </g>

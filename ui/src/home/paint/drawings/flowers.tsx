@@ -23,7 +23,7 @@ function Sun({ r, petals, colours = ['#FFC933', '#F2A516'], middle = '#7A4A0C', 
     <>
       {Array.from({ length: petals }, (_, i) => (
         <path
-          key={i}
+          key={(360 * (i + 0.5)) / petals}
           transform={`rotate(${n((360 * (i + 0.5)) / petals)})`}
           d={petal}
           fill={i < there ? colours[i % 2] : dim}
@@ -36,7 +36,7 @@ function Sun({ r, petals, colours = ['#FFC933', '#F2A516'], middle = '#7A4A0C', 
         const q = r * 0.46 * Math.sqrt(i / (r * 1.1));
         return (
           <circle
-            key={i}
+            key={a}
             cx={n(q * Math.cos(a))}
             cy={n(q * Math.sin(a))}
             r={n(r * 0.032)}

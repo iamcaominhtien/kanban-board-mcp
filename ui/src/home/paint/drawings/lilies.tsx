@@ -117,7 +117,7 @@ export const lilies: Drawings = {
     <At x={x} y={y} k={r / 19} twinkles>
       {Array.from({ length: 8 }, (_, i) => (
         <path
-          key={i}
+          key={45 * i}
           transform={`rotate(${45 * i})`}
           d="M0 -2C6.5 -6 5.2 -13.2 0 -18C-5.2 -13.2 -6.5 -6 0 -2Z"
           fill={i % 2 ? '#E4708A' : '#FFF1EE'}
@@ -161,7 +161,12 @@ export const lilies: Drawings = {
         {ring(x, y, q + 8, '#6A76CC', 3.4, '34 12')}
         {ring(x, y, q + 15, '#465196', 3.4, '34 12')}
         <circle cx={x} cy={y} r={q} fill="#33407E" />
-        {fill(`M${x} ${y}V${y - q}A${q} ${q} 0 ${angle > 180 ? 1 : 0} 1 ${end}Z`, '#5DAE74')}
+        {/* an arc that ends where it starts draws nothing: a whole pad is a circle */}
+        {used > 0 ? (
+          fill(`M${x} ${y}V${y - q}A${q} ${q} 0 ${angle > 180 ? 1 : 0} 1 ${end}Z`, '#5DAE74')
+        ) : (
+          <circle cx={x} cy={y} r={q} fill="#5DAE74" />
+        )}
         {veins.map((b) =>
           line(
             `M${n(x + 4 * Math.sin(b))} ${n(y - 4 * Math.cos(b))}L${n(x + q * 0.82 * Math.sin(b))} ${n(y - q * 0.82 * Math.cos(b))}`,

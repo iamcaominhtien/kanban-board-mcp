@@ -44,7 +44,7 @@ function broken(file, change) {
 test('the files as committed pass, and the contrast of each team colour is printed', () => {
   const result = run();
   assert.equal(result.code, 0, result.out);
-  assert.match(result.out, /75 character pairs, 4 paintings/);
+  assert.match(result.out, /75 character pairs, paintings in 4 ratios/);
   for (const colour of ['#1B7A45', '#4F46C8', '#B8327A', '#4A5878']) {
     assert.match(result.out, new RegExp(`white letters on ${colour}: \\d`));
   }

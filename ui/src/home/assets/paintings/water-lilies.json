@@ -47,11 +47,11 @@
    "width": 3840,
    "height": 2160,
    "places": [
-    { "strip": "koi-top", "x": 2278, "y": 877, "size": 547 },
-    { "strip": "koi-mid", "x": 1164, "y": 1405, "size": 569 },
-    { "strip": "koi-right", "x": 2540, "y": 1925, "size": 569 },
-    { "strip": "dragonfly", "x": 1362, "y": 565, "size": 456 },
-    { "strip": "dragonfly-right", "x": 2770, "y": 1726, "size": 456 }
+    { "strip": "koi-top", "x": 2278, "y": 649, "size": 547 },
+    { "strip": "koi-mid", "x": 1164, "y": 1178, "size": 569 },
+    { "strip": "koi-right", "x": 2540, "y": 1697, "size": 569 },
+    { "strip": "dragonfly", "x": 1362, "y": 337, "size": 456 },
+    { "strip": "dragonfly-right", "x": 2770, "y": 1499, "size": 456 }
    ]
   },
   "21x9": {

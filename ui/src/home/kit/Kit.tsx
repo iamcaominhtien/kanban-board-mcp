@@ -12,6 +12,9 @@ import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
 import { CallScene } from './CallScene';
 import { DesktopScene } from './DesktopScene';
+import { PaintingContext } from '../paint/context';
+import { paintingOf } from '../paint/paintings';
+import { loadSettings } from '../settings';
 import { GalleryScene } from './GalleryScene';
 import { LockScene } from './LockScene';
 import { LayoutScene } from './LayoutScene';
@@ -27,9 +30,6 @@ const reply = (config: InternalAxiosRequestConfig, data: unknown, status = 200):
   config,
 });
 
-import { PaintingContext } from '../paint/context';
-import { paintingOf } from '../paint/paintings';
-import { loadSettings } from '../settings';
 /** A refused request, as axios rejects one. */
 const refuse = (config: InternalAxiosRequestConfig, detail: string) =>
   Promise.reject(Object.assign(new Error(detail), { response: reply(config, { detail }, 409) }));

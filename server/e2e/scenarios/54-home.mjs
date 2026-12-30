@@ -408,5 +408,44 @@ c.commit()`;
         await p.setViewportSize({ width: 1600, height: 1000 });
       }
     });
+
+    await s.step('each painting of "Background" is loaded when chosen, and kept', async () => {
+      await home();
+      const desk = p.locator('main.desk');
+      const still = p.locator('img.desk-paint');
+      let before = 'The Starry Night';
+      for (const [name, id, file] of [
+        ['Impression, Sunrise', 'sunrise', 'sunrise'],
+        ['Water Lilies', 'lilies', 'water-lilies'],
+        ['The Magpie', 'magpie', 'magpie'],
+        ['Sunflowers', 'flowers', 'sunflowers'],
+        ['Snowy city', 'city', 'snowy-city'],
+        ['Woman in the Garden', 'garden', 'garden'],
+      ]) {
+        await p.getByRole('button', { name: 'Settings, Home and lock screen' }).click();
+        await p.getByRole('button', { name: `Background: ${before}` }).click();
+        await p.getByRole('option', { name }).click();
+        await p.getByRole('button', { name: 'Done', exact: true }).click();
+        await p.waitForFunction(
+          ([want, part]) => {
+            const img = document.querySelector('img.desk-paint');
+            return (
+              document.querySelector('main.desk').dataset.painting === want &&
+              img.src.includes(part) &&
+              img.complete &&
+              img.naturalWidth > 0
+            );
+          },
+          [id, file],
+          { timeout: 5000 },
+        );
+        await s.shot(`painting-${id}`);
+        before = name;
+      }
+      await home();
+      await desk.waitFor();
+      if ((await desk.getAttribute('data-painting')) !== 'garden') throw new Error('the painting was not kept');
+      if (!(await still.getAttribute('src')).includes('garden')) throw new Error('the still is not the kept one');
+    });
   },
 };

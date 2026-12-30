@@ -12,7 +12,9 @@ export function variablesOf(id: PaintingId): Record<string, string> {
   if (id === 'starry') return {};
   const column = table.paintings.indexOf(id);
   const painted = table.colours.map((row) => [row.token, row.values[column]]);
-  return { ...Object.fromEntries(painted), ...(table.extras as Extras)[id] };
+  // the ring around what has the keyboard's focus is the painting's deep colour
+  const ring = table.colours.find((row) => row.name === 'deep')!.values[column];
+  return { ...Object.fromEntries(painted), '--ring': ring, ...(table.extras as Extras)[id] };
 }
 
 const rule = (id: PaintingId) => {
