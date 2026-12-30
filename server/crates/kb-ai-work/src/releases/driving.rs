@@ -17,6 +17,7 @@ use tokio::sync::Notify;
 use super::rows::{self, Change, Note, Why, active_runs, note_of, place_of};
 use super::states::{MOST_ATTEMPTS, ReleaseEvent, ReleaseState, TicketEvent, TicketState};
 use super::{Error, may_be_in, refuse};
+use crate::worktrees::BOARD_NOTE;
 use crate::worktrees::RUN_ENDED;
 
 /// What starts a run of the driver (`ai_run.trigger`).
@@ -201,7 +202,8 @@ impl Seen {
         let text = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap_or_default().to_string();
         let wrote = entries
             .iter()
-            .any(|entry| text(entry, "at").as_str() >= since && !text(entry, "note").starts_with("**Run #"));
+            .map(|entry| (text(entry, "at"), text(entry, "note")))
+            .any(|(at, note)| at.as_str() >= since && !note.starts_with("**Run #") && !note.starts_with(BOARD_NOTE));
         match (wrote, asked) {
             (true, _) => Said::Yes,
             (false, false) => Said::NotAsked,

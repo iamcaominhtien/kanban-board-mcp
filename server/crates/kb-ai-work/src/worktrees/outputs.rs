@@ -3,6 +3,7 @@
 //! land in the product's branch; left loose they keep the worktree from being cleaned. They go to the ticket's
 //! Workspace instead (issue #269). Only untracked files count: a changed tracked file is always code.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use kb_base::{pytext, time};
@@ -10,6 +11,7 @@ use kb_db::entities::{ai_run, ai_worktree, board_commit};
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
 
+use super::leftovers;
 use super::{Error, after_status, fail, git, git_try, porcelain};
 use crate::freshness::LEFTOVERS;
 
@@ -147,7 +149,7 @@ impl MoveOutcome {
 
 /// `parent/name`, with a number behind it when that folder is there: the same second can come twice (a clock set back),
 /// and files moved into the first one would replace those of the same name.
-fn free_folder(parent: &Path, name: &str) -> PathBuf {
+pub(super) fn free_folder(parent: &Path, name: &str) -> PathBuf {
     let mut folder = parent.join(name);
     let mut n = 1;
     while folder.exists() {
@@ -373,10 +375,32 @@ pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
     if before.is_empty() {
         return Ok(json!({"committed": false, "moved": [], "left": []}));
     }
-    let committed =
-        commit_leftovers(&row, &format!("{ticket_id}: changes left in the worktree, committed by {by}"), None).await?;
-    let left = outputs_in(&porcelain(&row.path).await?);
+    let committed = commit_leftovers(
+        &row,
+        &format!("{ticket_id}: changes left in the worktree, committed by {by}"),
+        None,
+        Asked::ByAPerson,
+    )
+    .await?;
+    let mut left = outputs_in(&porcelain(&row.path).await?);
+    for (path, why) in leftovers::held_in(&row.path).await? {
+        if !leftovers::never_by_hand(why) {
+            continue;
+        }
+        if !left.contains(&path) {
+            left.push(path);
+        }
+    }
     Ok(json!({"committed": committed, "left": left}))
+}
+
+/// Who wants what is left in a worktree committed: it says which new files go in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// The board by itself: only what is plainly work.
+    ByTheBoard,
+    /// A person pressed Commit: everything but secrets, browser profiles, dependencies and build results.
+    ByAPerson,
 }
 
 /// Commit what the AI left uncommitted on its branch (a hand-over never drops work). True when it committed. Its
@@ -386,9 +410,10 @@ pub(crate) async fn commit_leftovers(
     row: &ai_worktree::Model,
     message: &str,
     ended_run: Option<&str>,
+    asked: Asked,
 ) -> Result<bool, Error> {
     let before = head(&row.path).await?;
-    let committed = commit_left(row, message).await?;
+    let committed = commit_left(row, message, asked).await?;
     let after = head(&row.path).await?;
     if committed && after != before {
         note_board_commit(&row.ticket_id, &after, LEFTOVERS, ended_run).await?;
@@ -426,27 +451,35 @@ pub(crate) async fn note_board_commit(
     Ok(())
 }
 
-async fn commit_left(row: &ai_worktree::Model, message: &str) -> Result<bool, Error> {
+async fn commit_left(row: &ai_worktree::Model, message: &str, asked: Asked) -> Result<bool, Error> {
     let result = move_outputs(&row.ticket_id).await?;
     log_tidy(&row.ticket_id, &result, None).await?;
-    if !result.left().is_empty() {
-        // the Workspace is off: an output is still not code, so it is left out of the commit
-        git(&row.path, &["add", "-A"]).await?;
-        let mut reset = vec!["reset", "-q", "--"];
-        reset.extend(result.left().iter().map(String::as_str));
-        git_try(&row.path, &reset).await?;
-        let st = git_try(&row.path, &["diff", "--cached", "--quiet"]).await?;
-        if st.returncode == 0 {
-            return Ok(false);
-        }
-        git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
-        return Ok(true);
-    }
     let st = git_try(&row.path, &["status", "--porcelain"]).await?;
     if pytext::strip(&st.stdout).is_empty() {
         return Ok(false);
     }
-    git(&row.path, &["add", "-A"]).await?;
+    // a file git follows goes as it is; of the new ones only those that are plainly work
+    git(&row.path, &["add", "-u"]).await?;
+    let mut held = leftovers::held_in(&row.path).await?;
+    if asked == Asked::ByAPerson {
+        held.retain(|(_, why)| leftovers::never_by_hand(*why));
+    }
+    let mut kept: HashSet<String> = held.iter().map(|(path, _)| path.clone()).collect();
+    // the Workspace is off: an output is still not code
+    kept.extend(result.left().iter().cloned());
+    let (out, work): (Vec<String>, Vec<String>) =
+        leftovers::new_in(&row.path).await?.into_iter().partition(|path| kept.contains(path));
+    leftovers::with_paths(&row.path, &["add", "-f"], &work).await?;
+    leftovers::unstage(&row.path, &out).await?;
+    // nobody reads the answer of a commit the board made by itself: the work log says what stayed out
+    let undecided = leftovers::to_decide(held);
+    if asked == Asked::ByTheBoard && !undecided.is_empty() {
+        let note = format!("{}: {}", leftovers::BOARD_NOTE, leftovers::not_committed(&undecided));
+        leftovers::tell(&row.ticket_id, &note).await?;
+    }
+    if git_try(&row.path, &["diff", "--cached", "--quiet"]).await?.returncode == 0 {
+        return Ok(false);
+    }
     git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
     Ok(true)
 }
