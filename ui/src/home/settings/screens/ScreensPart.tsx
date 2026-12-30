@@ -54,14 +54,26 @@ function whileAsking(view: ScreensView): ScreensView {
 /** Puts the focus on what just appeared: "Yes" of a question, or the box of the screen that "Yes" brought back. */
 const focusOnce = (button: HTMLButtonElement | null) => button?.focus();
 
+/**
+ * The class of the map's fade: none at first, and another name each time `of` changes, which starts the fade again
+ * without drawing the boxes anew (they keep the focus).
+ */
+function useTurn(of: string): string {
+  const [seen, setSeen] = useState({ of, turns: 0 });
+  if (seen.of !== of) setSeen({ of, turns: seen.turns + 1 });
+  if (seen.turns === 0) return '';
+  return seen.turns % 2 ? ' is-turn-a' : ' is-turn-b';
+}
+
 /** The screens drawn as they stand; a dashed edge means unplugged. */
 function DeskMap({ view, chosen, numbers, focus, onChoose }: MapProps) {
   const { list, width, height } = placed(onMap(view.screens));
   // the order of the app's own numbers: the connected screens from left to right
   const order = numbers ? view.screens.filter((s) => s.connected).sort(leftToRight) : [];
+  const turn = useTurn([chosen, numbers, ...list.map((p) => `${p.screen.key} ${p.screen.connected}`)].join());
   return (
     <div className="desk-map">
-      <div className="desk-map-in" style={{ width, height }}>
+      <div className={`desk-map-in${turn}`} style={{ width, height }}>
         {list.map(({ screen, ...at }) => {
           const name = nameOf(screen, view.screens);
           const size = screen.connected ? `${screen.match.w} × ${screen.match.h}` : 'Unplugged';

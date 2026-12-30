@@ -193,6 +193,23 @@ describe('the part "Screens"', () => {
     expect(screen.queryByRole('button', { name: 'Forget this screen' })).toBeNull();
   });
 
+  it('fades the map again when what stands on it changes, without drawing its boxes anew', async () => {
+    const { bridge, told } = await openPanel();
+    const map = () => document.querySelector('.desk-map-in') as HTMLElement;
+    const first = map();
+    expect(first.className).toBe('desk-map-in');
+    await press(/^DELL, 1920/);
+    expect(map().className).toBe('desk-map-in is-turn-a');
+    const box = screen.getByRole('button', { name: /^DELL, 1920/ });
+    told.view = viewOf([...two().screens, setup('s3', { name: 'TV' })]);
+    await act(async () => {
+      (bridge.onChange.mock.calls as unknown[][]).forEach(([cb]) => (cb as (v: ScreensView) => void)(told.view));
+    });
+    expect(map().className).toBe('desk-map-in is-turn-b');
+    expect(map()).toBe(first);
+    expect(box.isConnected).toBe(true);
+  });
+
   it('says in words why "Copy from…" and "Same as" are off', async () => {
     await openPanel(viewOf([setup('s1'), setup('s2', { set_up: false, name: 'TV' })]));
     expect(screen.getByText('Copy from is off: no other screen is set up.')).toBeTruthy();
