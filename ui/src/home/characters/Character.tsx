@@ -180,13 +180,13 @@ function useCheered(state: CastState, once: boolean) {
   return [cheered, setCheered] as const;
 }
 
-/** What moves a character and which picture it has now. */
 /** Whether the character would move, as the setting and what happened to it say. */
 function wantsToMove(movement: string, once: boolean, over: boolean, stirred: boolean): boolean {
   if (once) return movement !== 'still' && !over;
   return stirred || (movement === 'full' && !over);
 }
 
+/** What moves a character and which picture it has now. */
 function useFigure({ role, team, state, size, subject, large = false, once = false }: CharacterProps) {
   const { movement, log, now, reading, answers } = useCast();
   const seen = subject ? log.get(subject) : undefined;

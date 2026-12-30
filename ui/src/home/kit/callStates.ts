@@ -89,14 +89,18 @@ function columnsOf(tickets: HomeTicket[]): HomeColumn[] {
   });
 }
 
-/** Home behind a call; a ticket that waits for a PM stands in Review only while the PM asks. */
+/** The same ticket once it has its answer: the work on it runs again. */
+const PM_AT_WORK = ticket('KAN-211', 'Note about hidden tickets', 'review', ['pm', 'Frontend team', 'work'], 'running');
+
+/** Home behind a call; the PM's ticket waits only while the PM asks. */
 export function behind(asks: boolean, questions: Question[] = []): HomeSnapshot {
   return {
     at: new Date(NOW).toISOString(),
     project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
     projects: [{ id: 'p1', name: 'KAN', prefix: 'KAN', open: 12, waits: 3 }],
     days: 7,
-    columns: columnsOf(asks ? [PM_TICKET, ...BOARD] : BOARD),
+    // once answered it moves below the others, so a short column keeps the cards the other states are about
+    columns: columnsOf(asks ? [PM_TICKET, ...BOARD] : [...BOARD, PM_AT_WORK]),
     reviews: [],
     questions,
     release: null,
@@ -260,7 +264,6 @@ const around = (over: Partial<Around> = {}): Around => ({
   quiet: false,
   offline: false,
   sending: new Set(),
-  noRight: new Set(),
   notes: new Map(),
   partly: null,
   ...over,
@@ -335,7 +338,7 @@ function allList(): StagedCall {
 const CAN_WAIT: Question[] = ['w1', 'w2'].map((id) => ({
   ...question(
     id,
-    'KAN-154',
+    'KAN-145',
     'developer',
     'Backend team',
     'Short words in the address. All right?',
@@ -362,7 +365,7 @@ export const CALL_STATES: Record<string, () => StagedCall> = {
   'caller.sending': () => changed(staged({ ...ASKED, around: { sending: new Set(['pm']) } }), { takeAll: null }),
   'caller.failed': () => staged({ ...ASKED, around: { notes: new Map([['pm', NOTES.failed]]) } }),
   'caller.offline': () => staged({ ...ASKED, around: { offline: true } }),
-  'caller.no_right': () => changed(staged({ ...ASKED, around: { noRight: new Set(['pm']) } }), { takeAll: null }),
+  'caller.no_right': () => changed(endedWith(NOTES.noRight), { takeAll: null }),
   'caller.locked': () => staged({ ...NEXT, lines: [['pm', 9]], model: { lockUntil: NOW + 400 } }),
   'caller.loading': () => endedWith(''),
   'caller.read_failed': () =>
@@ -454,7 +457,7 @@ export const CALL_STATES: Record<string, () => StagedCall> = {
         row: [CC],
         around: {
           notes: new Map([['rev', "Couldn't send your answer. Choose again."]]),
-          partly: { sent: 2, id: 'rev' },
+          partly: { sent: 2, lost: ['rev'] },
         },
       }),
       { takeAll: null },

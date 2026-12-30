@@ -93,6 +93,8 @@ export const NOTES = {
   sending: 'Sending your answer…',
   failed: "Couldn't send your answer. Nothing was sent. Choose again.",
   offline: 'Not connected. Trying again. You can answer when the board is back.',
+  failedText: "Couldn't send your answer. Nothing was sent. Send it again.",
+  unsure: "Couldn't reach the board. Look at the ticket before you answer again.",
   noRight: 'Only the owner of this project can answer.',
   reading: 'Reading the question…',
   unread: "Couldn't read the question.",
@@ -110,10 +112,14 @@ export interface Around {
   quiet: boolean;
   offline: boolean;
   sending: ReadonlySet<Id>;
-  noRight: ReadonlySet<Id>;
   /** What a card says after a try that did not work. */
   notes: ReadonlyMap<Id, string>;
-  partly: { sent: number; id: Id } | null;
+  /** "Send all" that did not send all: how many went, and which did not. */
+  partly: { sent: number; lost: Id[] } | null;
+  /** Typing or dragging: with nobody in front, those who arrive do not show yet. */
+  busy?: boolean;
+  /** The board still asks something that was not answered here just now. */
+  stillAsked?: boolean;
 }
 
 /** How many were put off, as one line. */
@@ -128,8 +134,7 @@ function offReason(m: Model, x: Around, id: Id): { text: string; bad?: boolean; 
     return { text: m.ended.words || NOTES.reading };
   }
   if (x.offline) return { text: NOTES.offline };
-  if (x.sending.has(id)) return { text: NOTES.sending };
-  return x.noRight.has(id) ? { text: NOTES.noRight } : null;
+  return x.sending.has(id) ? { text: NOTES.sending } : null;
 }
 
 /** The card of the question in front, with its note and whether its buttons can be used. */
@@ -177,7 +182,7 @@ const found = (x: Around, ids: Id[]): Entry[] =>
 export function takeable(m: Model, x: Around): Entry[] {
   if (x.offline || x.sending.size > 0) return [];
   const front = m.front && !m.ended ? [m.front] : [];
-  return found(x, [...front, ...m.row]).filter((e) => suggestionOf(e) !== undefined && !x.noRight.has(e.id));
+  return found(x, [...front, ...m.row]).filter((e) => suggestionOf(e) !== undefined);
 }
 
 function callerOf(m: Model, x: Around): CallerView | null {
@@ -189,11 +194,11 @@ function callerOf(m: Model, x: Around): CallerView | null {
 }
 
 /** The line in the middle when nobody is in front and nobody waits in the row. */
-function calmOf(m: Model, now: number): CallView['calm'] {
+function calmOf(m: Model, x: Around): CallView['calm'] {
   if (m.front !== null || m.cheer !== null || m.row.length > 0 || held(m)) return null;
   const later = Object.keys(m.later).length;
   if (later > 0) return { text: laterWords(later), again: true };
-  return m.allDoneUntil > now ? { text: 'Nothing waits for you', again: false } : null;
+  return m.allDoneUntil > x.now && !x.stillAsked ? { text: 'Nothing waits for you', again: false } : null;
 }
 
 const linesOf = (m: Model, now: number): LineView[] =>
@@ -205,10 +210,16 @@ const linesOf = (m: Model, now: number): LineView[] =>
     failed: l.failed,
   }));
 
-function partlyWords(x: Around): string | null {
-  if (!x.partly) return null;
-  const about = x.entries.get(x.partly.id)?.ticket;
-  const which = about ? `the answer about ${about}` : 'one answer';
+/** Those of "Send all" that did not go and are still asked here. */
+export const stillLost = (m: Model, lost: Id[]): Id[] =>
+  lost.filter((id) => m.front === id || m.row.includes(id) || m.later[id] !== undefined);
+
+function partlyWords(m: Model, x: Around): string | null {
+  const lost = stillLost(m, x.partly?.lost ?? []);
+  if (!x.partly || lost.length === 0) return null;
+  const about = x.entries.get(lost[0])?.ticket;
+  const one = about ? `the answer about ${about}` : 'one answer';
+  const which = lost.length === 1 ? one : `${lost.length} answers`;
   return `${x.partly.sent} sent. Couldn't send ${which}.`;
 }
 
@@ -217,9 +228,10 @@ export function viewOf(m: Model, x: Around): CallView {
   // nothing of a call shows on a screen that others see, or that nobody looks at
   if (x.quiet) return NO_CALL;
   const front = m.front ? x.entries.get(m.front) : undefined;
-  const row = found(x, m.row);
+  const held = x.busy === true && m.front === null;
+  const row = held ? [] : found(x, m.row);
   const shown = row.length > ROW ? row.slice(0, ROW - 1) : row;
-  const all = takeable(m, x).length;
+  const all = held ? 0 : takeable(m, x).length;
   const later = Object.keys(m.later).length;
   const somebody = m.front !== null || m.cheer !== null;
   return {
@@ -233,7 +245,7 @@ export function viewOf(m: Model, x: Around): CallView {
     lines: linesOf(m, x.now),
     // also while the answers of "Send all" are on their way and nobody is in front yet
     waitLine: (somebody || m.lines.length > 0) && later > 0 && m.lines.length <= ROW ? laterWords(later) : null,
-    calm: calmOf(m, x.now),
-    partly: partlyWords(x),
+    calm: calmOf(m, x),
+    partly: partlyWords(m, x),
   };
 }

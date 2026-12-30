@@ -78,10 +78,12 @@ export interface Model {
   ended: { id: Id; words: string; until: number; failed: boolean } | null;
   /** How often a sound was due. */
   chime: number;
-  /** The reminder wave of one card. */
-  wave: { id: Id; until: number } | null;
+  /** The reminder wave of the cards that fell due together. */
+  wave: { ids: Id[]; until: number } | null;
   /** "Nothing waits for you" until then. */
   allDoneUntil: number;
+  /** The reminder times of the board already taken in, so one set elsewhere is told from one known. */
+  reminders: Record<Id, number>;
 }
 
 export interface Given {
@@ -89,6 +91,8 @@ export interface Given {
   quiet: boolean;
   /** Typing in a field, or dragging a widget: a call that would come now waits. */
   busy: boolean;
+  /** Quiet ended a moment ago: what arrives now came while nobody could see it. */
+  catching?: boolean;
   /** Every question and news there is, in the server's order. `dueAt` is set for one that is put off. */
   open: { id: Id; dueAt: number | null }[];
   /** Questions answered elsewhere by you: they leave without a word. */
@@ -111,6 +115,7 @@ export const EMPTY: Model = {
   chime: 0,
   wave: null,
   allDoneUntil: 0,
+  reminders: {},
 };
 
 const MOVE_MS: Record<How, number> = { run: Math.max(RUN_MS, POP_AFTER_MS + POP_MS), pop: POP_MS, stand: 0 };
@@ -173,9 +178,30 @@ function placeArrivals(m: Model, given: Given): Model {
       continue;
     }
     row.push(id);
-    if (given.quiet) silent.push(id);
+    if (given.quiet || given.catching) silent.push(id);
   }
   return { ...m, later, row: sorted(row, order), silent, done };
+}
+
+/** Two reminder times this close are the same one: the clock of the page and that of the board differ a little. */
+const SAME_REMINDER_MS = 60_000;
+
+/** Puts off what was put off elsewhere: its reminder is one this call has not taken in yet. */
+function placeReminders(m: Model, given: Given, now: number): Model {
+  const reminders = { ...m.reminders };
+  const off = new Map<Id, number>();
+  for (const { id, dueAt } of given.open) {
+    if (dueAt === null || dueAt <= now) continue;
+    const known = reminders[id];
+    reminders[id] = dueAt;
+    const fresh = known === undefined || Math.abs(known - dueAt) > SAME_REMINDER_MS;
+    if (fresh && ((m.front === id && !m.ended) || m.row.includes(id))) off.set(id, dueAt);
+  }
+  if (off.size === 0) return { ...m, reminders };
+  const later = { ...m.later };
+  for (const [id, due] of off) later[id] = { due, waved: false };
+  const front = m.front !== null && off.has(m.front) ? null : m.front;
+  return { ...m, reminders, later, front, row: m.row.filter((id) => !off.has(id)) };
 }
 
 /** Takes away what the board no longer asks. */
@@ -183,7 +209,9 @@ function placeDepartures(m: Model, given: Given, now: number): Model {
   const open = new Set(given.open.map((q) => q.id));
   const gone = (id: Id) => !open.has(id);
   const later = Object.fromEntries(Object.entries(m.later).filter(([id]) => !gone(id)));
-  const next: Model = { ...m, later, row: m.row.filter((id) => !gone(id)), done: m.done };
+  // one that is over is forgotten once the board lists it no more: asked again, it calls again
+  const done = m.done.filter((id) => open.has(id) || given.mine.has(id));
+  const next: Model = { ...m, later, row: m.row.filter((id) => !gone(id)), done };
   const id = m.front;
   if (id === null || !gone(id) || m.ended?.id === id) return next;
   // yours elsewhere, or news that was read: it leaves without a word
@@ -226,7 +254,7 @@ function remind(m: Model, given: Given, now: number): Model {
     };
   }
   for (const [id, entry] of due) later[id] = { ...entry, waved: true };
-  return { ...m, later, wave: { id: due[0][0], until: now + WAVE_MS } };
+  return { ...m, later, wave: { ids: due.map(([id]) => id), until: now + WAVE_MS } };
 }
 
 /** Whether anything of a call still stands. */
@@ -234,7 +262,7 @@ const standing = (m: Model): boolean => m.front !== null || m.cheer !== null || 
 
 /** The state after time and the board's newest answer. */
 export function settle(m: Model, given: Given, now: number): Model {
-  let next = placeDepartures(placeArrivals(m, given), given, now);
+  let next = placeDepartures(placeReminders(placeArrivals(m, given), given, now), given, now);
   next = expire(next, given, now);
   if (given.quiet) {
     // what stands comes back without a run, a dim or a sound
@@ -292,9 +320,8 @@ export function undone(m: Model, id: Id, order: Id[], now: number): Model {
 export const sentForGood = (m: Model, id: Id): Model => ({ ...m, lines: m.lines.filter((line) => line.id !== id) });
 
 /** "Later": the one in front is put off, and the next one comes at once. */
-export function putOff(m: Model, due: number): Model {
-  const id = m.front;
-  if (id === null) return m;
+export function putOff(m: Model, id: Id, due: number): Model {
+  if (m.front !== id) return m;
   return { ...m, front: null, ended: null, dimUntil: 0, later: { ...m.later, [id]: { due, waved: false } } };
 }
 
@@ -307,13 +334,31 @@ export function notPutOff(m: Model, id: Id, order: Id[], now: number): Model {
   return next.front === null ? comeIn(next, id, 'pop', now) : { ...next, row: sorted([...next.row, id], order) };
 }
 
+/** It cannot be answered here any more: in front, its card says why for 3 s; else it just goes. */
+export function closed(m: Model, id: Id, words: string, now: number): Model {
+  if (m.front === id) return { ...m, dimUntil: 0, ended: { id, words, until: now + ENDED_MS, failed: false } };
+  return { ...m, row: m.row.filter((x) => x !== id), done: [...m.done, id] };
+}
+
+/** The board still asks the one that seemed to be over: its card stays. */
+export const reopened = (m: Model, id: Id): Model => (m.ended?.id === id ? { ...m, ended: null } : m);
+
+/** What the board was told to remind of is known: its reminder time is not another "Later". */
+const knowing = (m: Model, ids: Id[]): Record<Id, number> => {
+  const reminders = { ...m.reminders };
+  for (const id of ids) if (m.later[id]) reminders[id] = m.later[id].due;
+  return reminders;
+};
+
 /** One of the row, or of those put off, comes forward; the one in front goes to the row. */
 export function bring(m: Model, id: Id, order: Id[], now: number): Model {
   const later = { ...m.later };
   delete later[id];
   const back = m.front !== null && m.front !== id && !m.ended ? [m.front] : [];
   const done = m.ended ? [...m.done, m.ended.id] : m.done;
-  const next = { ...m, later, done, cheer: null, dimUntil: 0, wave: null, row: sorted([...m.row, ...back], order) };
+  const row = sorted([...m.row, ...back], order);
+  const reminders = knowing(m, [id]);
+  const next = { ...m, later, reminders, done, cheer: null, dimUntil: 0, wave: null, row };
   return comeIn(next, id, 'run', now);
 }
 
@@ -321,7 +366,8 @@ export function bring(m: Model, id: Id, order: Id[], now: number): Model {
 export function showAgain(m: Model, order: Id[], now: number): Model {
   const ids = Object.keys(m.later);
   if (ids.length === 0) return m;
-  const next = { ...m, later: {}, wave: null, row: sorted([...m.row, ...ids], order) };
+  const row = sorted([...m.row, ...ids], order);
+  const next = { ...m, later: {}, reminders: knowing(m, ids), wave: null, row };
   if (next.front !== null) return next;
   return comeIn(next, next.row[0], 'run', now);
 }

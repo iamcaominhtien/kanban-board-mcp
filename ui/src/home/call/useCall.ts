@@ -3,6 +3,7 @@
  * meanwhile (`design/detail/call.md`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import axios from 'axios';
 import { client } from '../../api/client';
 import { questionsApi } from '../../api/questions';
 import type { AnswerBody, Question } from '../../types/questions';
@@ -12,12 +13,14 @@ import { NOT_NOW, shortWho, suggestionOf, type Entry } from './entries';
 import {
   answered,
   bring,
+  closed,
   ended,
   endedUnread,
   isNews,
   notPutOff,
   putOff,
   read,
+  reopened,
   sentForGood,
   showAgain,
   TAG_MS,
@@ -29,7 +32,7 @@ import {
 import { ring } from './ring';
 import { useGiven } from './useGiven';
 import { useModel } from './useModel';
-import { NOTES, takeable, viewOf, type Around as Shown, type CallView } from './view';
+import { NOTES, stillLost, takeable, viewOf, type Around as Shown, type CallView } from './view';
 
 /** How long "Later" puts a question off before the board answers (`LATER_MINUTES`). */
 const LATER_MS = 10 * 60_000;
@@ -55,12 +58,12 @@ export interface CallProps {
 
 const statusOf = (error: unknown): number | undefined => (error as { response?: { status?: number } }).response?.status;
 
-/** Every row of a question's ticket, or of the states a question can end in when it has none. */
+/** Every row of a question's ticket, or of every state it can be in when it has none. */
 async function rowOf(entry: Entry): Promise<Question | undefined> {
   const path = `/projects/${entry.projectId}/questions`;
   const asked = entry.ticket
     ? [{ ticket: entry.ticket }]
-    : ['answered', 'defaulted', 'withdrawn'].map((state) => ({ state }));
+    : ['answered', 'answering', 'open', 'defaulted', 'withdrawn'].map((state) => ({ state }));
   for (const params of asked) {
     const { data } = await client.get<Question[]>(path, { params });
     const row = data.find((q) => q.id === entry.id);
@@ -87,19 +90,37 @@ const lineOf = (entry: Entry, words: string, endsAt: number, fromAll: boolean): 
 
 const without = <T>(map: ReadonlyMap<string, T>, id: string) => new Map([...map].filter(([key]) => key !== id));
 
+/** Keys that each stand for `ms` from the last time they were added. */
+function useForAWhile(ms: number) {
+  const [keys, setKeys] = useState<ReadonlySet<string>>(new Set());
+  const [timers] = useState(() => new Map<string, ReturnType<typeof setTimeout>>());
+  const drop = useCallback((key: string) => setKeys((old) => new Set([...old].filter((x) => x !== key))), []);
+  const add = useCallback(
+    (key: string) => {
+      clearTimeout(timers.get(key));
+      timers.set(
+        key,
+        setTimeout(() => drop(key), ms),
+      );
+      setKeys((old) => new Set(old).add(key));
+    },
+    [timers, drop, ms],
+  );
+  useEffect(() => () => timers.forEach(clearTimeout), [timers]);
+  return [keys, add] as const;
+}
+
 /** The "Ready to read" tags: each new one stands for a few seconds. */
 function useNewsTags(news: HomeSnapshot['reviews']) {
-  const [tags, setTags] = useState<ReadonlySet<string>>(new Set());
+  const [tags, tag] = useForAWhile(TAG_MS);
   const told = useRef(new Set<string>());
   useEffect(() => {
-    const fresh = news.filter((r) => !told.current.has(`${r.key}:${r.since}`));
-    if (fresh.length === 0) return;
-    for (const r of fresh) {
+    for (const r of news) {
+      if (told.current.has(`${r.key}:${r.since}`)) continue;
       told.current.add(`${r.key}:${r.since}`);
-      setTimeout(() => setTags((old) => new Set([...old].filter((key) => key !== r.key))), TAG_MS);
+      tag(r.key);
     }
-    setTags((old) => new Set([...old, ...fresh.map((r) => r.key)]));
-  }, [news]);
+  }, [news, tag]);
   return tags;
 }
 
@@ -120,23 +141,24 @@ function cardsOf(
   for (const key of news) set(key, { tag: 'Ready to read' });
   for (const q of snapshot?.questions ?? []) if (q.level === 'can_wait') set(q.ticketId, { state: 'ask' });
   for (const id of Object.keys(model.later)) {
-    const waves = model.wave?.id === id;
+    const waves = model.wave?.ids.includes(id) === true;
     set(entries.get(id)?.ticket, { state: waves ? 'ask' : 'rest', once: waves, tag: 'Waits for later' });
   }
   return cards;
 }
 
+/** How a try to answer ended: the board took it, it did not and can be tried again, or there is nothing to try. */
+type Sent = 'sent' | 'lost' | 'over';
+
 /** Answering, undoing and putting off at the board, and what each leaves behind when it does not work. */
 function useBoard(
   change: ReturnType<typeof useModel>['change'],
-  entries: ReadonlyMap<string, Entry>,
   order: string[],
   [sending, setSending]: [ReadonlySet<string>, Dispatch<SetStateAction<ReadonlySet<string>>>],
-  setTakenBack: Dispatch<SetStateAction<ReadonlySet<string>>>,
+  keepOpen: (id: string) => void,
 ) {
-  const [noRight, setNoRight] = useState<ReadonlySet<string>>(new Set());
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
-  const [partly, setPartly] = useState<{ sent: number; id: string } | null>(null);
+  const [partly, setPartly] = useState<{ sent: number; lost: string[] } | null>(null);
 
   const note = useCallback((id: string, text: string) => setNotes((old) => new Map(old).set(id, text)), []);
   const clear = useCallback((id: string) => setNotes((old) => without(old, id)), []);
@@ -154,26 +176,45 @@ function useBoard(
     [setSending],
   );
 
+  /** What a try that did not work leaves; `text` is what the card says when the question is still to be answered. */
   const failed = useCallback(
-    (id: string, error: unknown, text: string) => {
-      if (statusOf(error) === 403) setNoRight((old) => new Set(old).add(id));
-      else note(id, text);
+    async (entry: Entry, error: unknown, text: string): Promise<Sent> => {
+      const status = statusOf(error);
+      const close = (words: string) => change((m, now) => closed(m, entry.id, words, now));
+      if (status === 403) {
+        close(NOTES.noRight);
+        return 'over';
+      }
+      // somebody was first (409), or no word came back: the row says what is true
+      if (status === 409 || (status === undefined && axios.isAxiosError(error))) {
+        try {
+          const why = whyOver(await rowOf(entry));
+          if (why) {
+            close(why);
+            return 'over';
+          }
+        } catch {
+          note(entry.id, NOTES.unsure);
+          return 'lost';
+        }
+      }
+      note(entry.id, text);
+      return 'lost';
     },
-    [note],
+    [change, note],
   );
 
-  /** Sends one answer; whether the board took it. */
+  /** Sends one answer. */
   const send = useCallback(
-    async (entry: Entry, body: AnswerBody, words: string, fromAll: boolean): Promise<boolean> => {
+    async (entry: Entry, body: AnswerBody, words: string, fromAll: boolean): Promise<Sent> => {
       clear(entry.id);
       try {
         const row = await questionsApi.answer(entry.id, body);
         const endsAt = row.undoEndsAt ?? Date.now() + UNDO_MS;
         change((m, now) => answered(m, lineOf(entry, words, endsAt, fromAll), now));
-        return true;
+        return 'sent';
       } catch (error) {
-        failed(entry.id, error, NOTES.failed);
-        return false;
+        return failed(entry, error, entry.options.length === 0 ? NOTES.failedText : NOTES.failed);
       }
     },
     [change, clear, failed],
@@ -195,28 +236,33 @@ function useBoard(
       const ids = rows.map((e) => e.id);
       onItsWay(ids, true);
       const lost: string[] = [];
+      let sent = 0;
       for (const entry of rows) {
         const choice = suggestionOf(entry);
-        if (choice && !(await send(entry, { key: choice.key }, choice.label, true))) lost.push(entry.id);
+        if (!choice) continue;
+        const how = await send(entry, { key: choice.key }, choice.label, true);
+        if (how === 'sent') sent += 1;
+        if (how === 'lost') lost.push(entry.id);
       }
       onItsWay(ids, false);
       if (lost.length === 0) return;
       // back like after Undo: in front when nobody is there
       change((m, now) => (m.front === null ? bring(m, lost[0], order, now) : m));
-      if (lost.length < rows.length) setPartly({ sent: rows.length - lost.length, id: lost[0] });
+      if (sent > 0) setPartly({ sent, lost });
     },
     [send, onItsWay, change, order],
   );
 
   const later = useCallback(
-    async (id: string) => {
+    async (entry: Entry) => {
+      const { id } = entry;
       clear(id);
-      change((m, now) => putOff(m, now + LATER_MS));
+      change((m, now) => putOff(m, id, now + LATER_MS));
       try {
         await questionsApi.later(id);
       } catch (error) {
-        failed(id, error, NOTES.notPutOff);
         change((m, now) => notPutOff(m, id, order, now));
+        await failed(entry, error, NOTES.notPutOff);
       }
     },
     [change, clear, failed, order],
@@ -227,8 +273,7 @@ function useBoard(
       try {
         await questionsApi.undo(id);
         // open again, though the last reading of the board may not list it yet
-        setTakenBack((old) => new Set(old).add(id));
-        setTimeout(() => setTakenBack((old) => new Set([...old].filter((x) => x !== id))), UNLISTED_MS);
+        keepOpen(id);
         change((m, now) => undone(m, id, order, now), id);
       } catch (error) {
         // the board no longer holds it: it is sent
@@ -236,20 +281,19 @@ function useBoard(
         else change((m) => ({ ...m, lines: m.lines.map((l) => (l.id === id ? { ...l, failed: true } : l)) }));
       }
     },
-    [change, order, setTakenBack],
+    [change, order, keepOpen],
   );
 
-  const retryAll = useCallback(() => {
-    const entry = partly && entries.get(partly.id);
-    const choice = entry ? suggestionOf(entry) : undefined;
-    if (entry && choice) void answer(entry, { key: choice.key }, choice.label);
-  }, [partly, entries, answer]);
-
-  return { sending, noRight, notes, partly, answer, sendAll, later, undo, retryAll, clearPartly: setPartly };
+  return { sending, notes, partly, answer, sendAll, later, undo, clearPartly: setPartly };
 }
 
 /** Reads why the one in front is over, for its card to say. */
-function useWhyOver(model: Model, entries: ReadonlyMap<string, Entry>, change: ReturnType<typeof useModel>['change']) {
+function useWhyOver(
+  model: Model,
+  entries: ReadonlyMap<string, Entry>,
+  change: ReturnType<typeof useModel>['change'],
+  keepOpen: (id: string) => void,
+) {
   const [again, setAgain] = useState(0);
   const asked = model.ended && !model.ended.words && !model.ended.failed ? model.ended.id : null;
   const known = useRef(entries);
@@ -258,10 +302,16 @@ function useWhyOver(model: Model, entries: ReadonlyMap<string, Entry>, change: R
     const entry = asked ? known.current.get(asked) : undefined;
     if (!entry) return;
     rowOf(entry).then(
-      (row) => change((m, now) => ended(m, entry.id, whyOver(row) ?? 'The question was withdrawn.', now)),
+      (row) => {
+        const why = whyOver(row);
+        if (why) return change((m, now) => ended(m, entry.id, why, now));
+        // still open: the last reading of the board was behind
+        keepOpen(entry.id);
+        change((m) => reopened(m, entry.id), entry.id);
+      },
       () => change((m, now) => endedUnread(m, entry.id, now)),
     );
-  }, [asked, again, change]);
+  }, [asked, again, change, keepOpen]);
   return useCallback(() => {
     change((m) => (m.ended ? { ...m, ended: { ...m.ended, failed: false } } : m));
     setAgain((n) => n + 1);
@@ -290,30 +340,37 @@ function usePanel(model: Model, around: Shown) {
 /** The call Home draws now, what its buttons do, and what the cards on the board say about it. */
 export function useCall({ snapshot, offline, away, dragging, open }: CallProps) {
   const [onTheWay, setOnTheWay] = useState<ReadonlySet<string>>(new Set());
-  const [takenBack, setTakenBack] = useState<ReadonlySet<string>>(new Set());
+  const [takenBack, keepOpen] = useForAWhile(UNLISTED_MS);
   const unlisted = useMemo(() => new Set([...onTheWay, ...takenBack]), [onTheWay, takenBack]);
   const { given, entries, news } = useGiven({ snapshot, away, dragging, unlisted });
   const { model, now, change } = useModel(given, snapshot !== null);
   const order = useMemo(() => given.open.map((q) => q.id), [given]);
-  const board = useBoard(change, entries, order, [onTheWay, setOnTheWay], setTakenBack);
-  const retryRead = useWhyOver(model, entries, change);
+  const board = useBoard(change, order, [onTheWay, setOnTheWay], keepOpen);
+  const retryRead = useWhyOver(model, entries, change, keepOpen);
   const tags = useNewsTags(news);
 
   const chimed = useRef(model.chime);
   useEffect(() => {
-    if (model.chime > chimed.current) void ring();
+    // a sound that cannot play is no fault of the call
+    if (model.chime > chimed.current) ring().catch(() => undefined);
     chimed.current = model.chime;
   }, [model.chime]);
 
+  /** Answered here though the last reading of the board may still ask it. */
+  const justAnswered = useMemo(
+    () => new Set([...model.lines.map((l) => l.id), ...board.sending]),
+    [model.lines, board.sending],
+  );
   const around: Shown = {
     entries,
     now,
     quiet: given.quiet,
     offline,
     sending: board.sending,
-    noRight: board.noRight,
     notes: board.notes,
     partly: board.partly,
+    busy: given.busy,
+    stillAsked: (snapshot?.questions ?? []).some((q) => !justAnswered.has(q.id)),
   };
   const view: CallView = viewOf(model, around);
   const { panel, rows, setOpened } = usePanel(model, around);
@@ -339,7 +396,10 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
       const entry = entries.get(id);
       if (entry) void board.answer(entry, { text }, text);
     },
-    later: (id) => void board.later(id),
+    later: (id) => {
+      const entry = entries.get(id);
+      if (entry) void board.later(entry);
+    },
     retry: retryRead,
     bring: (id) => {
       setOpened(null);
@@ -355,7 +415,13 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
       void board.sendAll(rows);
     },
     again: () => change((m, at) => showAgain(m, order, at)),
-    tryAgain: board.retryAll,
+    tryAgain: () => {
+      for (const id of stillLost(model, board.partly?.lost ?? [])) {
+        const entry = entries.get(id);
+        const choice = entry ? suggestionOf(entry) : undefined;
+        if (entry && choice) void board.answer(entry, { key: choice.key }, choice.label);
+      }
+    },
   };
 
   const cards = useMemo(() => cardsOf(model, entries, snapshot, tags), [model, entries, snapshot, tags]);
@@ -372,5 +438,5 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
     () => new Set([...model.done, ...model.lines.map((l) => l.id)]),
     [model.done, model.lines],
   );
-  return { view, panel, actions, cards, takeCard, answeredHere, quiet: given.quiet };
+  return { view, panel, actions, cards, takeCard, answeredHere, justAnswered, quiet: given.quiet };
 }

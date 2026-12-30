@@ -108,6 +108,7 @@ function Caller({ caller, at, ticket, quiet, wasPutOff }: CallerProps) {
       data-caller={caller.id}
       aria-label={caller.who}
     >
+      <i className="call-shadow" aria-hidden="true" />
       <Character
         role={caller.role}
         team={caller.team}
@@ -137,13 +138,19 @@ function Option({ option, card, pick }: { option: OptionView; card: CardView; pi
 interface FieldProps {
   card: CardView;
   typed: CallActions['typed'];
+  /** Own words by question: they stay while the field is away, until the board has taken them. */
+  drafts: Map<string, string>;
   value?: string;
   focused?: boolean;
 }
 
 /** The field of a question without options. It takes the focus only when it is clicked. */
-function Field({ card, typed, value = '', focused }: FieldProps) {
-  const [text, setText] = useState(value);
+function Field({ card, typed, drafts, value = '', focused }: FieldProps) {
+  const [text, setOwn] = useState(() => drafts.get(card.id) ?? value);
+  const setText = (next: string) => {
+    drafts.set(card.id, next);
+    setOwn(next);
+  };
   const words = text.trim();
   const send = () => {
     if (words && !card.off && !card.busy) typed(card.id, words);
@@ -178,6 +185,7 @@ interface CardProps {
   room: Room;
   lines: number;
   actions: CallActions;
+  drafts: Map<string, string>;
   look: NonNullable<CallStageProps['look']>;
 }
 
@@ -190,10 +198,23 @@ function cardPlace(card: CardView, at: Places, room: Room, lines: number) {
   return { left: x, bottom: at.foot, maxHeight: max };
 }
 
-function Card({ card, at, room, lines, actions, look }: CardProps) {
+function Note({ note }: { note: NonNullable<CardView['note']> }) {
+  if (note.bad) {
+    return (
+      <p className="call-note call-bad" role="alert">
+        {note.text}
+      </p>
+    );
+  }
+  return <output className="call-note">{note.text}</output>;
+}
+
+function Card({ card, at, room, lines, actions, drafts, look }: CardProps) {
   const stacked = card.options.length > 3;
   return (
     <section
+      // the focus is in the call while it is in here
+      data-call-focus=""
       className={`call-ask ${at.upright ? 'call-ask-top' : ''}`}
       // it has just changed: a click already on its way does nothing for a moment
       aria-busy={card.busy || undefined}
@@ -222,12 +243,10 @@ function Card({ card, at, room, lines, actions, look }: CardProps) {
       >
         <p className="call-text">{card.text}</p>
       </div>
-      {card.note && (
-        <p className={card.note.bad ? 'call-note call-bad' : 'call-note'} role={card.note.bad ? 'alert' : 'status'}>
-          {card.note.text}
-        </p>
+      {card.note && <Note note={card.note} />}
+      {card.field && (
+        <Field card={card} typed={actions.typed} drafts={drafts} value={look.typed} focused={look.focusField} />
       )}
-      {card.field && <Field card={card} typed={actions.typed} value={look.typed} focused={look.focusField} />}
       {card.options.length > 0 && (
         <div className={stacked ? 'call-options call-stack' : 'call-options'}>
           {card.options.map((option) => (
@@ -287,11 +306,26 @@ function Row({ row, more, off, at, actions, look }: RowProps) {
   );
 }
 
-function UndoButton({ line, undo }: { line: LineView; undo: CallActions['undo'] }) {
+/** A key held down answers once: it must not go on to press the Undo that then has the focus. */
+const noRepeat = (e: KeyboardEvent<HTMLButtonElement>) => {
+  if (e.repeat) e.preventDefault();
+};
+
+function UndoButton({ line, undo, paint }: { line: LineView; undo: CallActions['undo']; paint?: string }) {
   return (
-    <button type="button" className="bt" onClick={() => undo(line.id)}>
+    <button type="button" className={paint ?? 'bt'} data-undo="" onKeyDown={noRepeat} onClick={() => undo(line.id)}>
       Undo
     </button>
+  );
+}
+
+/** "sent in 9 s" is seen counting; who hears it is told once that it is sent. */
+function Count({ seconds }: { seconds: number }) {
+  return (
+    <>
+      <span aria-hidden="true">, sent in {seconds} s</span>
+      <span className="sr">, sending</span>
+    </>
   );
 }
 
@@ -322,7 +356,7 @@ function Lines({
                   <b>
                     {line.who}: {line.words}
                   </b>
-                  , sent in {line.seconds} s
+                  <Count seconds={line.seconds} />
                 </>
               )}
             </span>
@@ -347,9 +381,7 @@ function Lines({
               <b>{line.who}</b>
               {line.failed ? "Couldn't undo. Try again." : line.words}
             </p>
-            <button type="button" className="bt bt-sand" onClick={() => actions.undo(line.id)}>
-              Undo
-            </button>
+            <UndoButton line={line} undo={actions.undo} paint="bt bt-sand" />
           </div>
         ))}
       </div>
@@ -362,10 +394,22 @@ function Face({ entry }: { entry: Entry }) {
   return <Character role={entry.person.role} team={entry.person.team} state="ask" size={48} />;
 }
 
+/** Tab goes round the buttons of the list and never behind it. */
+function keepTab(e: globalThis.KeyboardEvent, list: HTMLElement) {
+  const all = [...list.querySelectorAll('button')];
+  const step = e.shiftKey ? -1 : 1;
+  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  const next = at < 0 ? all[0] : all[(at + step + all.length) % all.length];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
+
 /** A modal list over the call: it takes the focus, because a click opened it, and Esc closes it. */
 function Dialog(props: { label: string; top: number; left: number; close: () => void; children: ReactNode }) {
   const { label, top, left, close, children } = props;
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
   const closing = useRef(close);
   closing.current = close;
   useEffect(() => {
@@ -373,19 +417,34 @@ function Dialog(props: { label: string; top: number; left: number; close: () => 
     ref.current?.querySelector<HTMLButtonElement>('button[data-first]')?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') closing.current();
+      if (e.key === 'Tab' && ref.current) keepTab(e, ref.current);
+    };
+    // a click beside the list closes it
+    const onClick = (e: MouseEvent) => {
+      if (e.target === veil.current) closing.current();
     };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
       if (opener?.isConnected) opener.focus();
     };
   }, []);
   return (
     <>
-      <div className="call-veil" aria-hidden="true" onClick={close} />
-      <div ref={ref} className="call-panel" role="dialog" aria-modal="true" aria-label={label} style={{ top, left }}>
+      <div ref={veil} className="call-veil" aria-hidden="true" />
+      <dialog
+        ref={ref}
+        open
+        data-call-focus=""
+        className="call-panel"
+        aria-modal="true"
+        aria-label={label}
+        style={{ top, left }}
+      >
         {children}
-      </div>
+      </dialog>
     </>
   );
 }
@@ -422,11 +481,7 @@ function TakeList({
           </div>
         ))}
       </div>
-      {changed && (
-        <p className="call-note" role="status">
-          One was answered elsewhere. These {count} go out.
-        </p>
-      )}
+      {changed && <output className="call-note">One was answered elsewhere. These {count} go out.</output>}
       <div className="call-buttons">
         <button type="button" className="bt" data-first onClick={actions.sendAll}>
           Send all {rows.length}
@@ -478,6 +533,27 @@ function footAt(at: Places, room: Room, lines: number) {
   return { left: Math.round(room.width / 2) - 220, top: room.head - (at.upright ? 122 : 62) };
 }
 
+/**
+ * An answer given with the focus in the call takes its button away: the focus then goes to the newest Undo, not to the
+ * top of the page. Returns what to call when an answer is given.
+ */
+function useFocusOnUndo(lines: LineView[]) {
+  const owed = useRef(false);
+  const newest = lines[0]?.id;
+  useEffect(() => {
+    const free = document.activeElement === document.body;
+    if (!owed.current || !newest || !free) return;
+    owed.current = false;
+    document.querySelector<HTMLButtonElement>('button[data-undo]')?.focus();
+  });
+  return useCallback(() => {
+    owed.current = document.activeElement?.closest('[data-call-focus]') !== null;
+  }, []);
+}
+
+/** Who asks and about what: the same team asking again is heard again. */
+const said = (card: CardView): string => `${card.who} asks${card.sub ? `: ${card.sub}` : ''}`;
+
 /** Draws the call as it stands, over Home. */
 export function CallStage({ view, panel, room, actions, quiet = false, look = {} }: CallStageProps) {
   const at = placesOf(room);
@@ -485,11 +561,25 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
   const ticket = card?.sub.split(',')[0] ?? null;
   const putOff = useRef<string | null>(null);
   const wasPutOff = useCallback((id: string | undefined) => putOff.current === id, []);
-  const cardActions: CallActions = {
+  const [drafts] = useState(() => new Map<string, string>());
+  const answering = useFocusOnUndo(lines);
+  const own: CallActions = {
     ...actions,
     later: (id) => {
       putOff.current = id;
       actions.later(id);
+    },
+    pick: (id, key) => {
+      answering();
+      actions.pick(id, key);
+    },
+    typed: (id, text) => {
+      answering();
+      actions.typed(id, text);
+    },
+    sendAll: () => {
+      answering();
+      actions.sendAll();
     },
   };
   return (
@@ -512,7 +602,8 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
           at={at}
           room={room}
           lines={lines.length}
-          actions={cardActions}
+          actions={own}
+          drafts={drafts}
           look={look}
         />
       )}
@@ -551,11 +642,11 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
           )}
         </div>
       )}
-      {panel?.kind === 'take' && <TakeList rows={panel.rows} changed={panel.changed} at={at} actions={actions} />}
+      {panel?.kind === 'take' && <TakeList rows={panel.rows} changed={panel.changed} at={at} actions={own} />}
       {panel?.kind === 'all' && <AllList rows={panel.rows} at={at} actions={actions} />}
       {/* a call is said to who cannot see it, without moving their place */}
       <p className="sr" aria-live="polite">
-        {card ? `${card.who} asks` : ''}
+        {card ? said(card) : ''}
       </p>
     </>
   );

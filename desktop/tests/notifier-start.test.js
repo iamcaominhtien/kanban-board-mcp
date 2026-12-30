@@ -44,6 +44,7 @@ async function backend() {
     feedBody: null,
     sound: true,
     soundName: undefined,
+    quiet: undefined,
   };
   b.server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
@@ -86,6 +87,7 @@ async function backend() {
               resolved: b.resolved,
               sound: b.sound,
               sound_name: b.soundName,
+              quiet: b.quiet,
             },
       ),
     );
@@ -672,10 +674,24 @@ test("a question sounds once a minute, whether a notice or Home asks for it", as
   assert.strictEqual(h.n.questionSound(), false);
 });
 
+test("Home makes no sound in quiet hours", async (t) => {
+  const h = await setup(t);
+  await ready(h);
+  h.b.quiet = true;
+  const base = h.b.count("/notifications/feed");
+  h.b.invalidate();
+  await waitFor(() => h.b.count("/notifications/feed") > base);
+  await sleep(50);
+  assert.strictEqual(h.n.questionSound(), true); // handled: the page must not play it either
+  assert.deepStrictEqual(h.sounds, []);
+});
+
 test("a notice says whether all that needs you in it is a question", () => {
   const { noticeFor } = require("../notifier");
   assert.strictEqual(noticeFor([row()]).question, true);
   assert.strictEqual(noticeFor([row({ kind: "run_failed" })]).question, undefined);
   assert.strictEqual(noticeFor([row(), row({ id: "r2", needs: false, kind: "run_done" })]).question, true);
   assert.strictEqual(noticeFor([row(), row({ id: "r2", kind: "run_failed" })]).question, undefined);
+  // a reminder in the group is no new question: the group sounds as a reminder always did
+  assert.strictEqual(noticeFor([row(), row({ id: "r2", reminded: true })]).question, undefined);
 });

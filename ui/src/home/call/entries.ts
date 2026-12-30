@@ -98,13 +98,19 @@ export function questionEntry(question: Question, snapshot: HomeSnapshot): Entry
   };
 }
 
+/** The project of a ticket: the news may be of another board than the one shown. */
+function projectOf(snapshot: HomeSnapshot, key: string): string {
+  const prefix = key.slice(0, key.lastIndexOf('-'));
+  return (snapshot.projects ?? []).find((p) => p.prefix === prefix)?.id ?? snapshot.project?.id ?? '';
+}
+
 /** A page that is ready to read, as a call with "Open the page" and "Not now". */
 export function newsEntry(review: Review, snapshot: HomeSnapshot): Entry {
   const worker = ticketsOf(snapshot).find((t) => t.key === review.key)?.worker;
   const who = worker ? `${worker.name}` : review.by;
   return {
     id: newsId(review),
-    projectId: snapshot.project?.id ?? '',
+    projectId: projectOf(snapshot, review.key),
     ticket: review.key,
     person: { role: worker?.role ?? 'guest', team: { name: who, color: worker?.color ?? null }, who: review.by },
     tag: 'ready to read',

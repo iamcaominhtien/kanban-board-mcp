@@ -35,6 +35,34 @@ function useTyping(): boolean {
   return typing;
 }
 
+/** How long after a quiet spell what arrives still counts as come during it: the board is read again at once. */
+const CATCH_UP_MS = 3000;
+
+/** True while quiet, and for a moment after. */
+function useCatchingUp(quiet: boolean): boolean {
+  const [catching, setCatching] = useState(false);
+  if (quiet && !catching) setCatching(true);
+  useEffect(() => {
+    if (quiet || !catching) return undefined;
+    const timer = setTimeout(() => setCatching(false), CATCH_UP_MS);
+    return () => clearTimeout(timer);
+  }, [quiet, catching]);
+  return catching;
+}
+
+/** How many who once called are remembered to be drawn; past it the oldest that are not asked now go. */
+const KEPT = 200;
+
+function remembered(old: ReadonlyMap<string, Entry>, fresh: Entry[]): ReadonlyMap<string, Entry> {
+  const next = new Map([...old, ...fresh.map((entry) => [entry.id, entry] as const)]);
+  const asked = new Set(fresh.map((entry) => entry.id));
+  for (const id of next.keys()) {
+    if (next.size <= KEPT) break;
+    if (!asked.has(id)) next.delete(id);
+  }
+  return next;
+}
+
 /** The news: tickets that ask for review and did not when Home was opened. */
 function useNews(snapshot: HomeSnapshot | null) {
   const [first, setFirst] = useState<{ project: string; ids: Set<string> } | null>(null);
@@ -78,11 +106,17 @@ export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
   const [seen, setSeen] = useState<typeof fresh | null>(null);
   if (seen !== fresh) {
     setSeen(fresh);
-    setEntries((old) => new Map([...old, ...fresh.map(({ entry }) => [entry.id, entry] as const)]));
+    setEntries((old) =>
+      remembered(
+        old,
+        fresh.map(({ entry }) => entry),
+      ),
+    );
   }
 
   const quiet = hidden || away;
   const busy = typing || dragging;
+  const catching = useCatchingUp(quiet);
   const given = useMemo<Given>(() => {
     const open = fresh.map(({ entry, dueAt }) => ({ id: entry.id, dueAt }));
     const listed = new Set(open.map((q) => q.id));
@@ -90,10 +124,11 @@ export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
     return {
       quiet,
       busy,
+      catching,
       open: [...extra, ...open],
       mine: new Set((snapshot?.answering ?? []).map((q) => q.id)),
     };
-  }, [fresh, snapshot, quiet, busy, unlisted]);
+  }, [fresh, snapshot, quiet, busy, catching, unlisted]);
 
   return { given, entries, news };
 }

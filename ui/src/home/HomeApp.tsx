@@ -254,10 +254,20 @@ function otherThanApps(project: HomeSnapshot['project'], shown: string | null): 
   return project.name;
 }
 
-/** The snapshot for the widgets: what the call answered keeps its Undo at the call alone. */
-function notAnsweredHere(data: HomeSnapshot | null, here: ReadonlySet<string>): HomeSnapshot | null {
-  const answering = data?.answering?.filter((q) => !here.has(q.id));
-  return data && answering && answering.length !== data.answering?.length ? { ...data, answering } : data;
+/**
+ * The snapshot for the widgets: what the call answered keeps its Undo at the call alone, and is not offered again while
+ * the last reading of the board still asks it.
+ */
+function notAnsweredHere(
+  data: HomeSnapshot | null,
+  here: ReadonlySet<string>,
+  justNow: ReadonlySet<string>,
+): HomeSnapshot | null {
+  if (!data) return data;
+  const answering = data.answering?.filter((q) => !here.has(q.id));
+  const questions = data.questions?.filter((q) => !justNow.has(q.id));
+  const same = answering?.length === data.answering?.length && questions?.length === data.questions?.length;
+  return same ? data : { ...data, answering, questions };
 }
 
 interface BoardAreaProps extends Omit<BoardProps, 'reviews' | 'onOpenTicket' | 'onOpenColumn'> {
@@ -740,8 +750,9 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
               hands={hands}
               places={places}
               shown={{
-                snapshot: notAnsweredHere(data, called.answeredHere),
-                called: called.view.card !== null || called.view.row.length > 0,
+                snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
+                // "Your turn" counts what a call asks; "1 waits for later" is still the call
+                called: called.view.card !== null || called.view.row.length > 0 || called.view.calm?.again === true,
                 state: boardState,
                 now,
                 off,

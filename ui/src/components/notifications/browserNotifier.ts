@@ -68,7 +68,8 @@ export function noticeFor(rows: NotificationRow[]): Notice {
     body: `${titles.join(' · ')}${more}`,
     tag: 'kanban-group',
     needs: needs > 0,
-    question: rows.filter((r) => r.needs).every((r) => r.kind === 'question'),
+    // a reminder in the group is no new question: the group sounds as a reminder always did
+    question: rows.filter((r) => r.needs).every((r) => r.kind === 'question' && !r.reminded),
     open: { group: true, ids: rows.map((r) => r.id), needs: needs > 0 },
   };
 }

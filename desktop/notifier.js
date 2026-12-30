@@ -61,7 +61,8 @@ function noticeFor(rows) {
     actions: [],
     needs: needs > 0,
     open: { group: true, ids: rows.map((r) => r.id), needs: needs > 0, title },
-    ...(needs > 0 && rows.filter((r) => r.needs).every((r) => r.kind === 'question') && { question: true }),
+    // a reminder in the group is no new question: the group sounds as a reminder always did
+    ...(needs > 0 && rows.filter((r) => r.needs).every((r) => r.kind === 'question' && !r.reminded) && { question: true }),
   };
 }
 
@@ -586,12 +587,12 @@ function startNotifier(opts) {
       return { supported, permission: !supported || testFailed ? 'denied' : 'granted' };
     },
     /**
-     * Home was called by a question: the person's sound, unless sound is off or a question sounded within the last
-     * minute. False when this computer cannot play it, so the page does.
+     * Home was called by a question: the person's sound, unless sound is off, quiet hours hold or a question sounded
+     * within the last minute. False when this computer cannot play it, so the page does.
      */
     questionSound() {
       if (!soundPlayer.usable()) return false;
-      if (soundOn && claimQuestionSound()) soundPlayer.play(soundName);
+      if (soundOn && !core.quiet && claimQuestionSound()) soundPlayer.play(soundName);
       return true;
     },
     /** Shows the test notice now, past the 20 s limit and quiet hours. */

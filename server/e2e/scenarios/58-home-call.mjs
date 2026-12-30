@@ -70,6 +70,20 @@ export default {
       await p.goto(`${s.server.base}/?home=1`);
       await p.getByRole('button', { name: 'Open board' }).waitFor();
     };
+    /** A picture of a call waits for its card to stand still and its caller to be drawn. */
+    const shot = async (name) => {
+      if (await card.count()) {
+        await p.locator('section.call-ask:not([aria-busy])').waitFor();
+        await p.locator('figure.call-caller img').first().waitFor();
+        await p.waitForLoadState('networkidle');
+      }
+      await s.shot(name);
+    };
+    /** A click near the edge must not move Home under the person. */
+    const unscrolled = async () => {
+      const at = await p.locator('.desk').first().evaluate((desk) => `${desk.scrollLeft},${desk.scrollTop}`);
+      if (at !== '0,0') throw new Error(`Home was scrolled to ${at}`);
+    };
     const nothingBlocks = async () => {
       await card.waitFor({ state: 'detached' });
       // the chip and the other widgets take a click again
@@ -95,12 +109,12 @@ export default {
       // the caller stands large, the two others wait at the lower right
       await p.locator('figure.call-caller .cast-460').waitFor();
       if ((await p.locator('button.call-waiter').count()) !== 2) throw new Error('two should wait');
-      await p.locator('p[aria-live="polite"]').filter({ hasText: / asks$/ }).waitFor({ state: 'attached' });
-      await s.shot('asking');
+      await p.locator('p[aria-live="polite"]').filter({ hasText: / asks: ALP-1/ }).waitFor({ state: 'attached' });
+      await shot('asking');
       await pick('Yes, staging');
       await p.getByText('sent in', { exact: false }).first().waitFor();
       await asks('Keep only the filters the board knows?');
-      await s.shot('next');
+      await shot('next');
       await pick('Only known ones');
       await asks('Use a code in place of the name?');
       await pick('Use a code');
@@ -113,7 +127,7 @@ export default {
       const keys = got.map((q) => q.answer?.key).join();
       if (keys !== 'yes,yes,yes') throw new Error(`answered ${keys}`);
       await nothingBlocks();
-      await s.shot('done');
+      await shot('done');
     });
 
     await s.step('journey: put off, it rests on its card; reminded, it only waits; "Show again" brings it', async () => {
@@ -123,7 +137,7 @@ export default {
       await p.getByText('1 waits for later', { exact: true }).waitFor();
       await p.getByRole('button', { name: /^ALP-1, .*Waits for later/ }).waitFor();
       await nothingBlocks();
-      await s.shot('later');
+      await shot('later');
       // a reload keeps it put off: nobody calls
       await home();
       await p.getByText('1 waits for later', { exact: true }).waitFor({ timeout: 20000 });
@@ -146,13 +160,15 @@ export default {
       await all.click({ timeout: 20000 });
       const list = p.getByRole('dialog', { name: 'Take all suggestions' });
       await list.getByText('These three answers go out').waitFor();
-      await s.shot('take-all');
+      await shot('take-all');
       await list.getByRole('button', { name: 'Send all 3' }).click();
       const lines = p.locator('.call-toast').filter({ has: p.getByRole('button', { name: 'Undo' }) });
       await lines.nth(2).waitFor();
-      await s.shot('sent');
+      await unscrolled();
+      await shot('sent');
       await lines.filter({ hasText: 'Skip it' }).getByRole('button', { name: 'Undo' }).click();
       await asks('Skip a part the board does not know?');
+      await unscrolled();
       await answered(6);
       const open = await questions('open');
       if (open.length !== 1 || open[0].ticket_id !== 'ALP-2') throw new Error(`${open.length} still open`);
@@ -169,7 +185,7 @@ export default {
       await p.getByRole('button', { name: /ready to read$/ }).waitFor();
       await pick('Link it');
       await asks('A link keeps the filters is ready to read.');
-      await s.shot('news');
+      await shot('news');
       await pick('Not now');
       await nothingBlocks();
     });

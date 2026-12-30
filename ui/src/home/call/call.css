@@ -20,6 +20,16 @@
   z-index: var(--layer-panel);
   pointer-events: none;
 }
+/* the floor under the one in front */
+.desk .call-shadow {
+  position: absolute;
+  left: 24%;
+  top: 81%;
+  width: 52%;
+  height: 11%;
+  border-radius: 50%;
+  background-color: var(--glow-foot);
+}
 .desk .call-ask {
   position: absolute;
   display: flex;
@@ -105,6 +115,7 @@
   white-space: pre-line;
 }
 .desk .call-note {
+  display: block;
   margin-top: var(--space-12);
   font-size: var(--text-15);
   font-weight: var(--weight-700);
@@ -171,6 +182,11 @@
   display: flex;
   gap: var(--space-10);
   margin-top: var(--space-22);
+}
+.desk .call-field .bt[aria-disabled='true'] {
+  background-color: var(--sand-soft);
+  color: var(--quiet);
+  cursor: default;
 }
 .desk .call-field textarea {
   flex: 1;
@@ -278,14 +294,18 @@
 .desk .call-toast .bt {
   min-height: var(--size-touch);
 }
+/* clear: the list dims nothing, the veil only takes the click beside it */
 .desk .call-veil {
   position: absolute;
   inset: var(--space-0);
-  background-color: var(--veil);
   z-index: var(--layer-shade);
 }
 .desk .call-panel {
   position: absolute;
+  /* the lists are `<dialog>`s: nothing of the browser's own box */
+  right: auto;
+  margin: var(--space-0);
+  border: 0;
   display: flex;
   flex-direction: column;
   width: var(--size-640);

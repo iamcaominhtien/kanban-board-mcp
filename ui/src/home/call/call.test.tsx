@@ -402,6 +402,295 @@ describe('a call on Home', () => {
     expect(homeCallSound).not.toHaveBeenCalled();
   });
 
+  const answerField = () => within(card()!).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' });
+  const hidePage = async (hidden: boolean) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(hidden ? 'hidden' : 'visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await wait();
+    await wait();
+  };
+
+  it('shows no row and no "Take all" for what arrives while you type', async () => {
+    asked = [];
+    await open();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    await wait();
+    asked = [...THREE];
+    await reread();
+    expect(document.querySelector('.call-waiter, .call-take, .call-more')).toBeNull();
+    field.blur();
+    await wait();
+    expect(document.querySelectorAll('.call-waiter')).toHaveLength(2);
+    field.remove();
+  });
+
+  it('leaves the field of "Your turn" alone when a question arrives while you type in it', async () => {
+    const own = question('w1', 'KAN-9', { level: 'can_wait', options: [] });
+    asked = [own];
+    await open();
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Your answer' });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: 'half an answ' } });
+    await wait();
+    asked = [own, THREE[0]];
+    await reread();
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe('half an answ');
+  });
+
+  it('keeps the own words when the board did not take them, and offers to send them again', async () => {
+    asked = [question('q1', 'KAN-1', { options: [] })];
+    await open();
+    await wait(1200);
+    fireEvent.change(answerField(), { target: { value: 'a long answer' } });
+    http.post.mockRejectedValueOnce({ response: { status: 500 } });
+    fireEvent.keyDown(answerField(), { key: 'Enter' });
+    await wait();
+    expect(words()).toContain("Couldn't send your answer. Nothing was sent. Send it again.");
+    expect(answerField().value).toBe('a long answer');
+  });
+
+  it('keeps the own words over a time in full screen', async () => {
+    asked = [question('q1', 'KAN-1', { options: [] })];
+    await open();
+    await wait(1200);
+    fireEvent.change(answerField(), { target: { value: 'a long answer' } });
+    act(() => tellState?.({ fullscreen: true }));
+    await wait();
+    act(() => tellState?.({ fullscreen: false }));
+    await wait();
+    expect(answerField().value).toBe('a long answer');
+  });
+
+  it('calls again for one that somebody answered and then took back', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [question('q1', 'KAN-1', { state: 'answering', answeredBy: 'Ha My' })];
+    asked = [];
+    await reread();
+    expect(words()).toContain('Answered by Ha My.');
+    await wait(3500);
+    asked = [THREE[0]];
+    await reread();
+    await wait(3000);
+    expect(words()).toContain('Question q1?');
+  });
+
+  it('keeps the card when the row turns out to be still open', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [THREE[0]];
+    asked = [];
+    await reread();
+    expect(words()).toContain('Question q1?');
+    expect(words()).not.toContain('withdrawn');
+  });
+
+  it('says who answered a question of no ticket, while the board still holds the answer', async () => {
+    asked = [question('q1', 'KAN-1', { ticketId: null })];
+    await open();
+    await wait(1200);
+    const held = question('q1', 'KAN-1', { ticketId: null, state: 'answering', answeredBy: 'Ha My' });
+    const board = http.get.getMockImplementation()!;
+    http.get.mockImplementation((path: string, config?: { params?: { state?: string } }) =>
+      path === '/api/home'
+        ? board(path)
+        : Promise.resolve({ data: config?.params?.state === 'answering' ? [held] : [] }),
+    );
+    asked = [];
+    await reread();
+    expect(words()).toContain('Answered by Ha My.');
+  });
+
+  it('does not say "Nothing waits for you" while a question that can wait is open', async () => {
+    asked = [THREE[0], question('w1', 'KAN-9', { level: 'can_wait' })];
+    await open();
+    await wait(1200);
+    await pick(/^Yes to q1/);
+    await wait(1700);
+    expect(screen.queryByText('Nothing waits for you')).toBeNull();
+  });
+
+  it('lets go of one you may not answer, after saying so', async () => {
+    asked = [THREE[0]];
+    http.post.mockRejectedValue({ response: { status: 403 } });
+    await open();
+    await wait(1200);
+    await pick(/^Yes to q1/);
+    expect(words()).toContain('Only the owner of this project can answer.');
+    await wait(3500);
+    expect(card()).toBeNull();
+    await reread();
+    expect(card()).toBeNull();
+    // it still waits: "Your turn" has it
+    expect(screen.queryByText('Nothing waits for you')).toBeNull();
+  });
+
+  it('brings what arrived on a hidden page without a run, a dim or a sound', async () => {
+    asked = [];
+    await open();
+    await hidePage(true);
+    asked = [THREE[0]];
+    await hidePage(false);
+    await reread();
+    expect(words()).toContain('Question q1?');
+    expect(dim()).toBeNull();
+    expect(homeCallSound).not.toHaveBeenCalled();
+  });
+
+  const refused = (status?: number) =>
+    status === undefined ? Object.assign(new Error('Network Error'), { isAxiosError: true }) : { response: { status } };
+
+  it.each([409, undefined])('reads the row when the board refused or did not say (%s)', async (status) => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [question('q1', 'KAN-1', { state: 'answered', answeredBy: 'Ha My' })];
+    http.post.mockRejectedValueOnce(refused(status));
+    await pick(/^Yes to q1/);
+    expect(words()).toContain('Answered by Ha My.');
+    expect(words()).not.toContain('Nothing was sent');
+  });
+
+  it('says nothing was sent when no answer came and the row is still open', async () => {
+    asked = [THREE[0]];
+    rows = [THREE[0]];
+    await open();
+    await wait(1200);
+    http.post.mockRejectedValueOnce(refused());
+    await pick(/^Yes to q1/);
+    expect(words()).toContain('Nothing was sent. Choose again.');
+  });
+
+  it('does not say that nothing was sent when it cannot tell', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    const board = http.get.getMockImplementation()!;
+    http.get.mockImplementation((path: string) =>
+      path === '/api/home' ? board(path) : Promise.reject(new Error('offline')),
+    );
+    http.post.mockRejectedValueOnce(refused());
+    await pick(/^Yes to q1/);
+    expect(words()).toContain('Look at the ticket before you answer again.');
+  });
+
+  it('lets go of one that "Later" may not put off', async () => {
+    asked = [THREE[0]];
+    http.post.mockRejectedValue(refused(403));
+    await open();
+    await wait(1200);
+    await press('Later, remind me in 10 min');
+    expect(words()).toContain('Only the owner of this project can answer.');
+    expect(screen.queryByText('1 waits for later')).toBeNull();
+    await wait(3500);
+    expect(card()).toBeNull();
+  });
+
+  it('counts only what still waits in "n sent", and drops the line when nothing does', async () => {
+    await open();
+    await wait(1200);
+    const board = http.post.getMockImplementation()!;
+    http.post.mockImplementation((path: string) =>
+      path.includes('/q1/') ? Promise.resolve({ data: THREE[0] }) : Promise.reject(refused(500)),
+    );
+    await press('Take all 3 suggestions');
+    await press('Send all 3');
+    expect(screen.getByText("1 sent. Couldn't send 2 answers.")).toBeTruthy();
+    asked = [THREE[1]];
+    await reread();
+    expect(screen.getByText("1 sent. Couldn't send the answer about KAN-2.")).toBeTruthy();
+    http.post.mockImplementation(board);
+    await press('Try again');
+    expect(screen.queryByText(/Couldn't send the answer/)).toBeNull();
+  });
+
+  it('keeps Tab inside an open list, and closes it with a click beside it', async () => {
+    await open();
+    await wait(1200);
+    await press('Take all 3 suggestions');
+    const list = screen.getByRole('dialog', { name: 'Take all suggestions' });
+    const [send, back] = [...list.querySelectorAll('button')];
+    expect(document.activeElement).toBe(send);
+    fireEvent.keyDown(send, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(back, { key: 'Tab' });
+    expect(document.activeElement).toBe(send);
+    fireEvent.click(list);
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+    fireEvent.click(document.querySelector('.call-veil')!);
+    await wait();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves a focus that was in the call to the Undo of the answer, and takes none otherwise', async () => {
+    await open();
+    await wait(1200);
+    within(card()!)
+      .getByRole('button', { name: /^Yes to q1/ })
+      .focus();
+    await pick(/^Yes to q1/);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' }));
+    // a key still held down does not press it
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
+    (document.activeElement as HTMLElement).blur();
+    await wait(2400);
+    await pick(/^Yes to q2/);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not offer in "Your turn" what the call has just answered', async () => {
+    asked = [question('q1', 'KAN-1'), question('w1', 'KAN-9', { level: 'can_wait' })];
+    await open();
+    await wait(1200);
+    // the board is read before it has taken the answer in
+    http.post.mockResolvedValueOnce({ data: { ...THREE[0], state: 'answering', undoLeftMs: 10_000 } });
+    await pick(/^Yes to q1/);
+    expect(document.body.textContent?.match(/Question q1\?/)).toBeNull();
+  });
+
+  it('opens news on the board of its ticket', async () => {
+    const other = { id: 'p2', name: 'OPS', prefix: 'OPS', open: 1, waits: 0 };
+    asked = [];
+    const board = http.get.getMockImplementation()!;
+    http.get.mockImplementation((path: string) =>
+      board(path).then((answer: { data: HomeSnapshot }) =>
+        path === '/api/home'
+          ? { ...answer, data: { ...answer.data, projects: [...answer.data.projects, other] } }
+          : answer,
+      ),
+    );
+    await open();
+    asked = [THREE[0]];
+    await reread();
+    reviews = [{ key: 'OPS-4', title: 'Title of OPS-4', by: 'Claude Code', since: 'now' }];
+    await reread();
+    await wait(1200);
+    await press(/ready to read$/);
+    await wait(1200);
+    fireEvent.click(within(card('Claude Code')!).getByRole('button', { name: /^Open the page/ }));
+    await wait();
+    expect(homeAction).toHaveBeenCalledWith({ command: 'open-ticket', project: 'p2', ticket: 'OPS-4' });
+  });
+
+  it('puts off one that was put off elsewhere', async () => {
+    await open();
+    await wait(1200);
+    asked = [{ ...THREE[0], remindAt: '2026-10-14T14:45:00Z' }, THREE[1], THREE[2]];
+    await reread();
+    await wait(1200);
+    expect(words()).toContain('Question q2?');
+    expect(screen.getByRole('button', { name: /^KAN-1, .*Waits for later$/ })).toBeTruthy();
+    // brought back here, it stays
+    await press(/^KAN-1, .*Waits for later$/);
+    await reread();
+    expect(words()).toContain('Question q1?');
+  });
+
   it('tags the card of a ticket that became ready to read for 6 s, and calls nobody', async () => {
     asked = [];
     await open();

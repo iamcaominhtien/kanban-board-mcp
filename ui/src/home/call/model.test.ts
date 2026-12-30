@@ -66,26 +66,41 @@ describe('a call', () => {
   it('keeps one put off until 10 minutes, waves once, and then only waits', () => {
     const open = given({ open: ids('a') });
     const alone = settle(EMPTY, open, 0);
-    const off = settle(putOff(alone, 600_000), open, 100);
+    const off = settle(putOff(alone, 'a', 600_000), open, 100);
     expect(places(off)).toEqual({ front: null, row: [], later: ['a'] });
     expect(settle(off, open, 599_000).wave).toBeNull();
     const waves = settle(off, open, 600_000);
-    expect(waves.wave?.id).toBe('a');
+    expect(waves.wave?.ids).toEqual(['a']);
     const quiet = settle(waves, open, 602_000);
     expect([quiet.wave, quiet.front, quiet.chime]).toEqual([null, null, 1]);
     expect(settle(quiet, open, 1_500_000).wave).toBeNull();
     expect(showAgain(quiet, ['a'], 1_500_000).front).toBe('a');
   });
 
+  it('waves from every card whose reminder falls due at once', () => {
+    const open = given({ open: ids('a', 'b') });
+    let m = settle(putOff(settle(EMPTY, open, 0), 'a', 600_000), open, 100);
+    m = settle(putOff(settle(m, open, 2000), 'b', 600_000), open, 2100);
+    expect(settle(m, open, 600_000).wave?.ids).toEqual(['a', 'b']);
+  });
+
+  it('forgets one that is over once the board lists it no more, and keeps it while an answer is listed', () => {
+    let m = settle(answered(first, line('a', 0), 0), given({ open: ids('b', 'c') }), 0);
+    m = settle(m, given({ open: ids('b', 'c'), mine: new Set(['a']) }), 10_000);
+    expect(m.done).toEqual(['a']);
+    m = settle(m, given({ open: ids('b', 'c') }), 15_000);
+    expect(m.done).toEqual([]);
+  });
+
   it('puts one that falls due while another is in front into the row, without a wave', () => {
-    const off = settle(putOff(first, 600_000), given(), 0);
+    const off = settle(putOff(first, 'a', 600_000), given(), 0);
     expect(off.front).toBe('b');
     const due = settle(off, given(), 600_000);
     expect([places(due), due.wave]).toEqual([{ front: 'b', row: ['a', 'c'], later: [] }, null]);
   });
 
   it('brings one back when "Later" did not reach the board', () => {
-    const off = settle(putOff(first, 600_000), given(), 0);
+    const off = settle(putOff(first, 'a', 600_000), given(), 0);
     expect(places(notPutOff(off, 'a', ['a', 'b', 'c'], 1))).toEqual({ front: 'b', row: ['a', 'c'], later: [] });
   });
 
