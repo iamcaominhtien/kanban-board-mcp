@@ -89,7 +89,7 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
     PYTHONUNBUFFERED: '1',
     // From 18:00 on a working day the board writes each person's card of the day into the notifications, by the
     // computer's clock: the servers run in a zone where it is about nine in the morning, whenever the check runs
-    // (the same rule as `testkit::morning_zone` of the Rust tests).
+    // (the rule of `testkit::morning_zone` of the Rust tests, except that it is never UTC: see `morningZone`).
     TZ: morningZone(),
   });
   // a clock the scenario moves (`clock: true` on it): the file holds the seconds the server adds to the real time
