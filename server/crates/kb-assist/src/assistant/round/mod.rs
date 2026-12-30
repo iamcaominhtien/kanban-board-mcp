@@ -327,6 +327,13 @@ async fn find_now(facts: Facts, cfg: Config) -> Result<(Facts, Config, Vec<rules
     found.await.map_err(|err| DbErr::Custom(err.to_string()))
 }
 
+/// Asks the quiet teams, as part of a look or of a full round. A team that cannot be asked breaks neither.
+async fn ask_teams(project_id: &str) {
+    if let Err(err) = Box::pin(super::checkin::look(project_id)).await {
+        tracing::warn!(target: "kanban.ai.round", "The teams of {project_id} could not be asked: {err}");
+    }
+}
+
 async fn look_now(project_id: &str) -> Result<(i32, Changes), DbErr> {
     let session = database::session();
     let cfg = config::load(&session, project_id).await?;
@@ -346,6 +353,7 @@ async fn look(project_id: &str, id: &str) -> Result<(), DbErr> {
         return Ok(());
     }
     let made = look_now(project_id).await;
+    ask_teams(project_id).await;
     let (found, changes, error) = match &made {
         Ok((found, changes)) => (*found, *changes, None),
         Err(_) => (0, Changes::default(), Some("The look could not finish.".to_string())),
@@ -526,6 +534,7 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
     // only a full round changes or suggests anything (issue #536)
     let actions = answer.as_ref().map(|said| said.actions.as_slice()).unwrap_or_default();
     Box::pin(super::tidy::round(project_id, id, actions, paused)).await?;
+    ask_teams(project_id).await;
     write_digest(project_id, &facts, ended.found, answer.as_ref()).await?;
     Ok(ended)
 }
@@ -704,6 +713,10 @@ pub async fn next_times(session: &Session, project_id: &str) -> Result<(Value, V
 /// Closes the dead rounds, then makes every round that is due, one project after the other.
 pub async fn tick() -> Result<(), DbErr> {
     close_dead(Look::Waits).await?;
+    // also for a project whose rounds are off: a person may have asked a team, and the answer is still due
+    if let Err(err) = super::checkin::sweep().await {
+        tracing::error!(target: "kanban.ai.round", "Looking after the check-ins failed: {err}");
+    }
     let projects: Vec<String> = project::Entity::find()
         .select_only()
         .column(project::Column::Id)

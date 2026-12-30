@@ -2923,11 +2923,12 @@
    "inputSchema": {
     "properties": {
      "action": {
-      "description": "ask: a question for the person you work for (then stop). message: a note to a ticket's AI team or a Docs page. reply: your answer to a person who wrote to you in the ticket chat (use the message id they gave). history: the closed conversations of a ticket's team (title, summary, session ids), `to` = the ticket key, default your own. team: your team and its roles. runs: your team's runs. report: record a report early (the final JSON report is the usual way).",
+      "description": "ask: a question for the person you work for (then stop). message: a note to a ticket's AI team or a Docs page. reply: your answer to a person who wrote to you in the ticket chat (use the message id they gave). history: the closed conversations of a ticket's team (title, summary, session ids), `to` = the ticket key, default your own. team: your team and its roles. runs: your team's runs. report: record a report early (the final JSON report is the usual way). status: your answer to \"Board AI asks\", or a short line on where your ticket is (`text`, `blocked`); it asks nobody and you go on with your work.",
       "enum": [
        "ask",
        "message",
        "reply",
+       "status",
        "history",
        "team",
        "runs",
@@ -3006,7 +3007,7 @@
        }
       ],
       "default": null,
-      "description": "message / reply: the note or the answer, Markdown."
+      "description": "message / reply / status: the note, the answer or the line, Markdown."
      },
      "message_id": {
       "anyOf": [
@@ -3019,6 +3020,18 @@
       ],
       "default": null,
       "description": "reply: the chat message id the person's message gave you."
+     },
+     "blocked": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "status: true when you cannot go on until a person answers."
      },
      "report": {
       "anyOf": [

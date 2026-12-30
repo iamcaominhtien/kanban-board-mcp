@@ -112,6 +112,8 @@ pub fn fits(board: &Board, kind: Kind, ticket_id: &str, change: &Value) -> bool 
             t.status == text(change, "old_status") && keeps.is_some_and(is_open) && !board.has_open_children(&t.id)
         }
         Kind::Criteria => board::not_started(t) && board::list(&t.acceptance_criteria).is_empty(),
+        // looked at against the run, by the check-in
+        Kind::Answer | Kind::Restart => true,
     }
 }
 
@@ -420,6 +422,7 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Read {
             }
             (moved("assignee", json!(t.assignee), &team.id), vec!["member", "team_free"])
         }
+        Kind::Answer | Kind::Restart => return Err("not a change of a ticket"),
     };
     Ok(got)
 }
@@ -458,7 +461,8 @@ fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> 
 pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
     let mut out = Vec::new();
     for item in actions {
-        let Some(kind) = Kind::of(text(item, "kind")) else {
+        // what a check-in suggests is no proposal the AI of a round may make
+        let Some(kind) = Kind::of(text(item, "kind")).filter(|kind| !kind.of_a_check_in()) else {
             left_out(item, "unknown kind");
             continue;
         };

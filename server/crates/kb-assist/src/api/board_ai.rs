@@ -1,18 +1,20 @@
-//! The routes of what Board AI changes and suggests (issue #536): the list, and Yes, No and Undo. Only a person who
-//! may change the project answers; a run of an AI team never does.
+//! The routes of what Board AI changes and suggests (issue #536): the list, and Yes, No and Undo; and of the
+//! check-ins with a team (issue #537): their list, "How it goes" on a ticket and "Ask the team". Only a person who may
+//! change the project answers or asks; a run of an AI team never does.
 
 use axum::Json;
 use kb_ai::guard;
 use kb_base::error::{OptionalBody, Path, Query};
 use kb_base::{ApiError, Routes};
 use kb_db::Session;
-use kb_db::entities::{board_action, project};
+use kb_db::entities::{board_action, board_checkin, project, ticket};
 use kb_db::sea_orm::EntityTrait;
 use kb_doctext::docs_access;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Failure, Res, by};
+use crate::assistant::checkin::{self, view as checkins};
 use crate::assistant::errors::AssistError;
 use crate::assistant::tidy::{self, Failed, view};
 
@@ -20,6 +22,8 @@ use crate::assistant::tidy::{self, Failed, view};
 const READ_ONLY: &str = "You can read this project, not change it. A member who can change it answers here.";
 /// What a run of an AI team is told.
 const A_PERSON: &str = "Only a person can answer Board AI.";
+/// What a run of an AI team is told when it tries to ask a team.
+const PERSON_ASKS: &str = "Only a person can ask a team.";
 
 /// The routes of the list and the answers.
 pub fn routes() -> Routes {
@@ -28,6 +32,10 @@ pub fn routes() -> Routes {
         .post("/board-ai/actions/{action_id}/yes", post_yes)
         .post("/board-ai/actions/{action_id}/no", post_no)
         .post("/board-ai/actions/{action_id}/undo", post_undo)
+        .get("/projects/{project_id}/board-ai/checkins", get_checkins)
+        .get("/projects/{project_id}/board-ai/checkins/{checkin_id}", get_checkin)
+        .get("/tickets/{ticket_id}/ask-team", get_line)
+        .post("/tickets/{ticket_id}/ask-team", post_ask_team)
 }
 
 /// Whether the person asking may change what is in the project.
@@ -141,4 +149,66 @@ async fn post_undo(Path(action_id): Path<String>, OptionalBody(body): OptionalBo
     let (row, learned) = tidy::undo(&action_id, &by()).await.map_err(failed)?;
     let action = view::one(&kb_db::session(), &row).await?;
     Ok(Json(json!({"action": action, "learned": learned.map(|kind| kind.word())})))
+}
+
+fn no_project() -> Failure {
+    super::assist_error(&AssistError::new("not_found", "Project not found."))
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckinQuery {
+    ticket: Option<String>,
+    since: Option<String>,
+}
+
+/// The check-ins of a project, the oldest first.
+async fn get_checkins(Path(project_id): Path<String>, Query(query): Query<CheckinQuery>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    if project::Entity::find_by_id(project_id.as_str()).one(&session).await?.is_none() {
+        return Err(no_project());
+    }
+    let ticket = query.ticket.as_deref().filter(|t| !t.is_empty());
+    let since = query.since.as_deref().filter(|s| !s.is_empty());
+    Ok(Json(Value::Array(checkins::list(&session, &project_id, ticket, since).await?)))
+}
+
+/// One check-in of a project.
+async fn get_checkin(Path((project_id, checkin_id)): Path<(String, String)>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    let found = board_checkin::Entity::find_by_id(checkin_id).one(&session).await?;
+    let Some(found) = found.filter(|row| row.project_id == project_id) else {
+        return Err(Failure::Api(ApiError::not_found("Board AI has no such check-in.")));
+    };
+    Ok(Json(checkins::row(&found)))
+}
+
+/// "How it goes" on a ticket, with whether the person may press "Ask the team".
+async fn get_line(Path(ticket_id): Path<String>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    let Some(mut line) = checkins::line(&session, &ticket_id).await? else {
+        return Err(Failure::Api(ApiError::not_found("Ticket not found.")));
+    };
+    let project_id = line.get("project_id").and_then(Value::as_str).unwrap_or_default().to_string();
+    if !may_change(&session, &project_id).await? {
+        line["off"] = json!("no_right");
+    }
+    Ok(Json(line))
+}
+
+/// "Ask the team": looks and asks at once; the check-in, also when nobody had to be asked.
+async fn post_ask_team(Path(ticket_id): Path<String>) -> Res<Json<Value>> {
+    if guard::current().is_some() {
+        return Err(Failure::Api(ApiError::forbidden(PERSON_ASKS)));
+    }
+    let session = kb_db::session();
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id.as_str()).one(&session).await? else {
+        return Err(Failure::Api(ApiError::not_found("Ticket not found.")));
+    };
+    refuse_unless_may_change(&session, &ticket.project_id).await?;
+    drop(session);
+    match checkin::ask_team(&ticket_id, &by()).await {
+        Ok(found) => Ok(Json(checkins::row(&found))),
+        Err(checkin::Error::Refused(why)) => Err(Failure::Api(ApiError::conflict(why))),
+        Err(checkin::Error::Db(err)) => Err(Failure::Api(err.into())),
+    }
 }

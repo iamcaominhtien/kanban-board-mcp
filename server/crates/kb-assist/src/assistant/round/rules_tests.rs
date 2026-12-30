@@ -115,6 +115,16 @@ fn a_comment_ends_stuck_unless_board_ai_wrote_it() {
 }
 
 #[test]
+fn asking_a_team_and_hearing_nothing_are_not_activity() {
+    for (what, by) in [("asked", "Ha My"), ("no_answer", "Board AI")] {
+        let mut t = idle("T-1", 100, Some("ha"));
+        t.activity_log = json!([{"field": "checkin", "actor": by, "at": ago(2, 0), "to": what}]).to_string();
+        t.updated_at = ago(2, 0);
+        assert_eq!(found(&facts(vec![t])), [("stuck", "T-1".to_string(), 55)], "{what}");
+    }
+}
+
+#[test]
 fn a_step_of_a_run_is_activity() {
     let mut board = facts(vec![idle("T-1", 100, Some("ha"))]);
     let last = DateTime::parse_from_rfc3339(&ago(20, 0)).ok().map(|at| at.with_timezone(&Utc));

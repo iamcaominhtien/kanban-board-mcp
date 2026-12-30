@@ -1,6 +1,10 @@
 {
  "tables": [
   {
+   "table": "board_checkin",
+   "where": "board_checkin.project_id = 'P'"
+  },
+  {
    "table": "board_action",
    "where": "board_action.project_id = 'P'"
   },

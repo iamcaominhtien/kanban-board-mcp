@@ -5,6 +5,8 @@ import { closeTicket, ensureProject, openTicket } from '../lib/ui.mjs';
 // round was and when the next look and round come. No AI is asked: the project never turned it on.
 // Then Board AI tidies: the owner lets it do three small things and turns the AI's help on, a round does them, one is
 // undone and stays away, and a Yes raises a priority.
+// Last it asks its teams: off until the owner turns it on; a quiet team is asked once and answers on the ticket, a
+// team that is blocked becomes one suggestion with its own words, and "Ask the team" asks at once.
 export default {
   name: 'Board AI: the round by itself, what it tidies, Undo and Yes',
   group: 'ai',
@@ -36,7 +38,7 @@ export default {
       await p.getByRole('button', { name: 'Board health' }).click();
       const d = health();
       await d.getByText(/Not checked yet · Board AI · Alpha/).waitFor();
-      await d.getByText(/No round yet\. The first is (tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
+      await d.getByText(/No round yet\. The first is (today|tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
       await d.getByText('Nothing to show yet').waitFor();
       await d.getByText('Press “Check the board now” when you do not want to wait.').waitFor();
       await d.getByRole('button', { name: 'Close' }).click();
@@ -80,7 +82,7 @@ export default {
       await s.clock.forward(3 / 60);
       const d = health();
       await d.getByText(/Last round (today|yesterday) at \d\d:\d\d, without AI: AI help is off\./).waitFor({ timeout: 60000 });
-      await d.getByText(/Next look at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
+      await d.getByText(/Next look (tomorrow )?at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
       await d.getByTestId('insight-unassigned').getByText('Renew the certificate').waitFor();
       await d.getByTestId('insight-at_risk').getByText('Send the report').waitFor();
       await d.getByRole('button', { name: 'Needs action 2' }).waitFor();
@@ -223,6 +225,134 @@ export default {
       await modal.getByRole('tab', { name: /Activity/ }).or(modal.getByRole('button', { name: /^Activity/ })).first().click();
       await modal.getByText('Board AI added the tag “import”').waitFor();
       await modal.getByText(/ put it back: the tag “import” is gone/).waitFor();
+    });
+
+    const NEXT = 'Filters are kept in the address. Next: the share link.';
+    const NEEDS = 'We need to know which tickets are in 5.12 before the notes can be written.';
+    const checkins = async (ticketId) => api('GET', `/projects/${ids.project}/board-ai/checkins?ticket=${ticketId}`);
+    const runsOf = async (ticketId) => api('GET', `/tickets/${ticketId}/ai/runs`);
+    // waits for what the server says, polled from here
+    const until = async (what, holds) => {
+      for (let i = 0; !(await holds()); i += 1) {
+        if (i === 300) throw new Error(`${what}: not in 30 s`);
+        await p.waitForTimeout(100);
+      }
+    };
+    const howItGoes = (modal) => modal.getByTestId('how-it-goes');
+    const activity = async (modal) =>
+      modal.getByRole('tab', { name: /Activity/ }).or(modal.getByRole('button', { name: /^Activity/ })).first().click();
+
+    const teamStarts = async (name, ticketId) => {
+      const team = await api('POST', `/projects/${ids.project}/ai/teams`, { name, working_dir: s.server.dirs.repo });
+      await api('PATCH', `/tickets/${ticketId}`, { assignee: team.id });
+      await until(`a run on ${ticketId}`, async () => (await runsOf(ticketId)).some((r) => r.state === 'running' && r.steps_count));
+    };
+    const answered = async (ticketId) =>
+      until(`an answer on ${ticketId}`, async () => (await checkins(ticketId))[0]?.state === 'answered');
+    const teamSwitch = (checked) => health().getByRole('switch', { name: 'Ask teams that are quiet', checked });
+
+    await s.step('asking a team is off: a quiet team is left alone, and its ticket says what it did last', async () => {
+      await closeTicket(s);
+      const create = (title) => api('POST', `/projects/${ids.project}/tickets`, { title, status: 'todo' });
+      ids.filters = (await create('Keep the filters in the address')).id;
+      ids.notes = (await create('Write the release notes')).id;
+      s.server.fake({
+        FAKE_CLAUDE_MODE: 'quiet',
+        FAKE_CLAUDE_CHECKIN: JSON.stringify({
+          [ids.filters]: { answer: NEXT, blocked: false },
+          [ids.notes]: { answer: NEEDS, blocked: true },
+        }),
+      });
+      await p.getByRole('button', { name: /^Board health/ }).click();
+      await openSettings();
+      // the rounds that follow need no AI
+      await health().getByRole('switch', { name: 'Let AI help with the round' }).click();
+      await health().getByRole('switch', { name: 'Let AI help with the round', checked: false }).waitFor();
+      const teams = health().getByTestId('team-settings');
+      await teams.getByText('After 25 minutes, one question. Each is one more turn for the team.').waitFor();
+      await teams.getByText('Uses your Claude plan').waitFor();
+      await teamSwitch(false).waitFor();
+      await health().getByRole('button', { name: 'Settings' }).click();
+      await teamStarts('Frontend team', ids.filters);
+      await s.clock.forward(26 / 60);
+      await checkNow();
+      if ((await checkins(ids.filters)).length) throw new Error('asked while the switch is off');
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+      const modal = await openTicket(s, ids.filters);
+      await howItGoes(modal).getByText('Working on it.').waitFor();
+      await howItGoes(modal).getByRole('button', { name: 'Ask the team' }).waitFor();
+      await howItGoes(modal).getByText('Uses your Claude plan').waitFor();
+      await closeTicket(s);
+    });
+
+    await s.step('once it is on, a team is asked after 25 quiet minutes, once, and no run is started for it', async () => {
+      await p.getByRole('button', { name: /^Board health/ }).click();
+      await openSettings();
+      await teamSwitch(false).click();
+      await teamSwitch(true).waitFor();
+      await health().getByRole('button', { name: 'Settings' }).click();
+      await teamStarts('Docs team', ids.notes);
+      // the first team is quiet for long enough already, the second one has only just started
+      await checkNow();
+      await answered(ids.filters);
+      await s.clock.forward(24 / 60);
+      await checkNow();
+      if ((await checkins(ids.notes)).length) throw new Error('asked before 25 minutes');
+      await s.clock.forward(2 / 60);
+      await checkNow();
+      await answered(ids.notes);
+      await checkNow();
+      for (const ticketId of [ids.filters, ids.notes]) {
+        const [rows, runs] = [await checkins(ticketId), await runsOf(ticketId)];
+        if (rows.length !== 1 || runs.length !== 1 || runs[0].state !== 'running')
+          throw new Error('asked once, with no new run: ' + JSON.stringify({ rows, runs }));
+      }
+    });
+
+    await s.step('the team that is blocked waits under "Needs your yes" with its own words', async () => {
+      const d = health();
+      const row = d.getByTestId('needs-yes').getByTestId('suggestion-answer');
+      await row.getByText(`The Docs team cannot go on with ${ids.notes}`).waitFor();
+      await row.getByText(`“${NEEDS}”`).waitFor();
+      if ((await d.getByTestId('suggestion-answer').count()) !== 1) throw new Error('only the blocked team asks for a person');
+      await row.getByRole('button', { name: /^Answer on the ticket: / }).click();
+      await d.waitFor({ state: 'detached' });
+      const modal = p.getByRole('dialog', { name: `Ticket ${ids.notes}` });
+      await howItGoes(modal).getByText(NEEDS).waitFor();
+      await howItGoes(modal).getByText('The team waits for an answer. Write it in a comment below.').waitFor();
+      await howItGoes(modal).getByText('The team already waits for your answer.').waitFor();
+      await modal.getByRole('button', { name: 'Add a comment…' }).click();
+      await p.getByPlaceholder('Add a comment…').fill('Take the tickets closed since Monday.');
+      await p.keyboard.press('Control+Enter');
+      await until('the suggestion goes', async () => !(await actions()).some((a) => a.kind === 'answer' && a.state === 'suggested'));
+      // and the words are in the conversation of the run that waited for them
+      const [run] = await runsOf(ids.notes);
+      const heard = (await api('GET', `/ai/runs/${run.id}/messages`)).filter((m) => m.text === 'Take the tickets closed since Monday.');
+      if (heard.length !== 1 || heard[0].direction !== 'in') throw new Error('the team heard: ' + JSON.stringify(heard));
+    });
+
+    await s.step('the quiet team\'s answer is on its ticket, and "Ask the team" asks again', async () => {
+      await closeTicket(s);
+      const modal = await openTicket(s, ids.filters);
+      const line = howItGoes(modal);
+      await line.getByText(NEXT).waitFor();
+      await line.getByText('Uses your Claude plan').waitFor();
+      // the choice is kept
+      if (!(await api('GET', `/projects/${ids.project}/ai/assist/health`)).schedule.ask_teams) throw new Error('not saved');
+      await line.getByRole('button', { name: 'Ask the team' }).click();
+      await until('the second answer', async () => (await checkins(ids.filters)).filter((r) => r.state === 'answered').length === 2);
+      await activity(modal);
+      for (const words of [
+        'Board AI asked the Frontend team how it goes',
+        'The Frontend team answered Board AI',
+        'You asked the Frontend team how it goes',
+        'The Frontend team answered you',
+      ]) {
+        await modal.getByText(words).waitFor();
+      }
+      const runs = await runsOf(ids.filters);
+      if (runs.length !== 1) throw new Error('asking must not start a run: ' + JSON.stringify(runs));
     });
 
     await s.step('closing a suggestion gives the focus back, and a paused project says that it is paused', async () => {

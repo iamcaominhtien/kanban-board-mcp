@@ -46,6 +46,7 @@
       ],
       "health": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -59,7 +60,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -145,6 +147,7 @@
       ],
       "health": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -158,7 +161,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -237,6 +241,7 @@
       ],
       "health": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -250,7 +255,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -329,6 +335,7 @@
       ],
       "health": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -342,7 +349,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -428,6 +436,7 @@
       ],
       "health": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -441,7 +450,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
