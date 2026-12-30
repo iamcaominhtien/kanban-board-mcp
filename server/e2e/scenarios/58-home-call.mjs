@@ -292,7 +292,7 @@ export default {
       await p.keyboard.press('Enter');
       // the focus goes to the Undo of this answer
       await p.waitForFunction(() => document.activeElement?.matches('button[data-undo]'), null, { timeout: 5000 });
-      await p.waitForTimeout(300);
+      await p.waitForTimeout(100);
       await p.keyboard.press('Enter');
       await p.keyboard.press('Space');
       // held by the board for 10 s, then it counts as answered: an Undo would have opened it again

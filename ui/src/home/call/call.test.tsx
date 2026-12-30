@@ -638,6 +638,7 @@ describe('a call on Home', () => {
     // a key still held down does not press it, nor does Enter or Space pressed again right after the answer
     const press = (key: string, repeat = false) => fireEvent.keyDown(document.activeElement!, { key, repeat });
     expect(press('Enter', true)).toBe(false);
+    expect(press('Tab')).toBe(true);
     expect(press('Enter')).toBe(false);
     expect(press(' ')).toBe(false);
     expect(fireEvent.keyUp(document.activeElement!, { key: ' ' })).toBe(false);

@@ -335,6 +335,8 @@ const SETTLE_MS = 1000;
 
 /** A held key, or a key pressed again right after answering, must not take the answer back. */
 const guardUndo = (e: KeyboardEvent<HTMLButtonElement>) => {
+  // only what presses a button: Tab and the browser's shortcuts go on
+  if (e.key !== 'Enter' && e.key !== ' ') return;
   const given = Number(e.currentTarget.dataset.given);
   if (e.repeat || Date.now() - given < SETTLE_MS) e.preventDefault();
 };
@@ -365,12 +367,12 @@ function Count({ seconds }: { seconds: number }) {
   );
 }
 
-/** The answers on their way, the newest on top, each with its own Undo; from four they are one box that scrolls. */
 /** How high the rows of the box of answers may be while a card stands under it (`design/detail/call.html`, `sending`). */
 function sentRoom(at: Places, top: number) {
   return at.upright ? 196 : Math.max(120, Math.min(196, at.card[1] - top - 120));
 }
 
+/** The answers on their way, the newest on top, each with its own Undo; from four they are one box that scrolls. */
 function Lines({
   lines,
   at,
