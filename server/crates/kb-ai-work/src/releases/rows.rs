@@ -108,6 +108,9 @@ pub(crate) struct Note {
     /// A person accepted it as it is, although it was not ready.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anyway: Option<super::plan::Anyway>,
+    /// Held files of the ticket's commits that a person looked at and said are fine. It stays through every move.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fine: Vec<crate::worktrees::Fine>,
 }
 
 /// serde calls it with a reference.
@@ -329,8 +332,9 @@ impl Change {
     }
 
     /// Writes a place that is not from the table: a ticket without a run that is moved out while it is sent back.
-    pub fn place(&mut self, ticket_id: &str, to: Place, note: Note) -> Result<(), Error> {
+    pub fn place(&mut self, ticket_id: &str, to: Place, mut note: Note) -> Result<(), Error> {
         let row = self.row_mut(ticket_id)?;
+        note.fine = note_of(row).fine;
         row.state = to.state.name().to_string();
         row.attempts = to.attempts;
         row.reason = note.text();
@@ -344,6 +348,10 @@ impl Change {
         let mut note = note_of(row);
         let before = note.clone();
         change(&mut note);
+        // a note that is written anew does not take back what a person said of files
+        if note.fine.is_empty() {
+            note.fine.clone_from(&before.fine);
+        }
         if note != before {
             row.reason = note.text();
             self.told |= told;

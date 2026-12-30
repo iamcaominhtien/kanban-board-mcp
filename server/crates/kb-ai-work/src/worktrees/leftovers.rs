@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kb_db::entities::ai_worktree;
+use serde::{Deserialize, Serialize};
 
 use super::{Error, git, git_try};
 use crate::checks::changes;
@@ -65,6 +66,17 @@ impl Held {
             Held::Many => "one of very many new files",
         }
     }
+}
+
+/// A person's word that a file of a ticket's commits, held back from going out, is fine: for what it said when they
+/// looked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Fine {
+    /// Relative to the repository, with `/`.
+    pub(crate) path: String,
+    /// The blobs the commits gave it, sorted.
+    pub(crate) blobs: Vec<String>,
 }
 
 /// A file that is not in git yet.
@@ -835,6 +847,23 @@ impl<'a> Range<'a> {
         Ok(git(self.repo, &args).await?.stdout)
     }
 
+    /// The blobs the commits give `path`, sorted, each once.
+    async fn blobs(&self, path: &str) -> Result<Vec<String>, Error> {
+        let one = [format!(":(literal){path}")];
+        let log = self.log(&["--raw", "--no-abbrev"], &one).await?;
+        // `:<mode> <mode> <blob> <blob> <letter>\t<path>`; a deletion gives no blob
+        let mut blobs: Vec<String> = log
+            .lines()
+            .filter(|line| line.starts_with(':'))
+            .filter_map(|line| line.split(' ').nth(3))
+            .filter(|blob| blob.bytes().any(|digit| digit != b'0'))
+            .map(str::to_string)
+            .collect();
+        blobs.sort_unstable();
+        blobs.dedup();
+        Ok(blobs)
+    }
+
     /// Of `files`, those a commit added a secret to.
     async fn secrets(&self, files: &[&str]) -> Result<HashSet<String>, Error> {
         let picked = format!("-G{MAY_SAY}");
@@ -892,6 +921,47 @@ pub(crate) async fn in_history(repo: &str, head: &str, not: &[&str]) -> Result<V
         }
     };
     Ok(new.into_iter().filter_map(|path| why(path).map(|why| (path.to_string(), why))).collect())
+}
+
+/// The word a person gives who has looked at `held`, the files the commits of `head` that none of `not` has bring.
+pub(crate) async fn looked_at(
+    repo: &str,
+    head: &str,
+    not: &[&str],
+    held: &[(String, Held)],
+) -> Result<Vec<Fine>, Error> {
+    let range = Range::of(repo, head, not).await?;
+    let mut fine = Vec::with_capacity(held.len());
+    for (path, _) in held {
+        fine.push(Fine { path: path.clone(), blobs: range.blobs(path).await? });
+    }
+    Ok(fine)
+}
+
+/// `found` of [`in_history`] without the files a person said are fine, for as long as the commits give them nothing
+/// they have not looked at.
+pub(crate) async fn not_said_fine(
+    repo: &str,
+    head: &str,
+    not: &[&str],
+    found: Vec<(String, Held)>,
+    fine: &[Fine],
+) -> Result<Vec<(String, Held)>, Error> {
+    if fine.is_empty() {
+        return Ok(found);
+    }
+    let now = looked_at(repo, head, not, &found).await?;
+    let covered = |one: &Fine| {
+        let said: HashSet<&String> = fine.iter().filter(|f| f.path == one.path).flat_map(|f| &f.blobs).collect();
+        !one.blobs.is_empty() && one.blobs.iter().all(|blob| said.contains(blob))
+    };
+    Ok(found.into_iter().zip(now).filter(|(_, now)| !covered(now)).map(|(held, _)| held).collect())
+}
+
+/// Whether the sentence of [`in_commits`] names every one of `held`: nobody says of a file they were not shown that it
+/// is fine.
+pub(crate) fn all_named(held: &[(String, Held)]) -> bool {
+    held.len() <= MOST_NAMED
 }
 
 /// The files of `held` as a part of a sentence, the worst first.
@@ -1084,6 +1154,40 @@ mod tests {
         let files = [text("e2e/Local State", "{}"), text("e2e/Default/Cookies", "x"), text("e2e/login.spec.ts", "it")];
         let held: Vec<String> = held(&files, &Followed::default()).into_iter().map(|(path, _)| path).collect();
         assert_eq!(held, ["e2e/Local State", "e2e/Default/Cookies"]);
+    }
+
+    #[tokio::test]
+    async fn the_word_of_a_person_is_for_the_files_as_they_were_looked_at() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let repo = dir.path().to_str().expect("a path");
+        let write = |name: &str, content: &str| std::fs::write(dir.path().join(name), content).expect("a file");
+        let commit = async || {
+            git(repo, &["add", "-A", "-f"]).await.expect("add");
+            git(repo, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "x"]).await.expect("commit");
+        };
+        git(repo, &["init", "-q", "-b", "main"]).await.expect("init");
+        write("a.txt", "one");
+        commit().await;
+        git(repo, &["checkout", "-q", "-b", "work"]).await.expect("branch");
+        write(".env", "LOCAL=1");
+        commit().await;
+        let held = async || in_history(repo, "work", &["main"]).await.expect("read");
+        let fine = looked_at(repo, "work", &["main"], &held().await).await.expect("read");
+        let left = async || {
+            let found = held().await;
+            let left = not_said_fine(repo, "work", &["main"], found, &fine).await.expect("read");
+            left.into_iter().map(|(path, _)| path).collect::<Vec<_>>()
+        };
+        assert_eq!(left().await, Vec::<String>::new());
+        // a new one asks again, and only for itself
+        std::fs::create_dir_all(dir.path().join("web")).expect("folder");
+        write("web/.env", "x");
+        commit().await;
+        assert_eq!(left().await, ["web/.env"]);
+        // and so does one that says something else now
+        write(".env", "LOCAL=2");
+        commit().await;
+        assert_eq!(left().await, [".env", "web/.env"]);
     }
 
     #[tokio::test]

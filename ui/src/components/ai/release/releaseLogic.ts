@@ -467,9 +467,18 @@ export function stopWords(release: Release): string {
   return `${runs} Nothing is set aside, and the release is paused.`;
 }
 
+/** How the board's sentence about files a branch's commits hold begins. */
+const HELD_FILES = 'Commits of this branch hold files that must not be pushed';
+
+/** Whether an accept over these lines is also the person's word that the named files are fine: only when all are named. */
+export const acceptsHeldFiles = (lines: string[]) =>
+  lines.some((line) => line.startsWith(HELD_FILES) && !/ and \d+ more\./.test(line));
+
 /** What the window lists that a person accepts a ticket without. */
 export function acceptWithout(t: ReleaseTicket, me: string): string[] {
   switch (t.reason?.code) {
+    case 'refused':
+      return t.reason.text?.startsWith(HELD_FILES) ? [t.reason.text] : t.missing;
     case 'missing':
       return t.missing;
     case 'run_failed':

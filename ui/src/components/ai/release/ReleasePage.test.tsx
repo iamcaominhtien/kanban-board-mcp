@@ -1261,6 +1261,30 @@ describe('release.ask', () => {
     expect(dialog('Add a ticket to 5.12')).toBeTruthy();
   });
 
+  it('accept over held files: names them and says that accepting calls them fine', async () => {
+    const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login). Deleting';
+    const fine = 'Accepting also says you looked at these files and they are fine to push.';
+    for (const line of [
+      { reason: why('missing'), missing: [held] },
+      // an accept that came before the row had named them was refused with the sentence
+      { reason: why('refused', held), missing: [] },
+    ]) {
+      show(one({ state: 'set_aside', attempts: 3, ...line }));
+      await shows('Set aside');
+      fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+      const window = dialog('Accept KAN-207 anyway?');
+      expect(window.textContent).toContain('`.env` (a secret or a login)');
+      expect(window.textContent).toContain(fine);
+      cleanup();
+    }
+    // more files than the sentence names: nobody calls those fine
+    const many = `${held.slice(0, -10)} and 3 more. Deleting`;
+    show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: [many] }));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    expect(dialog('Accept KAN-207 anyway?').textContent).not.toContain(fine);
+  });
+
   it('accept and accept_ready: needs a reason, keeps the words when it fails, and closes when it is taken', async () => {
     show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
     await shows('Set aside');

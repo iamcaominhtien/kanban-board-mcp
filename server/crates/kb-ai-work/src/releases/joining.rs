@@ -619,14 +619,26 @@ async fn ask_to_join(
                 "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
             );
         }
+        let fine = shown_and_held(&change.session, &release, ticket_id, &note_of(&row)).await?;
         let accept = Accept {
             by: by.to_string(),
             reason: kb_base::secrets::redact(reason),
             given: kb_base::time::now_iso(),
             at: None,
         };
-        change.note(ticket_id, true, |note| note.accept = Some(accept))?;
+        let paths: Vec<String> = fine.iter().map(|one| format!("`{}`", one.path)).collect();
+        change.note(ticket_id, true, |note| {
+            note.accept = Some(accept);
+            note.fine.extend(fine);
+        })?;
         change.save().await?;
+        if !paths.is_empty() {
+            let field = format!("Held files, fine by {by}");
+            let to = paths.join(", ");
+            kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", &to)
+                .await
+                .map_err(|e| Error::Other(e.to_string()))?;
+        }
         // what they would say does not matter any more
         checks::stop_all(ticket_id, by).await?;
     }
@@ -636,6 +648,31 @@ async fn ask_to_join(
         return Ok(watch::channel(Some(End::Off)).1);
     }
     Ok(begin(key.to_string(), ticket_id.to_string()))
+}
+
+/// The files that hold the ticket's branch back and that its row has named, so that the accept of a person is their
+/// word that these are fine. None while the row has not named them: the try then does, and the next accept is for them.
+async fn shown_and_held(
+    session: &Session,
+    release: &release::Model,
+    ticket_id: &str,
+    note: &Note,
+) -> Result<Vec<worktrees::Fine>, Error> {
+    let Some(tree) = folder(session, ticket_id).await? else { return Ok(Vec::new()) };
+    let Some(head) = git::tip(&tree.repo, &tree.branch).await? else { return Ok(Vec::new()) };
+    let base = release.base_branch.as_str();
+    let pushed = format!("origin/{base}");
+    let not = [release.branch.as_str(), base, &pushed];
+    let found = worktrees::in_history(&tree.repo, &head, &not).await?;
+    let found = worktrees::not_said_fine(&tree.repo, &head, &not, found, &note.fine).await?;
+    if found.is_empty() || !worktrees::all_named(&found) {
+        return Ok(Vec::new());
+    }
+    let sentence = worktrees::in_commits(&found);
+    if !note.missing.iter().chain([&note.text]).any(|line| line.contains(&sentence)) {
+        return Ok(Vec::new());
+    }
+    Ok(worktrees::looked_at(&tree.repo, &head, &not, &found).await?)
 }
 
 /// The sentence about files that both branches change.
@@ -860,13 +897,17 @@ impl Try {
         end(if self.accept.is_some() { End::Refused(why) } else { End::Missing(vec![why]) })
     }
 
-    /// Ends the try when a commit of the ticket's branch has a file that must never be pushed. The word of a person
-    /// does not change that: the file would stay in the history.
+    /// Ends the try when a commit of the ticket's branch has a file that must not be pushed, unless a person looked at
+    /// it and said it is fine.
     async fn nothing_to_keep_out(&self, head: &str) -> Result<(), Stop> {
         let base = &self.release.base_branch;
         let pushed = format!("origin/{base}");
         let not = [self.release.branch.as_str(), base, &pushed];
         let found = worktrees::in_history(&self.tree.repo, head, &not).await?;
+        let rows = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
+        let fine = rows.iter().find(|row| row.ticket_id == self.ticket.id).map(|row| note_of(row).fine);
+        let fine = fine.unwrap_or_default();
+        let found = worktrees::not_said_fine(&self.tree.repo, head, &not, found, &fine).await?;
         if found.is_empty() { Ok(()) } else { self.send_back(worktrees::in_commits(&found)) }
     }
 

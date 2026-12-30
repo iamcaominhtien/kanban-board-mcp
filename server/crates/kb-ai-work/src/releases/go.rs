@@ -166,6 +166,10 @@ async fn nothing_to_keep_out(
     let out = pushes && git::tip(&repo, &remote).await.map_err(last_look::other)?.is_some();
     let not = [if out { pushed.as_str() } else { base }];
     let found = crate::worktrees::in_history(&repo, head, &not).await.map_err(last_look::other)?;
+    // what a person said is fine, ticket by ticket, holds nothing back
+    let rows = rows::tickets_of(session, &release.ticket_id).await?;
+    let fine: Vec<_> = rows.iter().flat_map(|row| rows::note_of(row).fine).collect();
+    let found = crate::worktrees::not_said_fine(&repo, head, &not, found, &fine).await.map_err(last_look::other)?;
     if found.is_empty() {
         return Ok(());
     }

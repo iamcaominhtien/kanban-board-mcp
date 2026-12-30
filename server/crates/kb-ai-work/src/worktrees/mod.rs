@@ -41,7 +41,10 @@ pub use handover::{
     set_handover, tidy_later,
 };
 pub(crate) use handover::{last_run, review_pushes};
-pub(crate) use leftovers::{BOARD_NOTE, clear, held_in, in_commits, in_history, not_committed, to_decide};
+pub(crate) use leftovers::{
+    BOARD_NOTE, Fine, all_named, clear, held_in, in_commits, in_history, looked_at, not_committed, not_said_fine,
+    to_decide,
+};
 pub(crate) use outputs::{Asked, RUN_ENDED, commit_leftovers, note_board_commit, set_aside};
 pub use outputs::{
     MoveOutcome, commit_now, is_output, log_tidy, move_outputs, note_for, note_text, outputs_in, tidy_after_run,

@@ -44,8 +44,10 @@ impl Out {
         let slow = name.ends_with("_slow").then(|| b.tickets.last().cloned()).flatten();
         let cases = b.tickets.iter().map(|key| {
             let wait = if slow.as_ref() == Some(key) { "sleep 45; " } else { "" };
+            // in a release named `.._secret` each run also commits a file the board never pushes by itself
+            let extra = if name.ends_with("_secret") { "echo LOCAL=1 > .env; " } else { "" };
             format!(
-                "ai/{key}-*) {wait}echo done > {key}.txt; git add -A; \
+                "ai/{key}-*) {wait}{extra}echo done > {key}.txt; git add -A -f; \
                  git -c user.email=t@t -c user.name=T commit -qm '{key}' || true\n;;\n"
             )
         });
@@ -139,6 +141,38 @@ fn install_gh(b: &Board, dir: &std::path::Path) {
     std::fs::write(&path, script).expect("gh");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+}
+
+#[tokio::test]
+async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
+    let Some(o) = Out::start("go_fine_secret", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || b.state(0).await == "set_aside").await;
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["missing"][0].as_str().is_some_and(|line| line.contains("`.env`")), "{row}");
+
+    let join = format!("/releases/{}/tickets/{}/join", b.key, b.tickets[0]);
+    let body = json!({"accept": true, "reason": "a development default"});
+    // not the word of a run: the SHA-256 of `kbr_test`
+    let server = &b.f.server;
+    let team = b.team["id"].as_str().expect("team");
+    let run_id = common::run(server, &b.pid, team, &b.tickets[0], "running", None).await;
+    let hash = "2f0c3c3e342050e9f0fc789b3d6b3516240304661a2e8c2dcc9e6dc8171818cd";
+    let set = "UPDATE ai_run SET token_hash = ? WHERE id = ?";
+    common::exec(server, set, &[json!(hash), json!(run_id)]).await;
+    let as_run = server.client().header("authorization", "Bearer kbr_test");
+    as_run.post(&join, body.clone()).await.assert_status(403);
+    common::exec(server, "UPDATE ai_run SET state = 'done' WHERE id = ?", &[json!(run_id)]).await;
+
+    let joined = b.f.c.post(&join, body).await;
+    assert!(joined.status < 300, "{}", joined.text());
+    until(40, async || b.state(0).await == "in").await;
+    let log = o.ticket(&b.tickets[0]).await["activity_log"].to_string();
+    assert!(log.contains("Held files, fine by ") && log.contains("`.env`"), "{log}");
+    // the same word lets the release go out
+    o.ticked().await;
+    b.act("go", json!({})).await.assert_status(200);
+    assert!(git(&b.repo, &["show", "--name-only", "--format=", "main", "--diff-merges=first-parent"]).contains(".env"));
 }
 
 #[tokio::test]
