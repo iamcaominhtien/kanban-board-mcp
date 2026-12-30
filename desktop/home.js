@@ -217,12 +217,14 @@ function createDesktopHome(deps) {
     return book.connected().filter(({ key }) => holdsCalls(key, list));
   };
 
-  /** One screen has the AI step forward, from the moment a question is there until none is. */
+  // there is no open question, so the next one chooses its screen anew
+  let quiet = true;
+
+  /** One screen has the AI step forward, and what waits behind the last question stays with it. */
   function routeCalls() {
-    if (![...asking.values()].some((ids) => ids.size > 0)) {
-      callKey = null;
-      return;
-    }
+    const open = [...asking.values()].some((ids) => ids.size > 0);
+    if (open && quiet) callKey = null;
+    quiet = !open;
     if (callKey && holdsCalls(callKey)) return;
     callKey = screenForCalls({
       connected: eligible(),
@@ -243,7 +245,7 @@ function createDesktopHome(deps) {
   function pageView(sender) {
     if (!supported() || book.entries().length === 0) return null;
     const own = screenKeyOf(sender);
-    const key = own ?? book.mainKey();
+    const key = own ?? book.ownerKey();
     return {
       ...book.view(key),
       desktop: Boolean(own),
@@ -429,9 +431,18 @@ function createDesktopHome(deps) {
     return entry;
   }
 
+  /** Ties a window to the name the layer has for no screen any more, and has its old picture forgotten. */
+  function unbind(entry) {
+    if (entry.key) bridge?.drop(entry.key);
+    entry.key = null;
+  }
+
   function closeWindow(id) {
     const entry = windows.get(id);
     if (!entry) return;
+    unbind(entry);
+    // "Its setup is back." was said on that page
+    if (restored === entry.screenKey) restored = null;
     windows.delete(id);
     asking.delete(entry.screenKey);
     timers.clearTimeout(entry.settle);
@@ -453,7 +464,7 @@ function createDesktopHome(deps) {
       if (stale) closeWindow(id);
       else if (!sameBounds(conn.display.bounds, entry.display.bounds)) {
         entry.display = conn.display;
-        entry.key = null;
+        unbind(entry);
         entry.win.setContentSize(conn.display.bounds.width, conn.display.bounds.height);
       }
     }
@@ -479,11 +490,19 @@ function createDesktopHome(deps) {
     }
   }
 
-  /** The window of the screen the layer names, tied to that name from now on. */
+  /**
+   * The window of the screen the layer names, tied to that name from now on. `null` when no screen stands there: the
+   * nearest one's picture must not go out under this name.
+   */
   function entryFor(key) {
-    const display = matchDisplay(screenRect(key), screen.getAllDisplays());
-    const entry = display && windows.get(display.id);
+    const rect = screenRect(key);
+    const display = matchDisplay(rect, screen.getAllDisplays());
+    const entry = display && distance(rect, display) <= SAME_PIXELS && windows.get(display.id);
     if (!entry) return null;
+    for (const other of windows.values()) {
+      if (other !== entry && other.key === key) unbind(other);
+    }
+    if (entry.key !== key) unbind(entry);
     entry.key = key;
     return entry;
   }
@@ -574,9 +593,15 @@ function createDesktopHome(deps) {
     if (metrics.some((metric) => PICTURE_METRICS.includes(metric))) onDisplays();
   };
 
+  const onRemoved = (_event, display) => {
+    // at once: the queue may be waiting for Plasma while another screen is plugged in under the same id
+    book.unplugged(display?.id);
+    onDisplays();
+  };
+
   const DISPLAY_EVENTS = [
     ['display-added', onDisplays],
-    ['display-removed', onDisplays],
+    ['display-removed', onRemoved],
     ['display-metrics-changed', onMetrics],
   ];
 
@@ -642,12 +667,17 @@ function createDesktopHome(deps) {
     }
   }
 
-  /** Opens Settings on the screen under the pointer, on its page behind the icons. */
+  /**
+   * Opens Settings on the screen under the pointer, on its page behind the icons, with the desktop shown. With no such
+   * page, or while Home rests, a window of its own has them: else nobody would see them.
+   */
   function openSettings() {
     const point = screen.getCursorScreenPoint?.();
     const under = point && screen.getDisplayNearestPoint?.(point);
     const entry = windows.get(under?.id) ?? windowOf(book.mainKey()) ?? windows.values().next().value;
-    send(entry?.win, 'home-screens-open');
+    if (!entry || paused) return void deps.openFallback({ settings: '1' });
+    deps.showDesktop?.();
+    send(entry.win, 'home-screens-open');
   }
 
   const actions = {
@@ -838,16 +868,17 @@ function createDesktopHome(deps) {
       /** The settings the page of `sender` reads; `null` when it keeps them in the browser's own store. */
       settings(sender) {
         if (!supported() || book.entries().length === 0) return null;
-        const key = screenKeyOf(sender) ?? book.mainKey();
-        return { settings: book.settings(key), adopt: book.toAdopt() };
+        const key = screenKeyOf(sender) ?? book.ownerKey();
+        return key && { settings: book.settings(key), adopt: book.toAdopt() };
       },
       adopt: (before) => written(() => book.adopt(before)),
-      write: (sender, after) => written(() => book.write(screenKeyOf(sender) ?? book.mainKey(), after)),
+      write: (sender, after) => written(() => book.write(screenKeyOf(sender) ?? book.ownerKey(), after)),
       act: (action) => written(() => book.act(action)),
-      answer(sender, yes) {
-        const key = screenKeyOf(sender);
-        if (!key) return false;
+      /** `of` names the asked screen when it is not the page's own (Settings on another one). */
+      answer(sender, yes, of) {
+        const key = of ?? screenKeyOf(sender);
         const asked = book.connected().find((c) => c.key === key)?.ask;
+        if (!asked) return false;
         return written(() => {
           if (yes) restored = asked;
           return book.answer(key, yes);

@@ -7,5 +7,7 @@
   } catch (e) {
     /* storage blocked: treat as cold start */
   }
+  // the window of a screen's big number is see-through: not even the splash may paint it
+  if (/[?&]number=/.test(window.location.search)) mode = 'none';
   document.documentElement.setAttribute('data-splash', mode);
 })();

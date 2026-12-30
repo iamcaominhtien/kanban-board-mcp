@@ -17,7 +17,7 @@ const leftToRight = (a, b) => a.display.bounds.x - b.display.bounds.x || a.displ
  * @param {() => string} deps.indexFile - the built page
  * @param {{setTimeout: Function, clearTimeout: Function}} [deps.timers]
  */
-function createNumbers({ BrowserWindow, windowOptions, indexFile, timers = { setTimeout, clearTimeout } }) {
+function createNumbers({ BrowserWindow, windowOptions, indexFile, timers = { setTimeout, clearTimeout }, now = Date.now }) {
   let windows = [];
   let timer = null;
 
@@ -29,7 +29,7 @@ function createNumbers({ BrowserWindow, windowOptions, indexFile, timers = { set
     windows = [];
   }
 
-  function draw(display, number) {
+  function draw(display, number, until) {
     const area = display.workArea ?? display.bounds;
     const win = new BrowserWindow({
       x: area.x,
@@ -48,14 +48,16 @@ function createNumbers({ BrowserWindow, windowOptions, indexFile, timers = { set
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setIgnoreMouseEvents(true);
     win.once('ready-to-show', () => !win.isDestroyed() && win.showInactive());
-    win.loadFile(indexFile(), { query: { home: '1', number: String(number) } });
+    // `until`: when the number fades, so that a page that loads late fades with the others
+    win.loadFile(indexFile(), { query: { home: '1', number: String(number), until: String(until) } });
     return win;
   }
 
   /** Shows every screen's number; a second call starts the time again. */
   function show(connected) {
     close();
-    windows = [...connected].sort(leftToRight).map(({ display }, index) => draw(display, index + 1));
+    const until = now() + SHOWN_MS;
+    windows = [...connected].sort(leftToRight).map(({ display }, index) => draw(display, index + 1, until));
     timer = timers.setTimeout(close, SHOWN_MS + FADE_MS);
   }
 

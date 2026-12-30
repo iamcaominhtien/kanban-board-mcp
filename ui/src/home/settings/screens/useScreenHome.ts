@@ -1,16 +1,25 @@
 /** What having a setup for each screen changes about Home: whose turn a call is, and what a choice on Home stores. */
 import { useCallback, useEffect, useRef } from 'react';
 import { calls } from '../../call/entries';
-import { ownScreen, severalScreens, useScreens, type ScreensView } from '../../desktop/screens';
+import { asksSettings, desktopPage, ownScreen, severalScreens, useScreens } from '../../desktop/screens';
+import type { ScreensView } from '../../desktop/screens';
 import type { DesktopView } from '../../desktop/view';
 import type { HomeSettings, Layout } from '../../settings';
 import type { HomeSnapshot } from '../../types';
+import { leftToRight } from './names';
 
 type Change = (part: Partial<HomeSettings>) => boolean;
 
-/** The app's lines about the desktop are said on the main screen alone. */
+/** Whether the app's lines about the desktop are this screen's to say: the main one's, or else the leftmost Home's. */
+function saysTheLines(screens: ScreensView): boolean {
+  const homes = screens.screens.filter((s) => s.connected && s.set_up && s.show === 'home').sort(leftToRight);
+  const speaker = homes.find((s) => s.main) ?? homes[0];
+  return speaker ? speaker.key === screens.key : screens.main;
+}
+
+/** The app's lines about the desktop are said on one screen alone. */
 export function lineView(view: DesktopView | null, screens: ScreensView | null): DesktopView | null {
-  if (!view || !screens?.desktop || screens.main) return view;
+  if (!view || !screens?.desktop || saysTheLines(screens)) return view;
   return { ...view, done: false, windowNews: false };
 }
 
@@ -18,11 +27,15 @@ export function lineView(view: DesktopView | null, screens: ScreensView | null):
 export function useScreenHome() {
   const screens = useScreens();
   const { view } = screens;
-  const me = ownScreen(view);
+  const me = view?.desktop ? ownScreen(view) : undefined;
+  const fresh = me && !me.set_up ? me : null;
+  // a page made for one screen shows nothing of the board until the app says that this screen is set up
+  const unsure = !me && desktopPage() && new URLSearchParams(window.location.search).has('screen');
   return {
     screens,
     /** A screen nobody has set up shows the painting and one line. */
-    fresh: view?.desktop && me && !me.set_up ? me : null,
+    fresh,
+    unsure,
     elsewhere: view?.elsewhere === true,
     restored: view?.restored === true,
     several: severalScreens(view),
@@ -42,7 +55,8 @@ export function useAsking(data: HomeSnapshot | null) {
  * setup: the project it starts with and the layout too.
  */
 export function useChoices(settings: HomeSettings, change: Change, several: boolean) {
-  const pinned = several && Boolean(settings.startProject);
+  // "All runs" is a choice of the screen's setup too, and a project chosen on Home takes its place
+  const pinned = Boolean(settings.allRuns) || (several && Boolean(settings.startProject));
   const project = useCallback(
     (id: string) => change({ project: id, ...(pinned && { startProject: id }) }),
     [change, pinned],
@@ -51,9 +65,12 @@ export function useChoices(settings: HomeSettings, change: Change, several: bool
   return { project, layout };
 }
 
-/** "Home settings" in the menu and the tray opens the panel on this page. */
+/** "Home settings" in the menu and the tray opens the panel on this page, or in a window opened for it. */
 export function useAskedSettings(open: () => void) {
   const latest = useRef(open);
   latest.current = open;
-  useEffect(() => window.electronAPI?.homeScreens?.onOpenSettings(() => latest.current()), []);
+  useEffect(() => {
+    if (asksSettings()) latest.current();
+    return window.electronAPI?.homeScreens?.onOpenSettings(() => latest.current());
+  }, []);
 }

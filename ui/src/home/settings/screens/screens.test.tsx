@@ -3,84 +3,17 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGiven } from '../../call/useGiven';
 import type { ScreenSetup, ScreensView } from '../../desktop/screens';
+import type { DesktopView } from '../../desktop/view';
+import { lineView, useChoices } from './useScreenHome';
 import HomeApp from '../../HomeApp';
-import { loadSettings, SETTINGS_KEY, type HomeSettings } from '../../settings';
+import { BACKUP_KEY, loadSettings, SETTINGS_KEY } from '../../settings';
 import type { HomeSnapshot } from '../../types';
 import { alike, nameOf, onMap, placed } from './names';
+import { app, board, SETTINGS, setup, viewOf } from './testScreens';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('../../../api/client', () => ({ client: { get } }));
 vi.mock('../../../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
-
-const setup = (key: string, over: Partial<ScreenSetup> = {}): ScreenSetup => ({
-  key,
-  name: key === 's1' ? 'Built-in' : 'DELL',
-  match: { label: key === 's1' ? '' : 'DELL', internal: key === 's1', w: 1920, h: 1080 },
-  show: 'home',
-  same_as: null,
-  layout: 'board-shelf',
-  project: null,
-  last: 'p1',
-  days: 7,
-  movement: 'full',
-  lock: 'board',
-  set_up: true,
-  hello_shown: true,
-  connected: true,
-  main: key === 's1',
-  ask: null,
-  rect: { x: key === 's1' ? 0 : 1920, y: 0, width: 1920, height: 1080 },
-  inset: 0,
-  ...over,
-});
-
-const viewOf = (screens: ScreenSetup[], over: Partial<ScreensView> = {}): ScreensView => ({
-  key: 's1',
-  main: true,
-  mirrored: false,
-  screens,
-  desktop: true,
-  elsewhere: false,
-  restored: false,
-  ...over,
-});
-
-const SETTINGS: HomeSettings = { version: 1, project: 'p1', days: 7, movement: 'full' };
-
-const board: HomeSnapshot = {
-  at: '2026-10-14T14:32:00Z',
-  project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
-  projects: [{ id: 'p1', name: 'KAN', prefix: 'KAN', open: 2, waits: 0 }],
-  days: 7,
-  // One ticket in all, so the page does not go on to ask what is older.
-  columns: [{ status: 'todo', name: 'todo', total: 1, tickets: [] }],
-  reviews: [],
-};
-
-/** The app as a page behind the desktop sees it. */
-function app(view: ScreensView) {
-  const told = { view, settings: { ...SETTINGS }, adopt: false };
-  const bridge = {
-    settings: vi.fn(() => ({ settings: told.settings, adopt: told.adopt })),
-    view: vi.fn(() => told.view),
-    adopt: vi.fn((before: HomeSettings | null) => {
-      told.settings = before ?? told.settings;
-      told.adopt = false;
-      return true;
-    }),
-    write: vi.fn((next: HomeSettings) => ((told.settings = next), true)),
-    act: vi.fn((_action: unknown) => true),
-    answer: vi.fn(() => true),
-    helloShown: vi.fn(),
-    asking: vi.fn(),
-    showNumbers: vi.fn(),
-    onChange: vi.fn(() => () => {}),
-    onOpenSettings: vi.fn(() => () => {}),
-    read: vi.fn(async () => ({ status: 200, etag: '"1"', body: JSON.stringify(board) })),
-  };
-  window.electronAPI = { homeScreens: bridge } as unknown as Window['electronAPI'];
-  return { bridge, told };
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -166,7 +99,7 @@ describe('a page behind the desktop', () => {
     await open();
     expect(screen.getByText('Is this Screen 2?')).toBeTruthy();
     await press('Yes');
-    expect(bridge.answer).toHaveBeenCalledWith(true);
+    expect(bridge.answer).toHaveBeenCalledWith(true, undefined);
   });
 
   it('keeps no one-switch for other displays with one screen', async () => {
@@ -175,6 +108,32 @@ describe('a page behind the desktop', () => {
     await press('Settings, Home and lock screen');
     expect(screen.queryByRole('heading', { name: 'Screens' })).toBeNull();
     expect(screen.getByRole('button', { name: /^Project at start:/ })).toBeTruthy();
+  });
+});
+
+describe('a page that does not know its screen is set up', () => {
+  it.each([
+    ['the app says nothing of the screens', null],
+    ['the list does not have this screen', viewOf([setup('s2')], { key: 's1' })],
+  ])('shows the painting and nothing of the board when %s', async (_why, view) => {
+    const { bridge } = app(view as ScreensView);
+    await open();
+    expect(screen.queryByRole('button', { name: /^KAN/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings, Home and lock screen' })).toBeNull();
+    expect(bridge.read).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe('the normal window the app opens for the settings', () => {
+  it('opens Settings with the screens, also when none of them shows Home', async () => {
+    window.history.replaceState(null, '', '/?home=1&desktop=window&settings=1');
+    app(viewOf([setup('s1', { show: 'nothing' }), setup('s2', { show: 'nothing' })], { desktop: false }));
+    await open();
+    expect(screen.getByRole('dialog', { name: /^Settings/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Screens' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Show:/ })).toBeTruthy();
+    expect(screen.queryByText('This is the screen you are on.')).toBeNull();
   });
 });
 
@@ -256,6 +215,33 @@ describe('the part "Screens"', () => {
     expect(screen.getByRole('button', { name: 'Lock screen widgets: choose' })).toBeTruthy();
   });
 
+  it('answers for the screen that is chosen, not for the page', async () => {
+    const asked = setup('s2', { name: 'Screen 2', connected: false });
+    const { bridge } = await openPanel(
+      viewOf([setup('s1'), asked, setup('s3', { set_up: false, ask: 's2', name: 'Screen 3' })]),
+    );
+    await press(/^Screen 3, /);
+    await press('Yes');
+    expect(bridge.answer).toHaveBeenCalledWith(true, 's3');
+  });
+
+  it('keeps Undo after a copy made a new screen set up', async () => {
+    const fresh = setup('s2', { set_up: false, hello_shown: false });
+    const { bridge, told } = app(viewOf([setup('s1'), fresh], { key: 's2' }));
+    bridge.act.mockImplementation(() => {
+      told.view = viewOf([setup('s1'), setup('s2')], { key: 's2' });
+      return true;
+    });
+    await open();
+    await press('Set up this screen');
+    await press('Copy from…');
+    await press('Built-in', 'menuitem');
+    await wait(200);
+    expect(screen.getByText('Copied from Built-in.')).toBeTruthy();
+    await press('Undo');
+    expect(bridge.act).toHaveBeenLastCalledWith({ do: 'undo' });
+  });
+
   it('forgets an unplugged screen', async () => {
     const { bridge } = await openPanel(
       viewOf([setup('s1'), setup('s2'), setup('s3', { connected: false, name: 'TV' })]),
@@ -264,6 +250,131 @@ describe('the part "Screens"', () => {
     expect(screen.getByText('Its setup is kept for when it comes back.')).toBeTruthy();
     await press('Forget this screen');
     expect(bridge.act).toHaveBeenLastCalledWith({ do: 'forget', key: 's3' });
+  });
+});
+
+describe('what the app and the page both write', () => {
+  const two = () => viewOf([setup('s1'), setup('s2')]);
+  async function opened() {
+    const made = app(two());
+    await open();
+    await press('Settings, Home and lock screen');
+    const tell = () =>
+      act(async () =>
+        (made.bridge.onChange.mock.calls as unknown[][]).forEach(([cb]) => (cb as (v: ScreensView) => void)(two())),
+      );
+    return { ...made, tell };
+  }
+
+  it('does not take its own write for one made in another window', async () => {
+    const { tell } = await opened();
+    await press('Backlog column', 'switch');
+    await tell();
+    expect(screen.queryByText('Changed in another window.')).toBeNull();
+  });
+
+  it('says so when the settings were changed elsewhere', async () => {
+    const { told, tell } = await opened();
+    told.settings = { ...told.settings, days: 30 };
+    await tell();
+    expect(screen.getByText('Changed in another window.')).toBeTruthy();
+  });
+
+  it('takes over settings it cannot read with the titles hidden, and keeps them aside', () => {
+    const { bridge, told } = app(two());
+    told.adopt = true;
+    localStorage.setItem(SETTINGS_KEY, 'not json');
+    loadSettings();
+    expect(bridge.adopt.mock.calls[0]?.[0]?.lock).toEqual({ titles: 'hidden' });
+    expect(localStorage.getItem(BACKUP_KEY)).toBe('not json');
+  });
+
+  it('makes a project chosen on an "All runs" screen take its place', () => {
+    const change = vi.fn(() => true);
+    const choices = renderHook(() => useChoices({ ...SETTINGS, allRuns: true }, change, false));
+    choices.result.current.project('p2');
+    expect(change).toHaveBeenCalledWith({ project: 'p2', startProject: 'p2' });
+  });
+});
+
+describe('what is one for every screen', () => {
+  it('offers the widgets and titles of the lock screen, not what each screen shows', async () => {
+    const { told } = app(viewOf([setup('s1', { lock: 'picture' }), setup('s2')]));
+    told.settings = { ...SETTINGS, lock: { show: 'picture' } };
+    await open();
+    await press('Settings, Home and lock screen');
+    await press('Lock screen widgets: choose');
+    expect(screen.queryByRole('radiogroup', { name: 'What it shows' })).toBeNull();
+    expect(screen.queryByText('What it shows')).toBeNull();
+    expect(screen.getByText('Ticket titles')).toBeTruthy();
+  });
+
+  it('keeps the lines about the desktop for the leftmost Home when the main screen shows nothing', () => {
+    const lines = { done: true, windowNews: true } as DesktopView;
+    const page = (main: ScreenSetup['show']) =>
+      viewOf([setup('s1', { show: main }), setup('s2')], { key: 's2', main: false });
+    expect(lineView(lines, page('nothing'))).toEqual(lines);
+    expect(lineView(lines, page('home'))).toEqual({ done: false, windowNews: false });
+  });
+});
+
+describe('screens that share or look alike', () => {
+  const openPanel = async (view: ScreensView) => {
+    app(view);
+    await open();
+    await press('Settings, Home and lock screen');
+  };
+
+  it('says of three equal screens that they look alike', async () => {
+    const twin = (key: string, x: number) =>
+      setup(key, {
+        name: 'DELL',
+        match: { label: 'DELL', internal: false, w: 1920, h: 1080 },
+        rect: { x, y: 0, width: 1920, height: 1080 },
+      });
+    await openPanel(viewOf([twin('s1', 0), twin('s2', 1920), twin('s3', 3840)]));
+    expect(screen.getByText('These screens look alike. Show numbers to tell them apart.')).toBeTruthy();
+  });
+
+  it('offers only a screen that was set up as one to follow', async () => {
+    await openPanel(viewOf([setup('s1'), setup('s2', { set_up: false })]));
+    await press(/^Same as:/);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Its own✓']);
+  });
+
+  it('keeps the setup of a screen that another one follows', async () => {
+    await openPanel(viewOf([setup('s1'), setup('s2', { same_as: 's1' })]));
+    const same = screen.getByRole('button', { name: /^Same as:/ });
+    expect(same.getAttribute('aria-disabled')).toBe('true');
+    expect(same.getAttribute('title')).toBe('DELL follows this screen');
+  });
+
+  it('gives "Yes" the focus, on the painting and in Settings', async () => {
+    const asked = setup('s2', { name: 'Screen 2', connected: false });
+    app(viewOf([setup('s1'), asked, setup('s3', { set_up: false, ask: 's2' })], { key: 's3' }));
+    await open();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes' }));
+  });
+});
+
+describe('screens the app does not tell of', () => {
+  it('says so with "Try again" in focus, and reads them again', async () => {
+    window.history.replaceState(null, '', '/?home=1&desktop=window&settings=1');
+    const { bridge } = app(null as never);
+    await open();
+    const words = "Couldn't read the screens. Every screen keeps its Home.";
+    expect(screen.getByText(words)).toBeTruthy();
+    const again = () => screen.getByRole('button', { name: 'Try again' });
+    expect(document.activeElement).toBe(again());
+    await press('Try again');
+    // loading
+    expect(screen.queryByText(words)).toBeNull();
+    await wait(200);
+    expect(document.activeElement).toBe(again());
+    bridge.view.mockReturnValue(viewOf([setup('s1'), setup('s2')], { desktop: false }));
+    await press('Try again');
+    await wait(200);
+    expect(screen.getByRole('heading', { name: 'Setup of Built-in' })).toBeTruthy();
   });
 });
 

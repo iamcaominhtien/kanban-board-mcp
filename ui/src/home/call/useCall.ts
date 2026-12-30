@@ -384,7 +384,7 @@ export function useCall({ snapshot, offline, away, elsewhere, dragging, open }: 
   const [takenBack, keepOpen] = useForAWhile(UNLISTED_MS);
   const unlisted = useMemo(() => new Set([...onTheWay, ...takenBack]), [onTheWay, takenBack]);
   const { given, entries, news, holding } = useGiven({ snapshot, away, elsewhere, dragging, unlisted });
-  const { model, now, change } = useModel(given, snapshot !== null);
+  const { model, now, change } = useModel(given, snapshot !== null, elsewhere);
   const order = useMemo(() => given.open.map((q) => q.id), [given]);
   const board = useBoard(change, order, [onTheWay, setOnTheWay], keepOpen);
   const retryRead = useWhyOver(model, entries, change, keepOpen);

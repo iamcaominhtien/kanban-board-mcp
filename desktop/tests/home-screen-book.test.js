@@ -139,9 +139,10 @@ test('the lock screen: what it shows is per screen, titles and widgets are one f
   const { book } = world({ homeIntroduced: true, home: { displays: 'main' } });
   const widgets = [{ id: 'review', size: '1x1' }];
   book.adopt({ ...BEFORE, lock: { show: 'numbers', titles: 'hidden', widgets } });
-  // what held for all screens holds for those that were there
-  assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['numbers', 'numbers']);
-  assert.deepStrictEqual(book.settings('s2').lock, { titles: 'hidden', widgets, show: 'numbers' });
+  // the main screen keeps what was chosen; the screen that had the painting has the picture
+  assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['numbers', 'picture']);
+  assert.deepStrictEqual(book.settings('s2').lock, { titles: 'hidden', widgets, show: 'picture' });
+  book.act({ do: 'change', key: 's2', change: { lock: 'numbers' } });
   const page = book.settings('s2');
   book.write('s2', { ...page, lock: { ...page.lock, show: 'picture' } });
   assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['numbers', 'picture']);
@@ -153,6 +154,26 @@ test('a new screen has the picture on its lock screen', () => {
   const { book } = world({ homeIntroduced: true, home: { newOwner: true } });
   book.adopt(null);
   assert.deepStrictEqual([book.effectiveOf('s1').lock, book.effectiveOf('s2').lock], ['board', 'picture']);
+});
+
+test('a change a page makes by itself does not take the undo of a copy away', () => {
+  const { book } = world({});
+  book.adopt(null);
+  book.act({ do: 'change', key: 's1', change: { layout: 'side', project: 'all' } });
+  book.act({ do: 'copy', key: 's2', from: 's1' });
+  book.write('s2', { ...book.settings('s2'), project: 'p-picked' });
+  assert.strictEqual(book.act({ do: 'undo' }), true);
+});
+
+test('a project chosen on Home of an "All runs" screen takes the place of all runs', () => {
+  const { book } = world({});
+  book.adopt(null);
+  book.act({ do: 'change', key: 's1', change: { project: 'all' } });
+  const page = book.settings('s1');
+  assert.strictEqual(page.allRuns, true);
+  book.write('s1', { ...page, project: 'p-2', startProject: 'p-2' });
+  assert.strictEqual(book.effectiveOf('s1').project, 'p-2');
+  assert.strictEqual(book.settings('s1').allRuns, undefined);
 });
 
 test('a connected screen cannot be forgotten, and the line of a new screen is remembered', () => {

@@ -282,6 +282,49 @@ test('a stored list with odd values is read with the defaults, and unknown entri
     null,
   ]);
   assert.equal(read.length, 1);
-  assert.deepEqual([read[0].layout, read[0].days, read[0].show, read[0].set_up], ['board-shelf', 7, 'home', false]);
+  assert.deepEqual([read[0].layout, read[0].days, read[0].show, read[0].set_up], ['picture', 7, 'home', false]);
   assert.deepEqual(screens.readScreens(undefined), []);
+});
+
+test('of two equal screens, one never set up, the one left alone does not take the board with it', () => {
+  const twin = (id, x) => display(id, 'DELL U2720Q', x, { w: 2560, h: 1440 });
+  const app = book();
+  app.see([twin(1, 0)]);
+  app.see([twin(1, 0), twin(2, 2560)], 1);
+  assert.equal(app.entry('s2').set_up, false);
+  app.restart();
+  // the left one is gone and the system moved the other into its place
+  const [only] = app.see([twin(2, 0)], 2);
+  assert.equal(screens.showsTickets(app.entry(only.key), app.state.entries), false);
+  // both back: each is itself again
+  const back = app.see([twin(1, 0), twin(2, 2560)], 1);
+  assert.deepEqual([keyOfId(back, 1), keyOfId(back, 2)], ['s1', 's2']);
+});
+
+test('one screen without a name whose size changed is still asked about at the next look and after a restart', () => {
+  const plain = (id, w, h) => display(id, '', 0, { w, h });
+  const app = book();
+  app.see([plain(1, 1920, 1080)]);
+  app.unplug(1);
+  const asked = app.see([plain(2, 1280, 720)]);
+  assert.equal(asked[0].ask, 's1');
+  assert.deepEqual(keys(app.see([plain(2, 1280, 720)])), keys(asked));
+  assert.equal(app.see([plain(2, 1280, 720)])[0].ask, 's1');
+  app.restart();
+  assert.equal(app.see([plain(2, 1280, 720)])[0].ask, 's1');
+});
+
+test('the other screens of before that showed the painting show no counter either', () => {
+  const app = book({ had: true, displays: 'main' });
+  app.see([laptop(), wide()], 1);
+  const other = app.entry('s2');
+  assert.deepEqual([other.set_up, other.layout, other.lock], [true, 'picture', 'picture']);
+  assert.deepEqual(other.own, { picture: { '16:10': [], '16:9': [], '21:9': [], '9:16': [] } });
+});
+
+test('a stored layout this version does not know shows the picture, not the board', () => {
+  const [read] = screens.readScreens([
+    { key: 's1', match: { label: 'X', w: 1, h: 1 }, layout: 'from-the-future', set_up: true },
+  ]);
+  assert.equal(read.layout, 'picture');
 });

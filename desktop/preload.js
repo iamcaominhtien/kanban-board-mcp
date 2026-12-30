@@ -100,7 +100,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // {do: 'change'|'copy'|'undo'|'swap'|'forget', key?, from?, change?}
     act: (action) => ipcRenderer.sendSync('home-screens-act', action),
     // "Is this Screen 2?": yes or no
-    answer: (yes) => ipcRenderer.sendSync('home-screens-answer', yes),
+    // `key` names the asked screen when Settings answers for another one
+    answer: (yes, key) => ipcRenderer.sendSync('home-screens-answer', yes, key),
     helloShown: () => ipcRenderer.sendSync('home-screens-hello'),
     // the open questions this page knows of, so that one screen has the AI step forward
     asking: (ids) => ipcRenderer.sendSync('home-screens-asking', ids),

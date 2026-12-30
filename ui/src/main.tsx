@@ -36,7 +36,7 @@ function homeScreen(params: URLSearchParams) {
   if (params.get('cast') === '1') return <CastPage state={params.get('state')} />;
   if (Kit && params.get('kit') === '1') return <Kit only={params.get('state')} />;
   const number = params.get('number');
-  if (number) return <ScreenNumber number={number} />;
+  if (number) return <ScreenNumber number={number} until={Number(params.get('until')) || undefined} />;
   return <HomeApp />;
 }
 

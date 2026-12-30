@@ -235,7 +235,10 @@ function offOf(view: ScreensView, screen: ScreenSetup): { rows?: string; same?: 
 /** The rows of one screen's setup. */
 function SetupRows({ view, screen, projects, change }: SetupProps) {
   const off = offOf(view, screen);
-  const others = view.screens.filter((s) => s.key !== screen.key && !s.same_as && (s.set_up || s.connected));
+  // only a screen that was set up has a setup to share, and a screen that others follow keeps its own
+  const followers = view.screens.filter((s) => s.same_as === screen.key);
+  const others = view.screens.filter((s) => s.key !== screen.key && !s.same_as && s.set_up);
+  const followed = followers.length > 0 ? `${nameOf(followers[0], view.screens)} follows this screen` : undefined;
   const same: Option<string>[] = [
     { value: NONE, words: 'Its own' },
     ...others.map((s) => ({ value: s.key, words: nameOf(s, view.screens) })),
@@ -263,7 +266,7 @@ function SetupRows({ view, screen, projects, change }: SetupProps) {
           name="Same as"
           value={screen.same_as ?? NONE}
           options={same}
-          off={off.same}
+          off={off.same ?? followed}
           onChoose={(key) => change({ same_as: key || null })}
         />
       </Row>
@@ -377,18 +380,24 @@ function aboutScreen({ view, screen, projects }: Pick<LinesProps, 'view' | 'scre
   const followed = view.screens.find((s) => s.key === screen.same_as);
   const shown = projects.find((p) => p.id === screen.last)?.name;
   const gone = screen.project !== null && screen.project !== ALL && !projects.some((p) => p.id === screen.project);
+  const instead = shown ? ` It shows ${shown} now.` : '';
+  const twins = alike(screen, view.screens).length;
   const lines: [boolean, string][] = [
-    [gone && projects.length > 0, `The project of this screen was deleted.${shown ? ` It shows ${shown} now.` : ''}`],
+    [gone && projects.length > 0, `The project of this screen was deleted.${instead}`],
     [!screen.connected, 'Its setup is kept for when it comes back.'],
-    [alike(screen, view.screens).length > 1, 'These two screens look alike. Show numbers to tell them apart.'],
+    [twins > 1, `These ${twins === 2 ? 'two ' : ''}screens look alike. Show numbers to tell them apart.`],
     [view.mirrored, 'Mirrored screens show one Home.'],
     [!screen.set_up, 'Until you set it up, it shows the painting only.'],
     [screen.show === 'nothing', 'Home leaves this screen to the system.'],
     [Boolean(followed), `This screen follows ${followed ? nameOf(followed, view.screens) : ''}.`],
-    [screen.key === view.key, 'This is the screen you are on.'],
+    // a normal window is on no screen of its own
+    [view.desktop && screen.key === view.key, 'This is the screen you are on.'],
   ];
   return lines.find(([holds]) => holds)?.[1] ?? null;
 }
+
+/** "Yes" takes the focus when the question appears. */
+const focusOnce = (button: HTMLButtonElement | null) => button?.focus();
 
 /** The lines under the buttons: the question, then what was done, else what there is to say of the screen. */
 function Lines(props: LinesProps) {
@@ -398,7 +407,7 @@ function Lines(props: LinesProps) {
     return (
       <Line>
         <span className="grow">{`Is this ${nameOf(asked, view.screens)}?`}</span>
-        <button type="button" className="bt" onClick={() => onAnswer(true)}>
+        <button ref={focusOnce} type="button" className="bt" onClick={() => onAnswer(true)}>
           Yes
         </button>
         <button type="button" className="bt bt-sand" onClick={() => onAnswer(false)}>
@@ -421,9 +430,13 @@ export interface ScreensPartProps {
 /** The map, its buttons and the setup of the chosen screen. */
 export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
   const { view, act, answer } = screens;
-  // Settings opens on the screen that was clicked, and no event moves the choice
+  // Settings opens on the screen that was clicked; only a screen that asks which one it is takes the choice
   const [chosen, setChosen] = useState(view.key);
   const [done, setDone] = useState<Done>(null);
+  const asking = view.screens.find((s) => s.ask)?.key;
+  useEffect(() => {
+    if (asking) setChosen(asking);
+  }, [asking]);
   useEffect(() => {
     if (done?.what !== 'numbers') return undefined;
     const timer = setTimeout(() => setDone(null), NUMBERS_S * 1000);
@@ -471,8 +484,7 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
         done={done}
         onUndo={() => run(act({ do: 'undo' }), null)}
         onAnswer={(yes) => {
-          // the answer is of this page's own screen
-          answer(yes);
+          answer(yes, screen.key);
           setDone(yes ? null : { what: 'no' });
         }}
       />

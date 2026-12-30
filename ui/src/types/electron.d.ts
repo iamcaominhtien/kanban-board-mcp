@@ -92,7 +92,7 @@ interface Window {
       adopt: (before: import('../home/settings').HomeSettings | null) => boolean;
       write: (settings: import('../home/settings').HomeSettings) => boolean;
       act: (action: import('../home/desktop/screens').ScreenAction) => boolean;
-      answer: (yes: boolean) => boolean;
+      answer: (yes: boolean, key?: string) => boolean;
       helloShown: () => void;
       asking: (ids: string[]) => void;
       showNumbers: () => void;

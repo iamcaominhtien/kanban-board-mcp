@@ -41,6 +41,8 @@ export interface HomeSettings {
   start?: Layout;
   /** The project Home shows when it opens; missing for the one shown last. */
   startProject?: string;
+  /** Set by the app for a screen whose project is "All runs": a project chosen on Home takes its place. */
+  allRuns?: boolean;
   /** `false` leaves the Backlog column out, also where there is room for it. */
   backlog?: boolean;
   /** `false` takes the suggestion out of the Layouts menu. */
@@ -111,7 +113,7 @@ function isSettings(value: unknown): value is HomeSettings {
     isLayout(v.start) &&
     isText(v.startProject) &&
     (v.lock === undefined || isObject(v.lock)) &&
-    [v.backlog, v.suggest, v.askAi].every((on) => on === undefined || typeof on === 'boolean')
+    [v.backlog, v.suggest, v.askAi, v.allRuns].every((on) => on === undefined || typeof on === 'boolean')
   );
 }
 
@@ -157,6 +159,11 @@ function keepUnread(storage: Kept) {
 
 type Kept = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+/** The screen's settings as this page last read or wrote them. */
+let seen: string | null = null;
+/** The text of them, to tell a change made elsewhere from one of this page. */
+export const settingsSeen = (): string | null => seen;
+
 /**
  * The screen's own setup, spoken as the browser's store is: in the desktop app each screen has settings of its own
  * (`desktop/home-screen-book.js`). `null` in a browser, and in an app without screens to set up.
@@ -171,15 +178,20 @@ function screenStore(): Kept | null {
       told = app.settings() ?? told;
       if (told?.adopt) {
         // the first time: what Home remembered before is taken over, and stays in the browser's store as it was
+        // read as the browser reads it: what cannot be read is kept aside, and titles stay hidden
         const before = window.localStorage.getItem(SETTINGS_KEY);
-        app.adopt((before && parseSettings(before)?.settings) || null);
+        app.adopt(before === null ? null : loadSettings(window.localStorage));
         told = app.settings() ?? told;
       }
-      return told ? JSON.stringify(told.settings) : null;
+      seen = told ? JSON.stringify(told.settings) : null;
+      return seen;
     },
     setItem(key, value) {
-      if (key !== SETTINGS_KEY) window.localStorage.setItem(key, value);
-      else if (!app.write(JSON.parse(value))) throw new Error('the screen settings were not stored');
+      if (key !== SETTINGS_KEY) return window.localStorage.setItem(key, value);
+      if (!app.write(JSON.parse(value))) throw new Error('the screen settings were not stored');
+      // as the app now has it, so that its own write is not taken for one made elsewhere
+      told = app.settings() ?? told;
+      seen = told ? JSON.stringify(told.settings) : null;
     },
     removeItem: (key) => window.localStorage.removeItem(key),
   };

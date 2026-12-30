@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import '../layouts/layouts.css';
 import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings } from '../settings';
-import { severalScreens, type Screens, type ScreensView } from '../desktop/screens';
+import { asksSettings, desktopPage, severalScreens, type Screens, type ScreensView } from '../desktop/screens';
 import { KINDS } from '../layouts/layouts';
 import type { HomeProject, HomeSnapshot } from '../types';
 import { useLeave } from '../useLeave';
@@ -15,6 +15,7 @@ import { loading as skeleton } from '../arrange/Gallery';
 import { Choice, Row, Switch, type Option } from './controls';
 import { ComputerRows } from './ComputerRows';
 import { ScreensPart } from './screens/ScreensPart';
+import { UnreadScreens } from './screens/UnreadScreens';
 import { dayWords, MOVEMENT_WORDS } from './words';
 import { keepInside } from './keys';
 import type { Box } from '../layout';
@@ -61,7 +62,13 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const [lock, setLock] = useState<'closed' | 'open' | 'left'>('closed');
   if (lock === 'open') {
     return (
-      <LockSettings {...props.lock} settings={props.settings} change={props.change} onDone={() => setLock('left')} />
+      <LockSettings
+        {...props.lock}
+        settings={props.settings}
+        change={props.change}
+        shared={withView(props.screens) !== null}
+        onDone={() => setLock('left')}
+      />
     );
   }
   return <Rows {...props} fromLock={lock === 'left'} onLock={() => setLock('open')} />;
@@ -164,6 +171,22 @@ function OneScreen({ settings, save, projects, lockRow, onLock }: PartProps & Lo
   );
 }
 
+/** What is one for all screens, under the part "Screens". */
+function SharedRows({ settings, save, lockRow, onLock }: Omit<PartProps, 'projects'> & LockOpener) {
+  return (
+    <>
+      <h3 className="panel-h">Every screen</h3>
+      <Backlog settings={settings} save={save} />
+      <EveryScreen settings={settings} save={save} />
+      <Row name="Lock screen widgets" help="What stands under the board while the computer is locked.">
+        <button ref={lockRow} type="button" className="sel" aria-label="Lock screen widgets: choose" onClick={onLock}>
+          <span>Choose</span>
+        </button>
+      </Row>
+    </>
+  );
+}
+
 /** The screens first, then what is one for all of them. */
 function ManyScreens({
   screens,
@@ -177,24 +200,43 @@ function ManyScreens({
   return (
     <>
       <ScreensPart screens={screens} projects={projects} onFail={onFail} />
-      <h3 className="panel-h">Every screen</h3>
-      <Backlog settings={settings} save={save} />
-      <EveryScreen settings={settings} save={save} />
-      <Row name="Lock screen widgets" help="What stands under the board while the computer is locked.">
-        <button ref={lockRow} type="button" className="sel" aria-label="Lock screen widgets: choose" onClick={onLock}>
-          <span>Choose</span>
-        </button>
-      </Row>
+      <SharedRows settings={settings} save={save} lockRow={lockRow} onLock={onLock} />
     </>
   );
 }
 
-/** The screens, when there is more than one with its own setup. */
+/**
+ * The screens, when there is more than one with its own setup, or when the window was opened for them: there they are
+ * all there is, also while none shows Home.
+ */
 const withView = (screens: Screens | undefined) =>
-  screens?.view && severalScreens(screens.view) ? { ...screens, view: screens.view } : null;
+  screens?.view && (severalScreens(screens.view) || asksSettings()) ? { ...screens, view: screens.view } : null;
+
+type BodyProps = RowsProps & {
+  save: Save;
+  again: RefObject<HTMLButtonElement>;
+  lockRow: RefObject<HTMLButtonElement>;
+  failed: () => void;
+};
+
+/** The rows: of the screens, of the one screen there is, or the line that the screens could not be read. */
+function Body({ screens, settings, save, projects, lockRow, onLock, again, failed }: BodyProps) {
+  const rows = { settings, save, lockRow, onLock };
+  const several = withView(screens);
+  if (several) return <ManyScreens {...rows} screens={several} projects={projects} onFail={failed} />;
+  if (screens && !screens.view && desktopPage()) {
+    return (
+      <>
+        <UnreadScreens onRead={screens.read} again={again} />
+        <SharedRows {...rows} />
+      </>
+    );
+  }
+  return <OneScreen {...rows} projects={projects} />;
+}
 
 function Rows(props: RowsProps) {
-  const { settings, change, projects, unreadable, onRead, onDone } = props;
+  const { settings, change, unreadable, onRead, onDone } = props;
   const root = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
@@ -225,7 +267,6 @@ function Rows(props: RowsProps) {
   };
   // a modal panel owns the keys also after a click that left nothing focused
   useHeard(root, 'keydown', onKey, true);
-  const several = withView(props.screens);
   const failed = () => setNote({ text: NOT_SAVED, bad: true });
 
   return (
@@ -262,19 +303,7 @@ function Rows(props: RowsProps) {
         )}
         {!props.loading && !unreadable && (
           <div className="settings-body">
-            {several ? (
-              <ManyScreens
-                screens={several}
-                settings={settings}
-                save={save}
-                projects={projects}
-                onFail={failed}
-                lockRow={lockRow}
-                onLock={props.onLock}
-              />
-            ) : (
-              <OneScreen settings={settings} save={save} projects={projects} lockRow={lockRow} onLock={props.onLock} />
-            )}
+            <Body {...props} save={save} again={again} lockRow={lockRow} failed={failed} />
             <ComputerRows onFail={failed} />
           </div>
         )}

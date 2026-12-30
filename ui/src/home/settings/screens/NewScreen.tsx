@@ -2,7 +2,7 @@
  * The one line of a screen nobody has set up, over the painting (`design/detail/screens.html`, `screens.first.*`), and
  * the line that says a screen's setup has come back.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ScreenSetup, ScreensView } from '../../desktop/screens';
 import { nameOf } from './names';
 import './screens.css';
@@ -45,16 +45,22 @@ export function NewScreen({ view, screen, inset, settings, onSetUp, onAnswer }: 
   const [refused, setRefused] = useState(false);
   const inTime = useFor(only ? null : HELLO_MS);
   const hello = !pressed && (refused || (due && inTime));
+  const yes = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     window.electronAPI?.homeScreens?.helloShown();
   }, []);
+  // "Yes" has the focus while the question is asked
+  const question = !settings && Boolean(asked);
+  useEffect(() => {
+    if (question) yes.current?.focus();
+  }, [question]);
   if (settings) return null;
   const style = { bottom: `calc(var(--space-30) + ${inset}px)` };
   if (asked) {
     return (
       <output className="hello hello-screen" style={style}>
         <span>{`Is this ${nameOf(asked, view.screens)}?`}</span>
-        <button type="button" onClick={() => onAnswer(true)}>
+        <button ref={yes} type="button" onClick={() => onAnswer(true)}>
           Yes
         </button>
         <button

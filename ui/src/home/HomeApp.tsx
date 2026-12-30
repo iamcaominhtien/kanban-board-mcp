@@ -559,10 +559,13 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const away = useAway();
   const { project: chosen, days } = settings;
   const desk = useDeskHome(desktop);
-  const { screens, fresh, elsewhere, restored, several } = useScreenHome();
+  const { screens, fresh, unsure, elsewhere, restored, several } = useScreenHome();
   // a screen with only the painting shows nothing of the board; Settings on a new one needs the projects
   const [setting, setSetting] = useState(false);
-  const wanted = status === 'ready' && !desk.painting && (!fresh || setting);
+  const painting = desk.painting || unsure;
+  // the painting and not the board: a page that only paints, or a screen nobody has set up
+  const bare = painting || fresh !== null;
+  const wanted = status === 'ready' && !painting && (!fresh || setting);
   const reading = useSnapshot({ project: chosen, days, since: away?.since }, wanted, gone, desk.pace);
   const { data, state } = reading;
   const windowBox = useBox();
@@ -627,8 +630,10 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const hidden = board ? facts.hidden : [];
   const empty = board && nothing;
 
+  // one key, so that the panel stays as it is when its screen gets set up and the board comes under it
   const panel = (
     <Settings
+      key="settings"
       open={open}
       settings={settings}
       change={change}
@@ -637,27 +642,30 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
       unreadable={layout.layout === 'failed'}
       onRead={layout.read}
       onDone={() => layouts.close('gear')}
-      lock={{ box, snapshot: data, now, off }}
+      // a screen nobody has set up draws no ticket, also not in the small picture of the lock screen
+      lock={{ box, snapshot: fresh ? null : data, now, off }}
       screens={screens}
     />
   );
 
-  if (desk.painting || (fresh && screens.view)) {
+  if (bare) {
     return (
-      <main className={deskClass} style={deskStyle(box)}>
-        <Painting box={box} />
-        {!desk.painting && fresh && screens.view && (
-          <NewScreen
-            view={screens.view}
-            screen={fresh}
-            inset={fresh.inset / box.zoom}
-            settings={open}
-            onSetUp={() => layouts.show('settings')}
-            onAnswer={screens.answer}
-          />
-        )}
-        {!desk.painting && panel}
-      </main>
+      <CastContext.Provider value={here}>
+        <main className={deskClass} style={deskStyle(box)}>
+          <Painting box={box} />
+          {!painting && fresh && screens.view && (
+            <NewScreen
+              view={screens.view}
+              screen={fresh}
+              inset={fresh.inset / box.zoom}
+              settings={open}
+              onSetUp={() => layouts.show('settings')}
+              onAnswer={screens.answer}
+            />
+          )}
+          {!painting && panel}
+        </main>
+      </CastContext.Provider>
     );
   }
 

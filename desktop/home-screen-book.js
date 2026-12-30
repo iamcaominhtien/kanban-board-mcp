@@ -32,6 +32,8 @@ function settingsOf(setup, shared) {
     start: setup.layout,
     ...(project && { startProject: project }),
     project: setup.project === screens.ALL_RUNS ? null : (setup.last ?? project),
+    // a project chosen on Home then takes the place of all runs
+    ...(setup.project === screens.ALL_RUNS && { allRuns: true }),
     days: setup.days,
     movement: setup.movement,
     own: setup.own,
@@ -112,6 +114,19 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     return entry ? screens.effective(entry, list) : null;
   }
 
+  /**
+   * The screen a window that is no screen's stands for: the main one if it was set up, else the first that was. Such a
+   * window never shows the painting, so what it changes must not set a new screen up.
+   */
+  function ownerKey() {
+    const list = entries();
+    const main = entryOf(mainKey(), list);
+    return (main?.set_up ? main : list.find((e) => e.set_up))?.key ?? null;
+  }
+
+  /** A cable was pulled: what was said of a screen without a name is forgotten at once, before the list is read. */
+  const unplugged = (id) => session.delete(id);
+
   /** The settings a page of the screen `key` reads; `null` while there is no list. */
   function settings(key) {
     const setup = effectiveOf(key);
@@ -139,8 +154,8 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
       own: before.own ?? {},
     };
     let list = screens.update(entries(), main, change);
-    const { days, movement, project, last, lock } = change;
-    const forAll = { days, movement, project, last, lock };
+    const { days, movement, project, last } = change;
+    const forAll = { days, movement, project, last };
     for (const entry of list.filter((e) => e.key !== main && e.set_up && !e.same_as)) {
       list = screens.update(list, entry.key, forAll);
     }
@@ -154,7 +169,8 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     const part = {};
     const change = setupChange(before, after);
     if (Object.keys(change).length > 0) {
-      beforeCopy = null;
+      // the project a page keeps by itself leaves the undo of a copy alone
+      if (Object.keys(change).some((name) => name !== 'last')) beforeCopy = null;
       part.screens = screens.update(entries(), key, change);
     }
     const one = { ...shared(), ...readShared(after) };
@@ -256,6 +272,8 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     entries,
     keyOfDisplay,
     mainKey,
+    ownerKey,
+    unplugged,
     effectiveOf,
     settings,
     toAdopt,

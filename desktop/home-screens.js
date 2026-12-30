@@ -7,6 +7,8 @@ const LAYOUTS = ['board-shelf', 'board', 'shelf', 'turn', 'side', 'picture'];
 const MOVEMENTS = ['full', 'calm', 'still'];
 const LOCKS = ['board', 'numbers', 'picture'];
 const PERIODS = [1, 7, 14, 30, 'all'];
+/** The screen ratios a layout stores its places for (`ratioKey` of the UI). */
+const RATIOS = ['16:10', '16:9', '21:9', '9:16'];
 /** The project choice that pins none: the board's columns are the server's pick, and the runs are all runs. */
 const ALL_RUNS = 'all';
 
@@ -17,7 +19,9 @@ const SETS_UP = ['show', 'same_as', 'layout', 'project'];
 
 /** A name that is a connector or says nothing: it is no name, since another screen on that port would have it too. */
 const PLAIN_LABEL = /^(?:unknown|generic)\b/i;
-const CONNECTOR = /^(?:e?DP|DisplayPort|HDMI(?:-A)?|DVI(?:-[IDA])?|VGA|LVDS|DSI|Virtual|XWAYLAND|DUMMY|None|default)(?:[- _]?\d+)*$/i;
+const CONNECTOR_NAMES = /^(?:e?DP|DisplayPort|HDMI(?:-A)?|DVI(?:-[IDA])?|VGA|LVDS|DSI|Virtual|XWAYLAND|DUMMY|None|default)/i;
+/** What stands behind the name of a connector: numbers, one digit at a time so that no text takes long to match. */
+const PORTS = /^(?:[- _]?\d)*$/;
 /** The connectors of a laptop's own screen, which some Linux systems do not flag as built in. */
 const BUILT_IN = /^(?:eDP|LVDS|DSI)(?![a-z])/i;
 
@@ -34,10 +38,15 @@ const DEFAULT_SETUP = Object.freeze({
 });
 
 /** What Home shows of a display: its name (empty when it has none), whether it is built in, its size and place. */
+function isConnector(label) {
+  const name = CONNECTOR_NAMES.exec(label);
+  return name !== null && PORTS.test(label.slice(name[0].length));
+}
+
 function describe(display) {
   const label = String(display.label ?? '').trim();
   const internal = display.internal === true || BUILT_IN.test(label);
-  const named = label !== '' && !PLAIN_LABEL.test(label) && !CONNECTOR.test(label);
+  const named = label !== '' && !PLAIN_LABEL.test(label) && !isConnector(label);
   const { x, y, width, height } = display.bounds;
   return {
     label: named ? label : '',
@@ -132,6 +141,8 @@ function firstEntries(shown, primaryId, before, now) {
     if (before?.had) {
       entry.set_up = true;
       if (before.displays === 'all') entry.same_as = first.key;
+      // it showed the painting and nothing else: the layout Picture without its counters
+      else entry.own = { picture: Object.fromEntries(RATIOS.map((ratio) => [ratio, []])) };
     }
     entries.push(entry);
     bound.set(display.id, entry.key);
@@ -139,11 +150,15 @@ function firstEntries(shown, primaryId, before, now) {
   return { entries: numbered(entries), bound };
 }
 
+function place(entry, n) {
+  entry.match.n = n;
+}
+
 /** Sets each entry's place among those of its name, left to right. */
 function numbered(entries) {
   const groups = Map.groupBy(entries, (e) => groupOf(e.match));
   for (const group of groups.values()) {
-    group.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach((e, n) => (e.match.n = n));
+    group.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach(place);
   }
   return entries;
 }
@@ -163,12 +178,12 @@ const byNumber = (a, b) => a.match.n - b.match.n || keyNumber(a.key) - keyNumber
 
 /**
  * The entries for the connected screens of one name (`conns`, left to right). With as many as are known they go by
- * place. With fewer than were set up, each gets the one that shows least, since it cannot be known which was
+ * place. With fewer than are known, each gets the one that shows least, since it cannot be known which was
  * unplugged. With one more than are known, a screen that does not stand where a known one stood is a new one.
  */
 function matchGroup(conns, known, entries, add) {
+  if (known.length > conns.length) return leastRevealing(conns, known, entries);
   const setUp = known.filter((e) => e.set_up);
-  if (setUp.length > conns.length) return leastRevealing(conns, setUp, entries);
   const found = new Map();
   const left = [...known];
   const setUpFirst = (a, b) => Number(b.set_up) - Number(a.set_up) || byNumber(a, b);
@@ -187,14 +202,15 @@ function matchGroup(conns, known, entries, add) {
   return found;
 }
 
-function leastRevealing(conns, setUp, entries) {
+function leastRevealing(conns, known, entries) {
   const found = new Map();
+  const left = [...known];
   for (const conn of conns) {
     const least = (a, b) =>
       reveals(a, entries) - reveals(b, entries) ||
       Number(samePlace(b, conn.desc)) - Number(samePlace(a, conn.desc)) ||
       byNumber(a, b);
-    found.set(conn, take(setUp, least));
+    found.set(conn, take(left, least));
   }
   return found;
 }
@@ -229,7 +245,8 @@ function onlyOne(conns, entries, alone) {
   if (conns.length !== 1 || !alone) return null;
   const [{ desc }] = conns;
   if (desc.label || desc.internal || alone.w !== desc.w || alone.h !== desc.h) return null;
-  return entries.find((e) => e.key === alone.key && isUnnamed(e)) ?? null;
+  // only one that was set up: a new entry must not take the question of which screen this is with it
+  return entries.find((e) => e.key === alone.key && e.set_up && isUnnamed(e)) ?? null;
 }
 
 /**
@@ -338,9 +355,9 @@ function renumber(entries, conns, found) {
   const places = new Map(conns.map((c) => [found.get(c.display.id).key, c.desc]));
   for (const group of Map.groupBy(entries, (e) => groupOf(e.match)).values()) {
     const here = group.filter((e) => places.has(e.key));
-    if (here.length < group.filter((e) => e.set_up).length) continue;
+    if (here.length < group.length) continue;
     for (const entry of here) Object.assign(entry.match, { x: places.get(entry.key).x, y: places.get(entry.key).y });
-    here.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach((e, n) => (e.match.n = n));
+    here.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach(place);
   }
 }
 
@@ -460,6 +477,8 @@ function readScreens(list) {
   const known = list.filter((e) => isObject(e) && /^s\d+$/.test(e.key) && isObject(e.match));
   return known.map((e) => ({
     ...DEFAULT_SETUP,
+    // a layout this version does not know shows less, not the board
+    layout: 'picture',
     ...clean(e),
     key: e.key,
     name: typeof e.name === 'string' ? e.name : e.key,

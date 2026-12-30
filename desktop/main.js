@@ -596,17 +596,18 @@ function homeScreensChanged() {
   }
 }
 
+/** The windows of "Show numbers", made the first time they are asked for. */
+function screenNumbers() {
+  homeNumbers ??= createNumbers({ BrowserWindow, windowOptions: () => homeWebPreferences, indexFile: () => uiIndexFile });
+  return homeNumbers;
+}
+
 function makeDesktopHome() {
   return createDesktopHome({
     BrowserWindow,
     screen: electron.screen,
     book: createScreenBook({ screen: electron.screen, read: preferencesNow, save: savePreference }),
-    numbers: () =>
-      (homeNumbers ??= createNumbers({
-        BrowserWindow,
-        windowOptions: () => homeWebPreferences,
-        indexFile: () => uiIndexFile,
-      })),
+    numbers: screenNumbers,
     screensChanged: homeScreensChanged,
     layer: createKdeHomeLayer(),
     createBridge,
@@ -631,6 +632,7 @@ function makeDesktopHome() {
             : 'Another Kanban Board is running. Quit it first, then try again.',
       }),
     openBoard: showBoard,
+    showDesktop: () => mainWindow?.minimize(),
     quit: () => app.quit(),
     changed: homeDesktopChanged,
     tell: (channel, payload) => home.tell(channel, payload),
@@ -666,15 +668,21 @@ ipcMain.handle('home-call-sound', (event) => Boolean(fromHome(event) && notifier
 
 // Home on the desktop: each screen's setup. Reads and writes are synchronous, as the browser's own store is.
 const onHomeScreens = (channel, answer, otherwise) =>
-  ipcMain.on(`home-screens-${channel}`, (event, given) => {
-    event.returnValue = desktopHome && fromHome(event) ? (answer(event.sender, given) ?? otherwise) : otherwise;
+  ipcMain.on(`home-screens-${channel}`, (event, ...given) => {
+    // a synchronous message with no reply would leave the page waiting for good
+    try {
+      event.returnValue = desktopHome && fromHome(event) ? (answer(event.sender, ...given) ?? otherwise) : otherwise;
+    } catch (err) {
+      console.error(`[home] home-screens-${channel}:`, err.message);
+      event.returnValue = otherwise;
+    }
   });
 onHomeScreens('settings', (sender) => desktopHome.screens.settings(sender), null);
 onHomeScreens('view', (sender) => desktopHome.screens.view(sender), null);
 onHomeScreens('adopt', (_sender, before) => desktopHome.screens.adopt(before), false);
 onHomeScreens('write', (sender, settings) => desktopHome.screens.write(sender, settings), false);
 onHomeScreens('act', (_sender, action) => desktopHome.screens.act(action ?? {}), false);
-onHomeScreens('answer', (sender, yes) => desktopHome.screens.answer(sender, yes === true), false);
+onHomeScreens('answer', (sender, yes, key) => desktopHome.screens.answer(sender, yes === true, key), false);
 onHomeScreens('hello', (sender) => desktopHome.screens.helloShown(sender), false);
 onHomeScreens('asking', (sender, ids) => desktopHome.screens.ask(sender, ids), false);
 onHomeScreens('numbers', () => desktopHome.screens.showNumbers(), false);

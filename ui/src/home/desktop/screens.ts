@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Layout, Movement } from '../settings';
-import { SETTINGS_CHANGED, SETTINGS_KEY, settingsStorage } from '../settings';
+import { SETTINGS_CHANGED, SETTINGS_KEY, settingsSeen, settingsStorage } from '../settings';
 import type { Period } from '../types';
 
 /** A screen as the app has it: which it is, and the setup it shows (its own, or the one it follows). */
@@ -57,31 +57,41 @@ export type ScreenAction =
 
 const bridge = () => window.electronAPI?.homeScreens;
 
-/** What the page's settings are now, to tell a change made elsewhere from one it made itself. */
-const settingsText = () => settingsStorage().getItem(SETTINGS_KEY);
+const asked = () => new URLSearchParams(window.location.search);
+
+/** Whether the page is one the app drew for the desktop: a screen's own, or the window opened for the settings. */
+export const desktopPage = (): boolean => bridge() !== undefined && (asked().has('screen') || asksSettings());
+
+/** Whether the app opened this window for its settings, which then have the part "Screens". */
+export const asksSettings = (): boolean => asked().has('settings');
 
 export interface Screens {
   /** `null` where there are no screens to set up: a browser, or an app without Home on the desktop. */
   view: ScreensView | null;
   /** Does one thing to the screens; `false` when it could not be stored. */
   act: (action: ScreenAction) => boolean;
-  answer: (yes: boolean) => void;
+  /** Answers "Is this Screen 2?" for the screen `key`, or for the page's own. */
+  answer: (yes: boolean, key?: string) => void;
+  /** Asks the app for the screens again. */
+  read: () => void;
 }
 
 /** The screens as the app says them, kept up to date; a change of this page's settings reaches them too. */
 export function useScreens(): Screens {
   const [view, setView] = useState<ScreensView | null>(() => bridge()?.view() ?? null);
 
-  useEffect(() => {
-    let had = bridge() ? settingsText() : null;
-    return bridge()?.onChange((next) => {
-      setView(next);
-      const now = settingsText();
-      // the settings of this screen changed in another window: Home reads them again, as for the browser's store
-      if (now !== had) window.dispatchEvent(new StorageEvent('storage', { key: SETTINGS_KEY }));
-      had = now;
-    });
-  }, []);
+  useEffect(
+    () =>
+      bridge()?.onChange((next) => {
+        setView(next);
+        const before = settingsSeen();
+        // the settings of this screen changed in another window: Home reads them again, as for the browser's store
+        if (settingsStorage().getItem(SETTINGS_KEY) !== before) {
+          window.dispatchEvent(new StorageEvent('storage', { key: SETTINGS_KEY }));
+        }
+      }),
+    [],
+  );
 
   const read = useCallback(() => {
     setView(bridge()?.view() ?? null);
@@ -98,14 +108,14 @@ export function useScreens(): Screens {
   );
 
   const answer = useCallback(
-    (yes: boolean) => {
-      bridge()?.answer(yes);
+    (yes: boolean, key?: string) => {
+      bridge()?.answer(yes, key);
       read();
     },
     [read],
   );
 
-  return { view, act, answer };
+  return { view, act, answer, read };
 }
 
 /** This page's screen. */
