@@ -6,11 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** A POSIX `TZ` value in which it is about nine in the morning now (its sign is the other way round). */
+/**
+ * A POSIX `TZ` value in which it is about nine in the morning now (its sign is the other way round). Never UTC
+ * itself: the browsers run in UTC, and the scenarios check what a screen says when the server's clock is another one.
+ */
 function morningZone() {
   const hour = new Date().getUTCHours();
   let east = 9 - hour;
   if (east < -12) east += 24;
+  if (east === 0) east = 1;
   return `KBT${-east}`;
 }
 
