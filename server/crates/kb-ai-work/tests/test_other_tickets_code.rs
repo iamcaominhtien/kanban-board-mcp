@@ -641,3 +641,68 @@ async fn test_a_move_that_hands_nothing_over_says_so_on_the_ticket() {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert_eq!(log().await.matches("Not handed over.").count(), 1);
 }
+
+#[tokio::test]
+async fn test_what_the_other_ticket_threw_away_does_not_go_with_its_squash_merge() {
+    let _g = common::init().await;
+    let (b, a, own) = two_and_main("oc_thrown").await;
+    merge_in(&own.folder, &a.branch);
+    common::git(&a.folder, &["rm", "-q", "a.txt"]);
+    commit(&a.folder, "a2.txt", "a2", "done differently after review");
+    common::git(&b.repo, &["merge", "-q", "--squash", &a.branch]);
+    common::git(&b.repo, &["commit", "-q", "-m", "A, squashed"]);
+    assert_holds(&own, &a, "it still has a.txt").await;
+}
+
+#[tokio::test]
+async fn test_the_files_of_the_other_ticket_are_seen_whatever_the_commit_is_called() {
+    let _g = common::init().await;
+    let (b, a, own) = two_and_main("oc_files").await;
+    let soft = b.ticket("C", "c.txt").await;
+    common::git(&own.folder, &["merge", "-q", "--squash", &a.branch]);
+    common::git(&own.folder, &["commit", "-q", "-m", "B: done"]);
+    assert_holds(&own, &a, "a squash with its own message").await;
+    merge_in(&soft.folder, &a.branch);
+    common::git(&soft.folder, &["reset", "-q", "--soft", "main~1"]);
+    common::git(&soft.folder, &["reset", "-q", "HEAD", "m.txt"]);
+    common::git(&soft.folder, &["commit", "-q", "-m", "C: all of it"]);
+    assert_holds(&soft, &a, "one commit after a soft reset").await;
+    assert_eq!(merge(&a).await["merged"], true);
+    assert_eq!(card(&own).await, None, "A is in main now");
+}
+
+#[tokio::test]
+async fn test_a_copy_under_a_new_message_or_over_another_branch_is_seen() {
+    let _g = common::init().await;
+    let (b, a, own) = two_and_main("oc_renamed").await;
+    let other = b.ticket("C", "c.txt").await;
+    common::git(&own.folder, &["cherry-pick", &a.branch]);
+    common::git(&own.folder, &["commit", "-q", "--amend", "-m", "B: helper"]);
+    commit(&own.folder, "a.txt", "changed by B", "B changes it");
+    assert_holds(&own, &a, "copied and renamed").await;
+    common::git(&other.folder, &["checkout", "-q", "-b", "try"]);
+    common::git(&other.folder, &["cherry-pick", &a.branch]);
+    commit(&other.folder, "a.txt", "changed by C", "C changes it");
+    common::git(&other.folder, &["checkout", "-q", &other.branch]);
+    merge_in(&other.folder, "try");
+    assert_holds(&other, &a, "copied on a branch for a moment").await;
+}
+
+#[tokio::test]
+async fn test_work_amended_or_rebased_off_the_branch_is_the_tickets_own() {
+    let _g = common::init().await;
+    let b = board("oc_off").await;
+    let own = b.ticket("B", "b.txt").await;
+    common::git(&own.folder, &["checkout", "-q", "--detach"]);
+    commit(&own.folder, "d.txt", "d", "made detached");
+    common::git(&own.folder, &["commit", "-q", "--amend", "-m", "made detached, reworded"]);
+    common::git(&own.folder, &["checkout", "-q", "-B", &own.branch]);
+    assert_eq!(card(&own).await, None, "amended");
+    commit(&b.repo, "m.txt", "m", "main moves");
+    common::git(&own.folder, &["checkout", "-q", "-b", "tmp"]);
+    commit(&own.folder, "e.txt", "e", "made on tmp");
+    common::git(&own.folder, &["rebase", "-q", "main"]);
+    common::git(&own.folder, &["checkout", "-q", "-B", &own.branch]);
+    common::git(&own.folder, &["branch", "-qD", "tmp"]);
+    assert_goes(&b, &own, "e.txt").await;
+}

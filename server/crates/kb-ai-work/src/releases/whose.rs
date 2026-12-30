@@ -27,6 +27,8 @@ const FETCH_TIMEOUT_S: f64 = 20.0;
 const SQUASH_LOOK: &str = "--max-count=50";
 /// How many ends of what was found are compared with the base branch by their files.
 const MOST_HEADS: usize = 10;
+/// How many places a ticket branch was at are compared with the files of the branch that is looked at.
+const MOST_STATES: usize = 5;
 /// The words of git for a branch that a rebase of another branch moved.
 const MOVED_ALONG: &str = "rewritten during rebase";
 /// How many commits or files one git command is given.
@@ -47,6 +49,15 @@ struct Commit {
     parents: Vec<String>,
     /// Author, author date and subject: what a rebase and a cherry-pick keep.
     kept: (String, String, String),
+    /// The files it changed; none for a merge.
+    files: Vec<String>,
+}
+
+impl Commit {
+    /// Whether the two look like one commit made again with another message.
+    fn reworded(&self, other: &Commit) -> bool {
+        self.kept.0 == other.kept.0 && self.kept.1 == other.kept.1 && self.files == other.files
+    }
 }
 
 /// How a commit got onto a branch.
@@ -152,17 +163,22 @@ async fn graph(repo: &str, from: &[String], without: &[String]) -> Result<HashMa
     let mut found = HashMap::new();
     // in pieces: a command line holds only so much, on Windows 32 thousand characters
     for some in from.chunks(AT_ONCE) {
-        let mut args = vec!["log", "--ignore-missing", "--format=%H%x00%P%x00%ae%x00%at%x00%s"];
+        let format = "--format=%x01%H%x00%P%x00%ae%x00%at%x00%s";
+        let mut args = vec!["log", "--ignore-missing", "--no-renames", "--name-only", format];
         args.extend(some.iter().map(String::as_str));
         args.push("--not");
         args.extend(without.iter().map(String::as_str));
-        for line in lines(repo, &args).await? {
-            let mut parts = line.splitn(5, '\0');
+        args.push("--");
+        let all = lines(repo, &args).await?.join("\n");
+        for record in all.split('\u{1}').skip(1) {
+            let mut said = record.lines();
+            let mut parts = said.next().unwrap_or_default().splitn(5, '\0');
             let mut next = || parts.next().unwrap_or_default().to_string();
             let (id, parents) = (next(), next());
             let kept = (next(), next(), next());
             let parents = parents.split_whitespace().map(str::to_string).collect();
-            found.insert(id, Commit { parents, kept });
+            let files = said.filter(|file| !file.is_empty()).map(str::to_string).collect();
+            found.insert(id, Commit { parents, kept, files });
         }
     }
     Ok(found)
@@ -249,7 +265,8 @@ fn rewritten(graph: &HashMap<String, Commit>, how: &HashMap<String, How>, said: 
     };
     let mut was = alike(&|old| old.kept == *kept);
     if was.is_empty() {
-        was = alike(&|old| old.kept.0 == kept.0 && old.kept.1 == kept.1);
+        let commit = &graph[id];
+        was = alike(&|old| old.reworded(commit));
     }
     let arrived = was.iter().find(|how| matches!(how, How::Arrived(_)));
     let found = arrived.or(was.first()).map(|how| (*how).clone());
@@ -281,15 +298,27 @@ async fn their_logs(repo: &str, refs: &Refs) -> Result<HashMap<String, Log>, Err
     Ok(found)
 }
 
-/// The commits each of the other ticket branches made itself, also those a rebase made again.
-fn made_by(graph: &HashMap<String, Commit>, refs: &Refs, logs: &HashMap<String, Log>) -> HashMap<String, String> {
-    let mut found = HashMap::new();
+/// The commits each of the other ticket branches made itself, also those a rebase made again; and those among them
+/// that are no copy of another one.
+fn made_by(
+    graph: &HashMap<String, Commit>,
+    refs: &Refs,
+    logs: &HashMap<String, Log>,
+) -> (HashMap<String, String>, HashSet<String>) {
+    let mut made = HashMap::new();
+    let mut originals = HashSet::new();
     for (key, full, _) in &refs.tickets {
         let Some(log) = logs.get(full) else { continue };
-        let made = story(graph, log).into_iter().filter(|(_, how)| matches!(how, How::Own | How::Copy));
-        found.extend(made.map(|(id, _)| (id, key.clone())));
+        for (id, how) in story(graph, log) {
+            if matches!(how, How::Own) {
+                originals.insert(id.clone());
+            }
+            if matches!(how, How::Own | How::Copy) {
+                made.insert(id, key.clone());
+            }
+        }
     }
-    found
+    (made, originals)
 }
 
 /// The commits on the first-parent line of `tip`.
@@ -310,6 +339,8 @@ struct Known<'a> {
     graph: HashMap<String, Commit>,
     how: HashMap<String, How>,
     made: HashMap<String, String>,
+    /// Those of `made` that are no copy of another commit.
+    originals: HashSet<String>,
     noted: HashMap<String, String>,
     /// What the ordinary branches hold.
     ordinary: HashSet<String>,
@@ -331,24 +362,32 @@ enum Whose {
     Unknown,
 }
 
+/// Where the commit `id` was copied from, by what `same` compares: `Some(None)` from this branch itself, `None` when
+/// from nowhere that is known.
+fn copied_from(known: &Known<'_>, id: &str, same: impl Fn(&Commit) -> bool) -> Option<Option<String>> {
+    let alike = |other: &str| other != id && known.graph.get(other).is_some_and(&same);
+    if known.how.iter().any(|(other, how)| matches!(how, How::Own) && alike(other)) {
+        return Some(None);
+    }
+    let original = known.originals.iter().find(|other| alike(other))?;
+    known.made.get(original).map(|key| Some(key.clone()))
+}
+
 fn whose(known: &Known<'_>, id: &str) -> Whose {
     let Some(commit) = known.graph.get(id) else { return Whose::Nobody };
     let said = match known.how.get(id) {
         Some(How::Own) => return Whose::Nobody,
         Some(How::Copy) => {
-            let mine = |(other, how): (&String, &How)| {
-                matches!(how, How::Own)
-                    && other != id
-                    && known.graph.get(other).is_some_and(|other| other.kept == commit.kept)
-            };
-            // what this branch made first and copies again stays its own
-            if known.how.iter().any(mine) {
-                return Whose::Nobody;
-            }
-            let original = known.made.iter().find(|(other, _)| {
-                other.as_str() != id && known.graph.get(*other).is_some_and(|other| other.kept == commit.kept)
+            // by what a copy keeps; then, as the message may have been changed on the way, by author and date alone,
+            // and in doubt it is the other ticket's
+            let found = copied_from(known, id, |other| other.kept == commit.kept);
+            let found = found.or_else(|| {
+                let theirs = known.originals.iter().find(|other| {
+                    other.as_str() != id && known.graph.get(*other).is_some_and(|other| other.reworded(commit))
+                });
+                theirs.and_then(|other| known.made.get(other)).map(|key| Some(key.clone()))
             });
-            return original.map_or(Whose::Nobody, |(_, key)| Whose::Ticket(key.clone()));
+            return found.flatten().map_or(Whose::Nobody, Whose::Ticket);
         }
         Some(How::Arrived(said)) => Some(said.as_str()),
         None => None,
@@ -359,6 +398,10 @@ fn whose(known: &Known<'_>, id: &str) -> Whose {
     // "Merge branch 'a' into b" takes from a
     let from = said.map(|said| said.split(" into ").next().unwrap_or_default());
     if let Some(key) = from.and_then(key_in).filter(|key| key != known.look.key) {
+        return Whose::Ticket(key);
+    }
+    // a copy of another ticket's commit that came over a branch of nobody's, made there for a moment
+    if let Some(Some(key)) = copied_from(known, id, |other| other.kept == commit.kept) {
         return Whose::Ticket(key);
     }
     if known.ordinary.contains(id) || said.is_some_and(|said| harmless(known, said, id)) {
@@ -452,11 +495,14 @@ async fn others(session: &Session, look: &Look<'_>) -> Result<Others, Error> {
     from.extend(had_by_base.iter().cloned());
     let logs = their_logs(look.repo, &refs).await?;
     from.extend(logs.values().flatten().map(|(id, _)| id.clone()));
+    // a folder that is gone tells nothing
+    let folder_log = reflog_of(look.folder, "HEAD").await.unwrap_or_default();
+    from.extend(folder_log.iter().map(|(id, _)| id.clone()));
     from.extend(refs.own_origin.iter().cloned());
     from.sort();
     from.dedup();
     let graph = graph(look.repo, &from, &without).await?;
-    let mut known = known(session, look, refs, graph, &log, &logs).await?;
+    let mut known = known(session, look, refs, graph, &log, &logs, &folder_log).await?;
     for id in &had_by_base {
         let had = reach(&known.graph, id, &known.ordinary);
         known.ordinary.extend(had);
@@ -474,6 +520,7 @@ async fn others(session: &Session, look: &Look<'_>) -> Result<Others, Error> {
     }
     squashed_in(&known, &new, &mut found).await?;
     leave_out_what_is_in(session, &known, &bases, &mut found).await?;
+    in_other_files(&known, &logs, &bases, &new, &mut found).await?;
     let own = |id: &&String| matches!(known.how.get(*id), Some(How::Own));
     found.both_ways = found
         .tickets
@@ -490,9 +537,10 @@ async fn known<'a>(
     graph: HashMap<String, Commit>,
     log: &[(String, String)],
     logs: &HashMap<String, Log>,
+    folder_log: &[(String, String)],
 ) -> Result<Known<'a>, Error> {
     let how = story(&graph, log);
-    let made = made_by(&graph, &refs, logs);
+    let (made, originals) = made_by(&graph, &refs, logs);
     let mut ordinary = HashSet::new();
     for tip in &refs.ordinary {
         let new = reach(&graph, tip, &ordinary);
@@ -513,8 +561,8 @@ async fn known<'a>(
     }
     let noted = noted(session, look.key).await?;
     let fetched = fetched(look, &graph).await?;
-    let in_folder = in_folder(look.folder).await;
-    Ok(Known { look, refs, graph, how, made, noted, ordinary, fetched, in_folder, held, own_line, sides })
+    let in_folder = in_folder(&graph, folder_log);
+    Ok(Known { look, refs, graph, how, made, originals, noted, ordinary, fetched, in_folder, held, own_line, sides })
 }
 
 /// What the branch at `origin` got with a fetch or a pull.
@@ -535,11 +583,30 @@ async fn fetched(look: &Look<'_>, graph: &HashMap<String, Commit>) -> Result<Has
     Ok(found)
 }
 
-/// The commits the HEAD of the folder made. A folder that is gone tells nothing.
-async fn in_folder(folder: &str) -> HashSet<String> {
-    let log = reflog_of(folder, "HEAD").await.unwrap_or_default();
-    let made = log.into_iter().filter(|(_, said)| said.starts_with("commit") && !said.starts_with("commit (amend)"));
-    made.map(|(id, _)| id).collect()
+/// The commits the HEAD of the folder made, also amended or made again by a rebase there. A copy of a commit counts
+/// only when the branch's own reflog says so.
+fn in_folder(graph: &HashMap<String, Commit>, log: &[(String, String)]) -> HashSet<String> {
+    let mut own = HashSet::new();
+    let mut written = HashSet::new();
+    let mut before = false;
+    for (id, said) in log.iter().rev() {
+        let kept = graph.get(id).map(|commit| (&commit.kept.0, &commit.kept.1));
+        let mine = if said.starts_with("commit (amend)") {
+            before
+        } else if said.starts_with("commit (cherry-pick)") {
+            false
+        } else if said.starts_with("commit") {
+            true
+        } else {
+            said.starts_with("rebase") && kept.is_some_and(|kept| written.contains(&kept))
+        };
+        if mine {
+            own.insert(id.clone());
+            written.extend(kept);
+        }
+        before = own.contains(id);
+    }
+    own
 }
 
 /// A `git merge --squash` of another branch leaves one commit of this one, whose message lists what went into it.
@@ -553,6 +620,43 @@ async fn squashed_in(known: &Known<'_>, new: &HashSet<String>, found: &mut Other
             let Some(taken) = line.strip_prefix("commit ") else { continue };
             if let Some(key) = known.made.get(taken).filter(|_| known.graph.contains_key(taken)) {
                 found.tickets.entry(key.clone()).or_default().push(taken.to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Adds the tickets whose whole work is in the files of the branch though their commits are not: after a squash, a soft
+/// reset or a fixup, however the commit is called.
+async fn in_other_files(
+    known: &Known<'_>,
+    logs: &HashMap<String, Log>,
+    bases: &[String],
+    new: &HashSet<String>,
+    found: &mut Others,
+) -> Result<(), Error> {
+    let (repo, tip) = (known.look.repo, known.look.tips[0].as_str());
+    let none = Log::new();
+    for (key, full, now) in &known.refs.tickets {
+        // the folder of a release is no ticket's work
+        if !full.contains("/ai/") || found.tickets.contains_key(key) {
+            continue;
+        }
+        // where the branch is, and where it was before: it may have gone on since
+        let were = logs.get(full).unwrap_or(&none).iter().map(|(id, _)| id);
+        let mut states: Vec<&String> = std::iter::once(now).chain(were).filter(|id| !new.contains(*id)).collect();
+        states.retain(|id| known.graph.contains_key(*id));
+        states.dedup();
+        for state in states.into_iter().take(MOST_STATES) {
+            // something that ticket itself wrote, and that the branch does not have as a commit
+            let under = reach(&known.graph, state, new);
+            if !under.iter().any(|id| known.originals.contains(id) && known.made.get(id) == Some(key)) {
+                continue;
+            }
+            let has_it = merging(repo, tip, state).await? == Merging::Nothing;
+            if has_it && changes_something(repo, bases, state).await? && !in_files(repo, bases, state).await? {
+                found.tickets.entry(key.clone()).or_default().push(state.clone());
+                break;
             }
         }
     }
@@ -581,7 +685,10 @@ async fn leave_out_what_is_in(
         for (_, _, tip) in known.refs.tickets.iter().filter(|(other, _, _)| other == key) {
             if !ids.is_empty() && got_in(repo, bases, tip).await? {
                 let under: HashSet<String> = reach(graph, tip, &HashSet::new()).into_iter().collect();
-                ids.retain(|id| !under.contains(id));
+                let earlier: Vec<String> = ids.iter().filter(|id| under.contains(*id)).cloned().collect();
+                if nothing_thrown_away(repo, bases, &heads_of(graph, &earlier)).await? {
+                    ids.retain(|id| !under.contains(id));
+                }
             }
         }
         squashed(graph, repo, bases, ids).await?;
@@ -590,15 +697,35 @@ async fn leave_out_what_is_in(
     squashed(graph, repo, bases, &mut found.unknown).await
 }
 
-/// Whether the base branch has what a branch at `tip` changed. A branch that took its own work back changed nothing.
-async fn got_in(repo: &str, bases: &[String], tip: &str) -> Result<bool, Error> {
+/// Whether an earlier state of a branch that got in would still change nothing but what both changed since: what that
+/// branch threw away before it got in would otherwise come in with the one that holds it.
+async fn nothing_thrown_away(repo: &str, bases: &[String], heads: &[String]) -> Result<bool, Error> {
+    for head in heads.iter().take(MOST_HEADS) {
+        let mut clean = false;
+        for base in bases {
+            clean |= merging(repo, base, head).await? != Merging::Something;
+        }
+        if !clean {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the files at `tip` differ from where it left the base branch.
+async fn changes_something(repo: &str, bases: &[String], tip: &str) -> Result<bool, Error> {
     for base in bases {
         let shared = git_try(repo, &["merge-base", base, tip]).await?;
         if git::same_tree(repo, pytext::strip(&shared.stdout), tip).await? {
             return Ok(false);
         }
     }
-    in_files(repo, bases, tip).await
+    Ok(true)
+}
+
+/// Whether the base branch has what a branch at `tip` changed. A branch that took its own work back changed nothing.
+async fn got_in(repo: &str, bases: &[String], tip: &str) -> Result<bool, Error> {
+    Ok(changes_something(repo, bases, tip).await? && in_files(repo, bases, tip).await?)
 }
 
 /// The commits with which the ticket joined releases that are released.
@@ -618,6 +745,13 @@ async fn released_with(session: &Session, key: &str) -> Result<Vec<String>, Erro
     Ok(found)
 }
 
+/// The commits of `ids` that no other of them was made on.
+fn heads_of(graph: &HashMap<String, Commit>, ids: &[String]) -> Vec<String> {
+    let below: HashSet<&String> =
+        ids.iter().filter_map(|id| graph.get(id)).flat_map(|commit| &commit.parents).collect();
+    ids.iter().filter(|id| !below.contains(id)).cloned().collect()
+}
+
 /// Takes out of `ids` what the newest of them have in files that the base branch has too.
 async fn squashed(
     graph: &HashMap<String, Commit>,
@@ -625,9 +759,7 @@ async fn squashed(
     bases: &[String],
     ids: &mut Vec<String>,
 ) -> Result<(), Error> {
-    let below: HashSet<&String> =
-        ids.iter().filter_map(|id| graph.get(id)).flat_map(|commit| &commit.parents).collect();
-    let heads: Vec<String> = ids.iter().filter(|id| !below.contains(id)).cloned().collect();
+    let heads = heads_of(graph, ids);
     let mut gone = HashSet::new();
     // more than a few and the board holds back rather than ask git about each
     for head in heads.into_iter().take(MOST_HEADS) {
@@ -639,25 +771,42 @@ async fn squashed(
     Ok(())
 }
 
-/// Whether merging `head` into `into` would change nothing; `None` when the two cannot be merged without a person.
-async fn adds_nothing(repo: &str, into: &str, head: &str) -> Result<Option<bool>, Error> {
-    let out = git_try(repo, &["merge-tree", "--write-tree", into, head]).await?;
-    if out.returncode != 0 {
-        return Ok(None);
+/// What merging `head` into `into` would change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Merging {
+    Nothing,
+    /// Files that would change without a person looking at them.
+    Something,
+    /// Only files that both changed, which a person has to put together.
+    OnlyConflicts,
+}
+
+async fn merging(repo: &str, into: &str, head: &str) -> Result<Merging, Error> {
+    let out = git_try(repo, &["merge-tree", "--write-tree", "--name-only", into, head]).await?;
+    let mut said = out.stdout.lines();
+    let tree = said.next().unwrap_or_default().to_string();
+    if out.returncode == 0 {
+        let wanted = git_try(repo, &["rev-parse", &format!("{into}^{{tree}}")]).await?;
+        let same = tree == pytext::strip(&wanted.stdout);
+        return Ok(if same { Merging::Nothing } else { Merging::Something });
     }
-    let tree = format!("{into}^{{tree}}");
-    let wanted = git_try(repo, &["rev-parse", &tree]).await?;
-    Ok(Some(out.stdout.lines().next() == Some(pytext::strip(&wanted.stdout))))
+    if out.returncode != 1 {
+        return Ok(Merging::Something);
+    }
+    let conflicted: HashSet<&str> = said.take_while(|line| !line.is_empty()).collect();
+    let changed = lines(repo, &["diff-tree", "-r", "--no-renames", "--name-only", into, &tree]).await?;
+    let only = changed.iter().all(|file| conflicted.contains(file.as_str()));
+    Ok(if only { Merging::OnlyConflicts } else { Merging::Something })
 }
 
 /// Whether the base branch has the files of `head`. Where later work on the base changed the same lines, the commit
 /// of the base that took them in is looked for.
 async fn in_files(repo: &str, bases: &[String], head: &str) -> Result<bool, Error> {
     for base in bases {
-        match adds_nothing(repo, base, head).await? {
-            Some(true) => return Ok(true),
-            Some(false) => continue,
-            None => {}
+        match merging(repo, base, head).await? {
+            Merging::Nothing => return Ok(true),
+            Merging::Something => continue,
+            Merging::OnlyConflicts => {}
         }
         let shared = git_try(repo, &["merge-base", base, head]).await?;
         let shared = pytext::strip(&shared.stdout);
@@ -667,7 +816,7 @@ async fn in_files(repo: &str, bases: &[String], head: &str) -> Result<bool, Erro
         let mut args = vec!["rev-list", "--first-parent", SQUASH_LOOK, &range, "--"];
         args.extend(changed.iter().take(AT_ONCE).map(String::as_str));
         for then in lines(repo, &args).await? {
-            if adds_nothing(repo, &then, head).await? == Some(true) {
+            if merging(repo, &then, head).await? == Merging::Nothing {
                 return Ok(true);
             }
         }
