@@ -31,13 +31,29 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     expect(screen.getByText('Reading what happened on the board')).toBeTruthy();
   });
 
-  it('failed: the question is still there, with why, and can be tried again', () => {
+  it('failed: the line of the design, with why on it, and can be tried again', () => {
     render(<AnswerBlock msg={answer({ state: 'error' })} chat={chat('all')} />);
-    expect(screen.getByTestId('answer-error').textContent).toBe(
-      'Couldn’t answer. Your question is still here.exit 1Try again',
-    );
+    const note = screen.getByTestId('answer-error');
+    expect(note.textContent).toBe('Couldn’t answer. Your question is still here.Try again');
+    expect(note.title).toBe('exit 1');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledWith('m2', false);
+  });
+
+  it('failed: what the person can do is written out under the line', () => {
+    const message = 'Claude Code is signed out. Sign it in, then try again: Not logged in';
+    render(<AnswerBlock msg={answer({ state: 'error', error: { message } })} chat={chat('project')} />);
+    expect(screen.getByText('Claude Code is signed out. Sign it in, then try again.')).toBeTruthy();
+  });
+
+  it('draws as the design does only in the chat about the board', () => {
+    const msg = answer({ state: 'thinking' });
+    const { unmount } = render(<AnswerBlock msg={msg} chat={chat('project')} />);
+    expect(screen.getByTestId('answer-thinking').className).toContain('as-drawn');
+    unmount();
+    render(<AnswerBlock msg={msg} chat={chat('doc')} />);
+    expect(screen.getByTestId('answer-thinking').className).not.toContain('as-drawn');
+    expect(screen.getByText('Thinking…')).toBeTruthy();
   });
 
   it('keeps the words of the chat of a page', () => {

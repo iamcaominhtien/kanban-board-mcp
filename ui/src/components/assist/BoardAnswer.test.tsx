@@ -156,6 +156,15 @@ describe('"Ask the team" under an answer', () => {
     expect(shown.ask).toHaveBeenCalledOnce();
   });
 
+  it('leaves the key out of the plan note when the answer names the ticket itself', () => {
+    show(message('- KAN-1 is going', { offer }));
+    expect(screen.getByText('Uses your Claude plan')).toBeTruthy();
+    cleanup();
+    // another ticket than the words speak of is named beside the button
+    show(message('- KAN-12 is going', { offer }));
+    expect(screen.getByText('KAN-1 · Uses your Claude plan')).toBeTruthy();
+  });
+
   it('says when it asked, and takes the focus', () => {
     shown.asked = true;
     show(message('- going', { offer }));
@@ -265,7 +274,9 @@ describe('the answers of design/detail/states.json', () => {
   it('vietnamese: the line is in the language of the question', () => {
     const msg = message('Các team đã chạy xong 1 lượt.', { sources: [log()] });
     render(<BoardAnswer msg={msg} chat={chat} question="Tối qua các team làm được gì?" />);
-    expect(screen.getByRole('button', { name: 'nhật ký' }).closest('p')?.textContent).toMatch(/^Từ nhật ký, /);
+    // the design draws this line without a link
+    expect(screen.queryByRole('button', { name: 'nhật ký' })).toBeNull();
+    expect(document.querySelector('.as-from')?.textContent).toMatch(/^Từ nhật ký, /);
   });
 });
 

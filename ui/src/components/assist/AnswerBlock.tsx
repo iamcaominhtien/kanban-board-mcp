@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys } from '../../api/assist';
 import { extractError } from '../../api/extractError';
@@ -55,23 +55,45 @@ function questionOf(chat: ChatDetail, msg: ChatMessage): string {
   );
 }
 
-/** What a failed turn did; Board AI's chat about the board says only that the question is still there. */
-function ErrorHint({ msg, onBoard }: Readonly<{ msg: ChatMessage; onBoard: boolean }>) {
+/** What a failed turn did, in the chats of a panel and of a page. */
+function ErrorHint({ msg }: Readonly<{ msg: ChatMessage }>) {
   const changed = !!msg.context.receipt?.applied.length;
-  if (onBoard) {
-    return (
-      <div className="ai-hint">
-        {answerErrorText(msg.error.message)}
-        {changed && ' It had changed some things before it stopped: see below.'}
-      </div>
-    );
-  }
   return (
     <div className="ai-hint">
       {answerErrorText(msg.error.message)}{' '}
       {changed ? 'It had changed some things before it stopped: see below.' : 'Nothing was changed.'} Your message is
       kept.
     </div>
+  );
+}
+
+/**
+ * A failed turn of Board AI's chat about the board, as design/detail/answer.md draws it: one line that the question
+ * is still there. Why it failed is on the line, and is written out only when it says what the person can do.
+ */
+function BoardFailed({
+  msg,
+  retryRef,
+  busy,
+  onRetry,
+}: Readonly<{ msg: ChatMessage; retryRef: Ref<HTMLButtonElement>; busy: boolean; onRetry: () => void }>) {
+  const changed = !!msg.context.receipt?.applied.length;
+  const reason = answerErrorText(msg.error.message);
+  return (
+    <>
+      <div className="as-failed" role="alert" title={reason} data-testid="answer-error">
+        <LineIcon name="warning" size={13} />
+        <span className="as-held-words">Couldn’t answer. Your question is still here.</span>
+        {/* asking again would do the same work twice: after changes, the person writes a new message */}
+        {!changed && (
+          <button ref={retryRef} type="button" className="as-failed-link" disabled={busy} onClick={onRetry}>
+            Try again
+          </button>
+        )}
+      </div>
+      {/\btry again\.$/i.test(reason) && <p className="as-from">{reason}</p>}
+      {changed && <p className="as-from">It had changed some things before it stopped: see below.</p>}
+    </>
   );
 }
 
@@ -173,19 +195,18 @@ export function AnswerBlock({
     const slow = elapsed >= SLOW_AFTER_S && !keepWaiting;
     body = (
       <div
-        className={onBoard ? 'as-wait' : undefined}
+        className={onBoard ? 'as-drawn as-wait' : undefined}
         style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
         data-testid="answer-thinking"
       >
-        <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
-        <Steps
-          steps={
-            msg.steps.length
-              ? msg.steps
-              : [{ text: onBoard ? 'Reading what happened on the board' : 'Reading the board', at: msg.createdAt }]
-          }
-          live
-        />
+        {onBoard ? (
+          <output className="as-working">Reading what happened on the board</output>
+        ) : (
+          <>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
+            <Steps steps={msg.steps.length ? msg.steps : [{ text: 'Reading the board', at: msg.createdAt }]} live />
+          </>
+        )}
         {slow ? (
           <div className="as-tile as-tile-warn" data-testid="answer-slow">
             <div className="as-tile-title">
@@ -211,7 +232,7 @@ export function AnswerBlock({
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="ai-muted" style={{ flex: 1 }}>
-              Waiting for an answer…
+              {!onBoard && 'Waiting for an answer…'}
             </span>
             <button type="button" className="ai-btn ai-btn-sm" disabled={busy} onClick={() => void stop()}>
               Stop
@@ -222,10 +243,12 @@ export function AnswerBlock({
     );
   } else if (msg.state === 'streaming') {
     body = (
-      <div data-testid="answer-streaming">
-        <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
-          {writtenByBoard ? withoutMarker(msg.text) : msg.text}
-        </MarkdownRenderer>
+      <div className={onBoard ? 'as-drawn' : undefined} data-testid="answer-streaming">
+        <div className="as-words">
+          <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+            {writtenByBoard ? withoutMarker(msg.text) : msg.text}
+          </MarkdownRenderer>
+        </div>
         <div className="as-meta">
           <span className="ai-chip" style={{ background: '#EAF5ED', color: '#2E6F40' }}>
             <span className="ai-spin" style={{ width: 9, height: 9 }} /> Streaming
@@ -246,19 +269,23 @@ export function AnswerBlock({
         </div>
       </div>
     );
+  } else if (msg.state === 'error' && onBoard) {
+    body = (
+      <div className="as-drawn">
+        <BoardFailed msg={msg} retryRef={retryRef} busy={busy} onRetry={() => void retry()} />
+        {receiptBlock}
+      </div>
+    );
   } else if (msg.state === 'error') {
     body = (
       <div>
         <div className="as-tile as-tile-error" data-testid="answer-error">
-          <div className="as-tile-title">
-            {onBoard ? 'Couldn’t answer. Your question is still here.' : 'Couldn’t get an answer'}
-          </div>
-          <ErrorHint msg={msg} onBoard={onBoard} />
+          <div className="as-tile-title">Couldn’t get an answer</div>
+          <ErrorHint msg={msg} />
           <div style={{ display: 'flex', gap: 8 }}>
             {/* asking again would do the same work twice: after changes, the person writes a new message */}
             {!ctxInfo.receipt?.applied.length && (
               <button
-                ref={retryRef}
                 type="button"
                 className="ai-btn ai-btn-primary ai-btn-sm"
                 disabled={busy}
@@ -267,18 +294,16 @@ export function AnswerBlock({
                 Try again
               </button>
             )}
-            {!onBoard && (
-              <button
-                type="button"
-                className="ai-btn ai-btn-sm"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(JSON.stringify(msg.error, null, 2));
-                  setCopied(true);
-                }}
-              >
-                {copied ? 'Copied' : 'Copy error details'}
-              </button>
-            )}
+            <button
+              type="button"
+              className="ai-btn ai-btn-sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(JSON.stringify(msg.error, null, 2));
+                setCopied(true);
+              }}
+            >
+              {copied ? 'Copied' : 'Copy error details'}
+            </button>
           </div>
         </div>
         {receiptBlock}
@@ -310,7 +335,7 @@ export function AnswerBlock({
     body = (
       <div data-testid="answer-done">
         {(msg.text || msg.context.offer) && writtenByBoard && (
-          <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} />
+          <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} drawn={onBoard} />
         )}
         {msg.text && !writtenByBoard && (
           // a passage selected here can be replied to (quoteReplies.tsx)

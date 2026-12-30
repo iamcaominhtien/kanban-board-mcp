@@ -63,12 +63,91 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+/* a button under an answer, and a question to start with */
+.as-btn {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e2a22;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.as-btn:hover {
+  background: #f6faf7;
+}
+.as-btn:active {
+  background: #e8efea;
+}
+.as-btn:disabled {
+  background: #eef3ef;
+  color: #5b6b60;
+  cursor: default;
+}
+.as-btn:focus-visible {
+  outline: 2px solid #2e6f40;
+}
+.as-starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+/* The chat about the board, as design/detail/answer.html draws it. Other chats keep the app's styles. */
+.as-drawn {
+  line-height: 1.45;
+}
+.as-drawn .as-words > div {
+  color: #1e2a22;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.as-drawn .as-asked {
+  font-weight: 700;
+}
+.as-working {
+  display: block;
+  color: #1e2a22;
+  font-size: 13px;
+  font-weight: 700;
+}
+/* "Line, failed" */
+.as-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #f0c4b8;
+  border-radius: 8px;
+  background: #fdece8;
+  color: #a5321e;
+  font-size: 12px;
+}
+.as-failed-link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.as-failed-link:focus-visible {
+  outline: 2px solid #2e6f40;
 }
 .as-plan {
   padding: 2px 8px;
   border-radius: 999px;
   background: #f8d978;
+  color: #0e1a3a;
   font-size: 12px;
   font-weight: 700;
 }
@@ -119,7 +198,8 @@
     min-height: 44px;
   }
   .as-say-link,
-  .as-offer .ai-btn {
+  .as-btn,
+  .as-failed-link {
     min-height: 44px;
   }
 }

@@ -234,6 +234,18 @@ function Starters({
     const second = docTitle ? `Summarise doc “${docTitle}”` : 'What should I pick up next?';
     questions = [SUGGESTIONS[0], second, SUGGESTIONS[1]];
   }
+  // the chat about the board starts as design/detail/answer.md draws it
+  if (scope !== 'ticket' && scope !== 'doc') {
+    return (
+      <div className="as-starts">
+        {questions.map((q) => (
+          <button key={q} type="button" className="as-btn" onClick={() => onAsk(q)}>
+            {q}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {(scope === 'ticket' || scope === 'doc') && (

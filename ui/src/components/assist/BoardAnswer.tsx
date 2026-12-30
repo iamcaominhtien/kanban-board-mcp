@@ -60,7 +60,16 @@ function useAsking(offer: AnswerOffer, since: string) {
 }
 
 /** "Ask the team" under an answer: what was asked, or why it could not be. */
-function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string }>) {
+function AskTeam({
+  offer,
+  since,
+  named,
+}: Readonly<{
+  offer: AnswerOffer;
+  since: string;
+  /** The answer speaks of the asked ticket alone, so the note beside the button does not repeat its key. */
+  named: boolean;
+}>) {
   const { askedAt, unasked, known, why, ask } = useAsking(offer, since);
   const plan = useId();
   const refusal = isAxiosError(ask.error) && ask.error.response?.status === 409 ? extractError(ask.error) : null;
@@ -89,14 +98,14 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
       {unasked && <output className="as-ask-failed">{unasked}</output>}
       <div className="as-offer">
         {why ? (
-          <button type="button" className="ai-btn" disabled title={why}>
+          <button type="button" className="as-btn" disabled title={why}>
             Ask the team
           </button>
         ) : (
           <>
             <button
               type="button"
-              className="ai-btn"
+              className="as-btn"
               ref={ask.isError ? takeFocus : undefined}
               aria-disabled={ask.isPending}
               aria-describedby={plan}
@@ -107,7 +116,7 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
               {ask.isError ? 'Try again' : 'Ask the team'}
             </button>
             <span className="as-plan" id={plan}>
-              {offer.askTeam} · Uses your Claude plan
+              {named ? 'Uses your Claude plan' : `${offer.askTeam} · Uses your Claude plan`}
             </span>
           </>
         )}
@@ -117,16 +126,25 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
   );
 }
 
+/** Whether the words speak of this ticket and of no other one: then the button needs no key beside it. */
+function onlyNames(text: string, ticket: string): boolean {
+  const keys = new Set(text.match(/\b[A-Z][A-Z0-9]{0,9}-\d+\b/g));
+  return keys.size === 1 && keys.has(ticket);
+}
+
 /** A finished answer of Board AI's chat. */
 export function BoardAnswer({
   msg,
   chat,
   question,
+  drawn,
 }: Readonly<{
   msg: ChatMessage;
   chat: ChatDetail;
   /** What was asked: the line under the answer is in its language. */
   question: string;
+  /** In the chat about the board: draw it as design/detail/answer.md does. Elsewhere the chat's own styles hold. */
+  drawn?: boolean;
 }>) {
   const ctx = useAssist();
   const [open, setOpen] = useState(false);
@@ -139,7 +157,8 @@ export function BoardAnswer({
   // an answer with a button says what to do next; the line is for one that only reports
   const line = offer ? null : sourceLine(sources, question);
   // "the log" in the line leads to the entries it speaks of
-  const linked = line && !sources.some((s) => s.several) ? /^(From |Từ )(the log|nhật ký)(, .*)$/.exec(line) : null;
+  // the design draws the line of a Vietnamese answer without a link
+  const linked = line && !sources.some((s) => s.several) ? /^(From )(the log)(, .*)$/.exec(line) : null;
   const counted = sources.find((s) => s.counted);
 
   // the focus goes to the first key that came in with the rest of the list
@@ -181,9 +200,9 @@ export function BoardAnswer({
     toLog(read.projectId ?? chat.projectId, { filters: logFilters(read), entry: null });
 
   return (
-    <div className="as-board">
+    <div className={drawn ? 'as-board as-drawn' : 'as-board'}>
       {/* a passage selected here can be replied to (quoteReplies.tsx) */}
-      <div key={open ? 'all' : 'cut'} className="as-quotable" ref={textRef} tabIndex={-1}>
+      <div key={open ? 'all' : 'cut'} className="as-quotable as-words" ref={textRef} tabIndex={-1}>
         <MarkdownRenderer untrusted docs={{ projectId: chat.projectId, onOpenTicket: openTicket, ticketsAsText: true }}>
           {clipped && !open ? clipped.text : said}
         </MarkdownRenderer>
@@ -215,7 +234,13 @@ export function BoardAnswer({
           Open them in the log
         </button>
       )}
-      {offer?.askTeam && <AskTeam offer={offer} since={msg.createdAt} />}
+      {offer?.askTeam && (
+        <AskTeam
+          offer={offer}
+          since={msg.createdAt}
+          named={onlyNames(clipped && !open ? clipped.text : said, offer.askTeam)}
+        />
+      )}
       {offer?.undo && offer.entryId && (
         <button
           type="button"
