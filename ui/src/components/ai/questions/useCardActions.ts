@@ -14,6 +14,8 @@ export type Notice = 'undone' | 'late';
 const conflict = (err: unknown) => (err as { response?: { status?: number } })?.response?.status === 409;
 const detailOf = (err: unknown) => (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
 const sentAlready = (err: unknown) => detailOf(err) === 'Already sent';
+/** How the board's refusal begins when the held files are not those the person saw. */
+const LIST_CHANGED = 'The held files changed';
 
 /** An answer this card sent: `landed` once the row has moved on. */
 interface Sent {
@@ -45,8 +47,9 @@ export function useCardActions(question: Question) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  /** The board's words when nothing was accepted because the held files changed, so their window comes back. */
   const send = useCallback(
-    async (body: AnswerBody) => {
+    async (body: AnswerBody): Promise<string | null> => {
       setFailure(null);
       setNotice(null);
       setSent({ body, from: state, landed: false });
@@ -60,7 +63,9 @@ export function useCardActions(question: Question) {
         // someone else was first, or it is withdrawn: the row says which
         else if (conflict(err)) refresh();
         else setFailure({ kind: 'send', body });
+        return words?.startsWith(LIST_CHANGED) ? words : null;
       }
+      return null;
     },
     [id, state, keep, refresh],
   );

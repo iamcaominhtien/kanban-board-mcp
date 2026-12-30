@@ -45,6 +45,11 @@ impl Change {
         self.status == *b"??"
     }
 
+    /// Whether no commit has the file: untracked, or added to the index only.
+    pub(crate) fn is_new(&self) -> bool {
+        self.untracked() || self.status.contains(&b'A')
+    }
+
     /// What is staged is not what the folder holds (or it is a conflict): the copy of the file is not all there is.
     fn staged_apart(&self) -> bool {
         !self.untracked() && self.status[0] != b' ' && self.status[1] != b' '

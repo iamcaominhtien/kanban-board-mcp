@@ -36,6 +36,8 @@ export interface BoardAction {
   version?: string;
   ticket?: string;
   missing?: string[];
+  /** Why the ticket was set aside; `held` are the files that hold it back as being of a kind not to push. */
+  why?: { held?: { files: string[]; mark: string; said: string } | null } | null;
   /** What the board did with the answer, as a sentence. */
   result?: string;
   /** The board could not do it. */
@@ -84,4 +86,6 @@ export interface Question {
 export interface AnswerBody {
   key?: string;
   text?: string;
+  /** For "Accept anyway" on a ticket that holds files: the mark of the list the person saw. */
+  heldMark?: string;
 }

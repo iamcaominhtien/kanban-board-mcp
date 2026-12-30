@@ -44,8 +44,17 @@ impl Out {
         let slow = name.ends_with("_slow").then(|| b.tickets.last().cloned()).flatten();
         let cases = b.tickets.iter().map(|key| {
             let wait = if slow.as_ref() == Some(key) { "sleep 45; " } else { "" };
+            // in a release named `.._secret` each run also commits a file the board never pushes by itself
+            // and in `.._many_secrets` ten of them, more than the board's sentence names
+            let extra = match name {
+                _ if name.ends_with("_secret") => "echo LOCAL=1 > .env; ",
+                _ if name.ends_with("_many_secrets") => {
+                    "for n in 0 1 2 3 4 5 6 7 8 9; do mkdir -p s$n; echo LOCAL=$n > s$n/.env; done; "
+                }
+                _ => "",
+            };
             format!(
-                "ai/{key}-*) {wait}echo done > {key}.txt; git add -A; \
+                "ai/{key}-*) {wait}{extra}echo done > {key}.txt; git add -A -f; \
                  git -c user.email=t@t -c user.name=T commit -qm '{key}' || true\n;;\n"
             )
         });
@@ -115,6 +124,17 @@ impl Out {
         self.b.repo.with_file_name(format!("{name}.worktrees")).join("release-5.12")
     }
 
+    /// The folder of the ticket whose run committed `.env`.
+    fn ticket_folder(&self) -> PathBuf {
+        let release = self.folder();
+        git(&self.b.repo, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter_map(|line| line.strip_prefix("worktree "))
+            .map(PathBuf::from)
+            .find(|path| path.join(".env").exists() && *path != release)
+            .expect("the folder of the ticket")
+    }
+
     async fn ticket(&self, key: &str) -> Value {
         self.b.f.c.get(&format!("/tickets/{key}")).await.json()
     }
@@ -130,7 +150,8 @@ fn install_gh(b: &Board, dir: &std::path::Path) {
     let dir = dir.to_str().expect("path");
     let script = format!(
         "#!/bin/sh\necho \"$1 $2 $3 $4 $5 $6\" >> '{dir}/gh.log'\ncase \"$1 $2\" in\n\
-         'pr create') if [ -f '{dir}/gh.fail' ]; then echo 'gh: could not create pull request: HTTP 502' >&2; exit 1; fi\n\
+         'pr create') if [ -f '{dir}/gh.out' ]; then echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4; fi\n\
+         if [ -f '{dir}/gh.fail' ]; then echo 'gh: could not create pull request: HTTP 502' >&2; exit 1; fi\n\
          echo https://github.com/o/r/pull/812 ;;\n\
          'pr view') cat '{dir}/gh.view.json' 2>/dev/null || echo '{{\"state\":\"OPEN\",\"statusCheckRollup\":[]}}' ;;\n\
          esac\n"
@@ -139,6 +160,221 @@ fn install_gh(b: &Board, dir: &std::path::Path) {
     std::fs::write(&path, script).expect("gh");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+}
+
+/// Commits `content` as the `.env` of `folder`.
+fn commit_env(folder: &std::path::Path, content: &str) {
+    std::fs::write(folder.join(".env"), content).expect("file");
+    git(folder, &["add", "-f", ".env"]);
+    git(folder, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "another"]);
+}
+
+const LIST_CHANGED: &str = "The held files changed since they were listed. Look at the list again, then accept.";
+
+#[tokio::test]
+async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
+    let Some(o) = Out::start("go_fine_secret", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || b.state(0).await == "set_aside").await;
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["missing"][0].as_str().is_some_and(|line| line.contains("`.env`")), "{row}");
+
+    let join = format!("/releases/{}/tickets/{}/join", b.key, b.tickets[0]);
+    let body = json!({"accept": true, "reason": "a development default", "held_mark": row["held_mark"]});
+    // a word is about the files the person was shown: with none named, it counts for nothing
+    let unseen = b.f.c.post(&join, json!({"accept": true, "reason": "a development default"})).await;
+    assert_eq!((unseen.status, unseen.said()), (409, LIST_CHANGED.into()));
+    // not the word of a run: the SHA-256 of `kbr_test`
+    let server = &b.f.server;
+    let team = b.team["id"].as_str().expect("team");
+    let run_id = common::run(server, &b.pid, team, &b.tickets[0], "running", None).await;
+    let hash = "2f0c3c3e342050e9f0fc789b3d6b3516240304661a2e8c2dcc9e6dc8171818cd";
+    let set = "UPDATE ai_run SET token_hash = ? WHERE id = ?";
+    common::exec(server, set, &[json!(hash), json!(run_id)]).await;
+    let as_run = server.client().header("authorization", "Bearer kbr_test");
+    as_run.post(&join, body.clone()).await.assert_status(403);
+    common::exec(server, "UPDATE ai_run SET state = 'done' WHERE id = ?", &[json!(run_id)]).await;
+
+    // a file that changes while the window is open: nothing is accepted, and the row names what is held now
+    commit_env(&o.ticket_folder(), "PASSWORD=swapped\n");
+    let stale = b.f.c.post(&join, body).await;
+    assert_eq!((stale.status, stale.said()), (409, LIST_CHANGED.into()));
+    let now = b.view().await["tickets"][0].clone();
+    assert_eq!((&now["accepted"], &now["state"]), (&Value::Null, &json!("set_aside")), "{now}");
+    assert_eq!(now["held_files"], json!([".env"]), "{now}");
+    assert_ne!(now["held_mark"], row["held_mark"], "{now}");
+
+    // an edit left in the folder is taken along by the join: the word was not for it, so it is over and asked anew
+    std::fs::write(o.ticket_folder().join(".env"), "PASSWORD=left\n").expect("file");
+    let body = json!({"accept": true, "reason": "a development default", "held_mark": now["held_mark"]});
+    b.f.c.post(&join, body).await.assert_status(409);
+    let last = b.view().await["tickets"][0].clone();
+    assert_eq!((&last["accepted"], &last["state"]), (&Value::Null, &json!("set_aside")), "{last}");
+    assert_ne!(last["held_mark"], now["held_mark"], "{last}");
+
+    let body = json!({"accept": true, "reason": "a development default", "held_mark": last["held_mark"]});
+    let joined = b.f.c.post(&join, body).await;
+    assert!(joined.status < 300, "{}", joined.text());
+    until(40, async || b.state(0).await == "in").await;
+    let log = o.ticket(&b.tickets[0]).await["activity_log"].to_string();
+    assert!(log.contains("Held files, fine by ") && log.contains("`.env`"), "{log}");
+    // the same word lets the release go out
+    o.ticked().await;
+    b.act("go", json!({})).await.assert_status(200);
+    assert!(git(&b.repo, &["show", "--name-only", "--format=", "main", "--diff-merges=first-parent"]).contains(".env"));
+}
+
+#[tokio::test]
+async fn test_an_answered_question_accepts_the_held_files_it_showed_and_no_others() {
+    let Some(o) = Out::start("go_card_secret", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || b.state(0).await == "set_aside").await;
+    let open = async || {
+        let all = b.f.c.get(&format!("/projects/{}/questions?state=open", b.pid)).await.json();
+        all.as_array().and_then(|list| list.first().cloned()).unwrap_or(Value::Null)
+    };
+    until(40, async || !open().await.is_null()).await;
+    let asked = open().await;
+    assert_eq!(asked["action"]["why"]["held"]["files"], json!([".env"]), "{asked}");
+
+    let answer = async |question: &Value, mark: &Value| {
+        let url = format!("/questions/{}/answer", question["id"].as_str().expect("id"));
+        let body = json!({"key": "accept", "text": "a development default", "held_mark": mark});
+        b.f.c.post(&url, body).await
+    };
+    // it can be taken back for 20 seconds, then it is carried out
+    let send = || {
+        let clock = b.f.server.clock();
+        clock.set_seconds(clock.seconds() + 25);
+    };
+    let untouched = async || {
+        let row = b.view().await["tickets"][0].clone();
+        assert_eq!((&row["accepted"], &row["state"]), (&Value::Null, &json!("set_aside")), "{row}");
+    };
+
+    // a file that changes while the window is open: nothing is answered, and the question is given the new list
+    let folder = o.ticket_folder();
+    let first = asked["action"]["why"]["held"]["mark"].clone();
+    commit_env(&folder, "LOCAL=2\n");
+    let stale = answer(&asked, &first).await;
+    assert_eq!((stale.status, stale.said()), (409, LIST_CHANGED.into()));
+    let now = open().await;
+    assert_eq!((&now["id"], &now["state"]), (&asked["id"], &json!("open")), "{now}");
+    let second = now["action"]["why"]["held"]["mark"].clone();
+    assert_ne!(first, second, "{now}");
+    untouched().await;
+
+    // and one that changes after the click, before the answer is sent: the board asks again
+    answer(&now, &second).await.assert_status(200);
+    commit_env(&folder, "LOCAL=3\n");
+    // another click while it is on its way is refused and changes nothing of what the first one accepts
+    answer(&now, &second).await.assert_status(409);
+    send();
+    until(40, async || {
+        let now = open().await;
+        !now.is_null() && now["id"] != asked["id"]
+    })
+    .await;
+    untouched().await;
+
+    let again = open().await;
+    let third = again["action"]["why"]["held"]["mark"].clone();
+    assert!(third != first && third != second, "{again}");
+    answer(&again, &third).await.assert_status(200);
+    send();
+    until(90, async || b.state(0).await == "in").await;
+    let log = o.ticket(&b.tickets[0]).await["work_log"].to_string();
+    assert!(log.contains("fine to push") && log.contains("`.env`") && log.contains("The mark of the list is"), "{log}");
+}
+
+#[tokio::test]
+async fn test_more_held_files_than_the_sentence_names_are_accepted_as_one_list_that_is_written_down() {
+    let Some(o) = Out::start("go_many_secrets", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || b.state(0).await == "set_aside").await;
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["missing"][0].as_str().is_some_and(|line| line.contains(" and 2 more.")), "{row}");
+    assert_eq!(row["held_files"].as_array().map(Vec::len), Some(10), "{row}");
+
+    let join = format!("/releases/{}/tickets/{}/join", b.key, b.tickets[0]);
+    let body = json!({"accept": true, "reason": "made-up settings", "held_mark": row["held_mark"]});
+    // a word that cannot be written to the work log does not count
+    let server = &b.f.server;
+    let set = "UPDATE ticket SET work_log = ? WHERE id = ?";
+    common::exec(server, set, &[json!("not a list"), json!(b.tickets[0])]).await;
+    let refused = b.f.c.post(&join, body.clone()).await;
+    assert!(refused.status >= 400, "{}", refused.said());
+    let row = b.view().await["tickets"][0].clone();
+    assert_eq!((&row["accepted"], &row["state"]), (&Value::Null, &json!("set_aside")), "{row}");
+
+    common::exec(server, set, &[json!("[]"), json!(b.tickets[0])]).await;
+    b.f.c.post(&join, body).await.assert_status(200);
+    until(90, async || b.state(0).await == "in").await;
+    let log = o.ticket(&b.tickets[0]).await["work_log"].to_string();
+    for n in 0..10 {
+        assert!(log.contains(&format!("`s{n}/.env`")), "{n}: {log}");
+    }
+}
+
+#[tokio::test]
+async fn test_a_release_that_already_holds_such_a_commit_goes_out_on_a_persons_word() {
+    let Some(o) = Out::start("go_held_release", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    o.ticked().await;
+    let folder = o.folder();
+    let commit = async |content: &str| {
+        std::fs::write(folder.join(".env"), content).expect("file");
+        git(&folder, &["add", "-f", ".env"]);
+        git(&folder, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "settings"]);
+        until(90, async || o.before().await["ok"] == true).await;
+    };
+    commit("LOCAL=1\n").await;
+    let fine = format!("/releases/{}/go/files-fine", b.key);
+    // nothing was named yet
+    b.f.c.post(&fine, json!({})).await.assert_status(409);
+    b.act("go", json!({})).await.assert_status(409);
+    let held = o.before().await["held"].to_string();
+    assert!(held.contains("`.env`"), "{held}");
+
+    // not the word of a run: the SHA-256 of `kbr_test`
+    let server = &b.f.server;
+    let team = b.team["id"].as_str().expect("team");
+    let run_id = common::run(server, &b.pid, team, &b.tickets[0], "running", None).await;
+    let hash = "2f0c3c3e342050e9f0fc789b3d6b3516240304661a2e8c2dcc9e6dc8171818cd";
+    let set = "UPDATE ai_run SET token_hash = ? WHERE id = ?";
+    common::exec(server, set, &[json!(hash), json!(run_id)]).await;
+    let as_run = server.client().header("authorization", "Bearer kbr_test");
+    as_run.post(&fine, json!({})).await.assert_status(403);
+    common::exec(server, "UPDATE ai_run SET state = 'done' WHERE id = ?", &[json!(run_id)]).await;
+
+    let unseen = b.f.c.post(&fine, json!({})).await;
+    assert_eq!((unseen.status, unseen.said()), (409, LIST_CHANGED.into()));
+    // a file that changes while the window is open: nothing counts, and the page is given the new list
+    let seen = json!({"held_mark": o.before().await["held_mark"]});
+    commit("LOCAL=1b\n").await;
+    let stale = b.f.c.post(&fine, seen.clone()).await;
+    assert_eq!((stale.status, stale.said()), (409, LIST_CHANGED.into()));
+    assert!(!o.ticket(&b.key).await["work_log"].to_string().contains("fine to push"));
+    let now = o.before().await;
+    assert_eq!(now["held_files"], json!([".env"]), "{now}");
+    assert_ne!(now["held_mark"], seen["held_mark"], "{now}");
+    let seen = json!({"held_mark": now["held_mark"]});
+    b.f.c.post(&fine, seen.clone()).await.assert_status(200);
+    assert_eq!(o.before().await["held"], Value::Null);
+    let release = o.ticket(&b.key).await;
+    let log = release["work_log"].to_string();
+    assert!(log.contains("fine to push") && log.contains("`.env`"), "{log}");
+
+    // the word was for the file as it was
+    commit("LOCAL=2\n").await;
+    b.act("go", json!({})).await.assert_status(409);
+    // the list of the earlier Go is not this one, though it names the same path
+    let stale = b.f.c.post(&fine, seen).await;
+    assert_eq!((stale.status, stale.said()), (409, LIST_CHANGED.into()));
+    let seen = json!({"held_mark": o.before().await["held_mark"]});
+    b.f.c.post(&fine, seen).await.assert_status(200);
+    b.act("go", json!({})).await.assert_status(200);
+    assert_eq!(git(&b.repo, &["show", "main:.env"]), "LOCAL=2");
 }
 
 #[tokio::test]
@@ -163,6 +399,7 @@ async fn test_a_ready_release_is_tried_once_and_goes_out_as_one_pull_request() {
     assert_eq!(all["handover"], "pr");
     assert_eq!(all["pictures"].as_array().map(Vec::len), Some(2));
     assert_eq!(o.line("checks").await["text"], "No check set for lint and build, so it was not checked.");
+    assert_eq!(o.line("checks").await["head"], "Tests pass on the release branch");
     assert!(!o.remote_has("release/5.12"), "nothing leaves before Go");
     assert_eq!(o.created(), 0);
 
@@ -382,6 +619,11 @@ async fn test_two_last_runs_with_a_bug_end_in_one_question() {
 
     // "Leave them": the line is ok and keeps the reason, and no pass follows
     b.act("bugs", json!({"choice": "leave"})).await.assert_status(200);
+    // the answer counts as a time the owner was asked
+    let asked = b.view().await["asked"].clone();
+    assert_eq!(asked[0]["question"], "Two last runs found bugs. What now?", "{asked}");
+    assert_eq!(asked[0]["answer"], "Leave them for the next release");
+    assert_eq!(b.view().await["looking"], false, "the pass is over");
     let line = o.line("last_pass").await;
     assert_eq!((&line["ok"], &line["text"]), (&json!(true), &json!("1 bug is left for the next release.")));
     assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2);
@@ -511,6 +753,15 @@ async fn test_a_local_go_merges_only_into_a_clean_checkout() {
 }
 
 #[tokio::test]
+async fn test_a_release_whose_last_pass_is_at_work_says_it_is_still_looking() {
+    let Some(o) = Out::start("go_looking", 1, "pr", "hang").await else { return };
+    until(90, async || o.b.view().await["looking"] == true).await;
+    let view = o.b.view().await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert_eq!(o.line("last_pass").await["state"], "work");
+}
+
+#[tokio::test]
 async fn test_a_push_or_gh_that_fails_leaves_the_release_ready_with_the_words() {
     let Some(o) = Out::start("go_fails", 1, "pr", "{}").await else { return };
     let b = &o.b;
@@ -542,6 +793,15 @@ async fn test_a_push_or_gh_that_fails_leaves_the_release_ready_with_the_words() 
     );
     assert_eq!(o.before().await["failed"]["kind"], "pr_failed");
     std::fs::remove_file(o.gh.join("gh.fail")).expect("removed");
+    // `origin` is a folder here: signing gh in would not help, whatever it asks for
+    std::fs::write(o.gh.join("gh.out"), "").expect("write");
+    let refused = b.act("go", json!({})).await;
+    assert_eq!(
+        refused.said(),
+        "release/5.12 is pushed, but the pull request could not be opened. origin is not on GitHub, so no pull request \
+         can be opened from here."
+    );
+    std::fs::remove_file(o.gh.join("gh.out")).expect("removed");
     b.act("go", json!({})).await.assert_status(200);
     let all = o.before().await;
     assert_eq!((&all["state"], &all["failed"]), (&json!("handed_over"), &Value::Null));
@@ -717,4 +977,34 @@ async fn test_a_bug_ticket_goes_to_the_team_that_worked_so_that_a_second_team_do
     until(90, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
     until(90, async || b.state(1).await == "in").await;
     assert_ne!(b.view().await["state"], "paused");
+}
+
+#[tokio::test]
+async fn test_go_takes_no_code_of_a_ticket_that_did_not_join() {
+    let Some(o) = Out::start("go_other", 2, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || o.line("tickets").await["ok"] == true).await;
+    // a plain ticket's work, merged by hand into the folder of the release
+    let plain = common::ticket(&b.f.c, &b.pid, "Unfinished", "todo").await;
+    let branch = format!("ai/{plain}-unfinished");
+    let work = b.repo.with_file_name("unfinished");
+    git(&b.repo, &["worktree", "add", "-q", "-b", &branch, work.to_str().expect("path"), "main"]);
+    std::fs::write(work.join("unfinished.txt"), "half").expect("file");
+    git(&work, &["add", "-A"]);
+    git(&work, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "half"]);
+    let folder = o.folder();
+    git(&folder, &["-c", "user.email=t@t", "-c", "user.name=T", "merge", "-q", "--no-ff", "--no-edit", &branch]);
+    let wanted = format!(
+        "Release 5.12 also holds code of {plain} that is not in main and did not join it. Let {plain} into the release \
+         or finish it first."
+    );
+    until(90, async || o.line("tickets").await["text"] == wanted.as_str()).await;
+    assert_eq!(o.line("tickets").await["ok"], false);
+    // also with everything else ticked, Go says no
+    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    b.act("seen", json!({})).await.assert_status(200);
+    let main = b.tip("main");
+    let went = b.act("go", json!({})).await;
+    went.assert_status(409);
+    assert_eq!(b.tip("main"), main);
 }
