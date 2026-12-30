@@ -132,7 +132,7 @@ function Face({ face }: { face: Told['face'] }) {
   }
   return (
     <span className="hig-ai" aria-hidden="true">
-      <AiAvatar size={40} />
+      <AiAvatar size={40} round />
     </span>
   );
 }

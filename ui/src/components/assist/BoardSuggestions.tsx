@@ -666,7 +666,7 @@ function TeamSaid({ item }: Readonly<{ item: BoardAction }>) {
   return (
     <div className="bh-say">
       <span className="bh-say-face" aria-hidden="true">
-        <AiAvatar size={40} color={color} />
+        <AiAvatar size={40} color={color} round />
       </span>
       <div className="bh-say-words">
         <p>

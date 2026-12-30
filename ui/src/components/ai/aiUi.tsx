@@ -63,6 +63,7 @@ export function AiAvatar({
   size = 36,
   title,
   dim,
+  round,
 }: {
   provider?: AiProvider;
   color?: string | null;
@@ -70,6 +71,8 @@ export function AiAvatar({
   size?: number;
   title?: string;
   dim?: boolean;
+  /** Where a team speaks, its face is round. */
+  round?: boolean;
 }) {
   const look = DEFAULT_LOOK;
   const tint = color || look.color;
@@ -83,7 +86,7 @@ export function AiAvatar({
         display: 'inline-flex',
         width: size,
         height: size,
-        borderRadius: Math.round(size / 4),
+        borderRadius: round ? '50%' : Math.round(size / 4),
         background: `${tint}24`,
         color: tint,
         alignItems: 'center',

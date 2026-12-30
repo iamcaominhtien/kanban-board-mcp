@@ -191,6 +191,12 @@ describe('the section', () => {
     expect(shown.ask).not.toHaveBeenCalled();
   });
 
+  it('shows the team with a round face, its corner badge not cut off', () => {
+    render(<HowItGoes ticketId="KAN-1" />);
+    const face = document.querySelector<HTMLElement>('.hig-ai > span');
+    expect(face?.style.borderRadius).toBe('50%');
+  });
+
   it('leaves the focus where somebody is typing when a press fails', () => {
     const field = document.body.appendChild(document.createElement('textarea'));
     field.focus();
