@@ -434,16 +434,9 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
         next = seen.iter().filter(left).collect();
     }
     let now = kb_base::time::now();
-    let (mut rest, mut all, mut read) = (None, true, false);
     // each account is read once: two readings of one could disagree about the tickets that share it
-    let mut accounts: Vec<String> = Vec::new();
-    for ticket in next {
-        match ticket.team.as_ref().and_then(|(_, team)| account_of(team)) {
-            Some(key) if !accounts.contains(&key) => accounts.push(key),
-            Some(_) => {}
-            None => all = false,
-        }
-    }
+    let (accounts, mut all) = each_once(next.iter().map(|t| t.team.as_ref().and_then(|(_, team)| account_of(team))));
+    let (mut rest, mut read) = (None, false);
     for key in &accounts {
         let state = quota::state_or_default(session, key).await?;
         let rests = quota::rests(&state, now);
@@ -454,6 +447,19 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
         }
     }
     Ok(Budget { rest: rest.filter(|_| all), no_reading: !accounts.is_empty() && !read })
+}
+
+/// The accounts of the tickets, each once and in the order met, and whether every ticket has one.
+fn each_once(of_tickets: impl Iterator<Item = Option<String>>) -> (Vec<String>, bool) {
+    let (mut accounts, mut all) = (Vec::new(), true);
+    for account in of_tickets {
+        match account {
+            Some(key) if !accounts.contains(&key) => accounts.push(key),
+            Some(_) => {}
+            None => all = false,
+        }
+    }
+    (accounts, all)
 }
 
 /// The key of the Claude account whose windows the team uses, `None` when it uses none.
@@ -827,5 +833,12 @@ mod tests {
     fn a_team_is_named_once_as_a_team() {
         assert_eq!(the_team("Frontend"), "The Frontend team");
         assert_eq!(the_team("Frontend team "), "The Frontend team");
+    }
+
+    #[test]
+    fn the_budget_reads_each_account_once() {
+        let of = |names: &[Option<&str>]| each_once(names.iter().map(|name| name.map(str::to_string)));
+        assert_eq!(of(&[Some("a"), Some("b"), Some("a")]), (vec!["a".to_string(), "b".to_string()], true));
+        assert_eq!(of(&[Some("a"), None, Some("a")]), (vec!["a".to_string()], false));
     }
 }
