@@ -447,6 +447,9 @@
   background: #f9d3cc;
   color: #7d1f10;
   font-size: 12px;
+}
+/* stronger than the margin of the page that places the line, which closes the gap below it */
+p.lg-broken-line {
   margin-bottom: 12px;
 }
 .lg-broken-line svg {
