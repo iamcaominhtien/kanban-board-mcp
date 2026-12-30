@@ -939,6 +939,12 @@ describe('what Board AI did and asks', () => {
     const yes = button('Yes: Give KAN-162 a higher priority?');
     await act(async () => void fireEvent.keyDown(yes, { key: 'y', repeat: true }));
     expect(api.boardYes).not.toHaveBeenCalled();
+    // false: the press was refused, so no click follows it
+    expect(fireEvent.keyDown(yes, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(yes, { key: 'Enter' })).toBe(true);
+    await press('Why: Give KAN-162 a higher priority?');
+    const opened = screen.getByTestId('suggestion-open').querySelector('button')!;
+    expect(fireEvent.keyDown(opened, { key: 'Enter', repeat: true })).toBe(false);
   });
 
   it('says that a ticked criterion keeps the written criteria', async () => {

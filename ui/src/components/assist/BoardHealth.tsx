@@ -332,6 +332,15 @@ function useNews(items: BoardAction[] | undefined, end: string | null | undefine
 const newsText = (news: number) =>
   `Checked just now. ${news} new ${news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.`;
 
+/**
+ * A held Enter presses one button of the page, not also the one that takes its place: opening, answering and
+ * going on to the next suggestion move the focus to a button each time.
+ */
+function pressOnce(e: Event) {
+  const { key, repeat, target } = e as KeyboardEvent;
+  if (repeat && key === 'Enter' && target instanceof HTMLButtonElement) e.preventDefault();
+}
+
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
 function headingKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -554,8 +563,13 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const title = heading.current;
+    const page = title?.closest('[role="dialog"]');
     title?.addEventListener('keydown', headingKey);
-    return () => title?.removeEventListener('keydown', headingKey);
+    page?.addEventListener('keydown', pressOnce);
+    return () => {
+      title?.removeEventListener('keydown', headingKey);
+      page?.removeEventListener('keydown', pressOnce);
+    };
   }, []);
 
   useEffect(() => {

@@ -367,7 +367,7 @@ function DoneRow({
     if (!justSaid) return;
     // somebody who went on to type keeps the focus where it is
     const at = document.activeElement;
-    if (at && at !== document.body && !at.matches('h2, h3') && !at.closest('[data-row]')) return;
+    if (at && at !== document.body && !at.matches('h2, h3') && !at.closest('[data-row], [role="alertdialog"]')) return;
     const dialog = row.current?.closest('[role="dialog"]');
     const yes = started ? null : dialog?.querySelector<HTMLElement>('[data-row="ask"] [data-key="y"]');
     (yes ?? row.current?.querySelector<HTMLElement>('[data-key="u"]'))?.focus();
