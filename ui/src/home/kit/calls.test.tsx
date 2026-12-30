@@ -66,6 +66,11 @@ describe('the states of the call', () => {
     expect(missing).toEqual([]);
   });
 
+  it.each(['call.toString', 'call.constructor', 'call.nothing'])('%s is no state', async (id) => {
+    await open(id);
+    expect(document.body.textContent).toContain('No state has this name.');
+  });
+
   it.each(['call.caller.loading', 'call.caller.read_failed'])('%s shows the note and no question yet', async (id) => {
     await open(id);
     expect(document.body.textContent).not.toContain('Try once more');
