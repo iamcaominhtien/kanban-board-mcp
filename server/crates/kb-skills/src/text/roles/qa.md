@@ -20,6 +20,9 @@ them on what was built.
   not run stays pending, with why.
 - Your screenshots, logs and reports go in the **ticket's Workspace** (its path is in your prompt), named by that
   path in the proof; never loose in the worktree, which holds only code (a test you wrote is code: commit it).
+- A browser you open, and what you download, gets a folder of its own **outside the ticket's folder** (make one in the
+  system's temporary folder) for its profile, downloads and pictures. A profile holds logins: the board commits none
+  of it.
 - Run the whole suite too; a failure outside this ticket is reported separately, not mixed in.
 - Ten minutes off the script: try what a user would do that nobody wrote down. Report what you find as its own list.
 

@@ -12,7 +12,8 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::outputs::commit_leftovers;
+use super::leftovers;
+use super::outputs::{Asked, commit_leftovers};
 use super::{Error, commit_row, git, git_try, git_with, is_github, remove};
 use crate::proc::{self, Spec};
 
@@ -125,6 +126,19 @@ async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
     crate::releases::held_back(&session, ticket_id).await.map_err(|err| Error::Other(err.to_string()))
 }
 
+/// Why the commits of the ticket's branch must not go out, when they must not: the work log says it too, as nobody
+/// reads the answer of a hand-over made by itself.
+async fn kept_out(row: &ai_worktree::Model) -> Result<Option<String>, Error> {
+    let pushed = format!("origin/{}", row.base);
+    let found = leftovers::in_history(&row.repo, &row.branch, &[&row.base, &pushed]).await?;
+    if found.is_empty() {
+        return Ok(None);
+    }
+    let why = leftovers::in_commits(&found);
+    leftovers::tell(&row.ticket_id, &format!("{}: not handed over. {why}", leftovers::BOARD_NOTE)).await?;
+    Ok(Some(why))
+}
+
 /// Why the board hands the ticket's branch over to nobody, for its card: the branch holds the code of a release the ticket
 /// is not in. `None` when it hands it over, and for a ticket in an open release, whose card says that itself.
 ///
@@ -164,10 +178,14 @@ async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Op
     if route == "local" {
         return Ok(Some(json!({"route": route})));
     }
-    commit_leftovers(&row, &format!("{ticket_id}: work in progress handed over for review"), ended_run).await?;
+    let message = format!("{ticket_id}: work in progress handed over for review");
+    commit_leftovers(&row, &message, ended_run, Asked::ByTheBoard).await?;
     // that commit may have closed a merge somebody left open in the folder
     if joins_a_release(ticket_id).await?.is_some() {
         return Ok(None);
+    }
+    if let Some(why) = kept_out(&row).await? {
+        return Ok(Some(json!({"route": route, "error": why})));
     }
     let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
     if push.returncode != 0 {
@@ -235,6 +253,7 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
     if let Some(why) = joins_a_release(ticket_id).await? {
         return Ok(json!({"merged": false, "refused": why, "release": true}));
     }
+    let refused = |why: String| Ok(json!({"merged": false, "refused": why}));
     let (row, route) = {
         let session = kb_db::session();
         let row = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?;
@@ -248,6 +267,9 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         (row, route)
     };
     if route == "pr" {
+        if let Some(why) = kept_out(&row).await? {
+            return refused(why);
+        }
         if row.pr_number.is_some_and(|n| n != 0) {
             let argv: Vec<String> = ["gh", "pr", "ready", &row.pr_number.unwrap_or(0).to_string()]
                 .iter()
@@ -259,14 +281,17 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         return Ok(json!({"merged": false, "pr_ready": row.pr_number.is_some_and(|n| n != 0), "pr_url": row.pr_url}));
     }
     if route == "branch" {
-        commit_leftovers(&row, &format!("{ticket_id}: done"), None).await?;
+        commit_leftovers(&row, &format!("{ticket_id}: done"), None, Asked::ByTheBoard).await?;
+        if let Some(why) = kept_out(&row).await? {
+            return refused(why);
+        }
         if let Some(why) = joins_a_release(ticket_id).await? {
             return Ok(json!({"merged": false, "refused": why, "release": true}));
         }
         let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
         if push.returncode != 0 {
             let text: String = pytext::strip(&push.stderr).chars().take(200).collect();
-            return Ok(json!({"merged": false, "refused": format!("git push failed: {text}")}));
+            return refused(format!("git push failed: {text}"));
         }
         return Ok(json!({"merged": false, "pushed": true}));
     }
@@ -285,7 +310,15 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
             "refused": format!("The main checkout has uncommitted changes: {}", shown.join(", ")),
         }));
     }
-    commit_leftovers(&row, &format!("{ticket_id}: done"), None).await?;
+    commit_leftovers(&row, &format!("{ticket_id}: done"), None, Asked::ByTheBoard).await?;
+    if let Some(why) = kept_out(&row).await? {
+        return refused(why);
+    }
+    // a merge of half the work is worse than none
+    let undecided = leftovers::to_decide(leftovers::held_in(&row.path).await?);
+    if !undecided.is_empty() {
+        return refused(leftovers::not_committed(&undecided));
+    }
     // the commit that is looked at is the one that is merged, whatever comes onto the branch meanwhile
     let tip = git(&row.repo, &["rev-parse", &format!("refs/heads/{}", row.branch)]).await?;
     let tip = pytext::strip(&tip.stdout).to_string();

@@ -122,6 +122,7 @@ async fn send(key: &str, by: &str) -> Result<Went, Error> {
         }));
     };
     let route = route(&session, &release).await?;
+    nothing_to_keep_out(&session, &release, &head, matches!(route, Route::Pr)).await?;
     let done = match route {
         Route::Branch => {
             return Err(Error::Refused(
@@ -147,6 +148,31 @@ async fn send(key: &str, by: &str) -> Result<Went, Error> {
         (number, url),
     )
     .await
+}
+
+/// Refuses to send a release whose commits have a file that must never be pushed. `pushes` says that Go pushes; a
+/// local merge sends only what the base branch has not.
+async fn nothing_to_keep_out(
+    session: &Session,
+    release: &release::Model,
+    head: &str,
+    pushes: bool,
+) -> Result<(), Error> {
+    let repo = super::repo_of_release(session, release).await?;
+    let base = release.base_branch.as_str();
+    // what the remote has is out already; without one, what the base branch has
+    let pushed = format!("origin/{base}");
+    let remote = format!("refs/remotes/{pushed}");
+    let out = pushes && git::tip(&repo, &remote).await.map_err(last_look::other)?.is_some();
+    let not = [if out { pushed.as_str() } else { base }];
+    let found = crate::worktrees::in_history(&repo, head, &not).await.map_err(last_look::other)?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Refused(format!(
+        "Not sent. {} Or close this release and make a new one: each of its tickets is then asked to do that.",
+        crate::worktrees::in_commits(&found)
+    )))
 }
 
 /// Notes what went out: the commit `head` the list had ticked. When the release moved on while it was sent, it does

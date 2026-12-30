@@ -1,0 +1,979 @@
+//! What the board may commit by itself and hand over. A file git already follows is committed as it is; a new one
+//! only when it is plainly source or docs. Everything else stays in the folder, for the run or a person to decide: what
+//! goes into a commit stays in the history and is pushed with it, also after a later commit deleted the file. For the
+//! same reason the commits of a branch are read before it joins a release or goes out.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use kb_db::entities::ai_worktree;
+
+use super::{Error, git, git_try};
+use crate::checks::changes;
+
+/// How a work-log note of this module begins. The note is the board's: it does not count as a word of the team.
+pub(crate) const BOARD_NOTE: &str = "**Kept out of git**";
+/// The most files a sentence names.
+const MOST_NAMED: usize = 8;
+/// The most paths one git command is given.
+const AT_ONCE: usize = 100;
+
+/// The largest text file the board commits by itself.
+pub(crate) const MOST_TEXT: u64 = 1024 * 1024;
+/// The largest picture or font the board commits by itself.
+const MOST_PICTURE: u64 = 512 * 1024;
+/// More new pictures and fonts than this at once are not a change somebody wrote.
+const MOST_PICTURES: usize = 30;
+/// The same for new files of any kind.
+const MOST_FILES: usize = 500;
+
+/// Why the board does not commit a new file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// A key, a password, cookies or login data, by its name or by what it says.
+    Secret,
+    /// In the profile of a browser.
+    Profile,
+    /// A dependency, a build result or a cache.
+    Built,
+    /// Too large.
+    Large,
+    /// A binary file that is no small picture or font.
+    Binary,
+    /// Neither source nor docs by its name.
+    Unknown,
+    /// A link to a place outside the folder.
+    Link,
+    /// A git repository of its own.
+    Repository,
+    /// Too many new files at once.
+    Many,
+}
+
+impl Held {
+    /// The reason, in a few words.
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Held::Secret => "a secret or a login",
+            Held::Profile => "a browser profile",
+            Held::Built => "a build result or a cache",
+            Held::Large => "very large",
+            Held::Binary => "a binary file",
+            Held::Unknown => "not plainly source or docs",
+            Held::Link => "a link out of the folder",
+            Held::Repository => "a repository inside the folder",
+            Held::Many => "one of very many new files",
+        }
+    }
+}
+
+/// A file that is not in git yet.
+#[derive(Debug, Default)]
+pub(crate) struct NewFile {
+    /// Relative to the folder, with `/`.
+    pub(crate) path: String,
+    /// In bytes.
+    pub(crate) size: u64,
+    /// The content; left empty for a file over [`MOST_TEXT`], which is held whatever it says.
+    pub(crate) content: Vec<u8>,
+    /// Where it points, when it is a link.
+    pub(crate) link: Option<String>,
+}
+
+const BUILT: [&str; 11] =
+    ["node_modules", "target", "dist", "build", ".cache", "__pycache__", ".venv", "venv", ".next", ".nuxt", "coverage"];
+/// A folder that holds two of these is a browser's.
+const PROFILE_MARKS: [&str; 9] = [
+    "local state",
+    "cookies",
+    "login data",
+    "web data",
+    "preferences",
+    "prefs.js",
+    "cookies.sqlite",
+    "places.sqlite",
+    "key4.db",
+];
+/// Folders whose files are never somebody's work, also in the commits a run made itself.
+const NEVER: [&str; 3] = ["node_modules", "__pycache__", ".venv"];
+/// Folders of tools that are moved aside without a question, like a browser's profile.
+const CACHES: [&str; 3] = [".cache", ".next", ".nuxt"];
+/// Endings of a file that holds keys and nothing else.
+const KEY_STORES: [&str; 4] = ["p12", "pfx", "jks", "keystore"];
+
+const SOURCE: [&str; 120] = [
+    "adoc",
+    "asm",
+    "astro",
+    "bash",
+    "bat",
+    "c",
+    "cc",
+    "cfg",
+    "cjs",
+    "clj",
+    "cmake",
+    "cmd",
+    "conf",
+    "cpp",
+    "cs",
+    "csproj",
+    "css",
+    "csv",
+    "cxx",
+    "dart",
+    "editorconfig",
+    "elm",
+    "erl",
+    "ex",
+    "exs",
+    "fish",
+    "go",
+    "golden",
+    "gradle",
+    "graphql",
+    "h",
+    "hcl",
+    "hpp",
+    "hs",
+    "htm",
+    "html",
+    "ini",
+    "ipynb",
+    "java",
+    "jl",
+    "js",
+    "json",
+    "json5",
+    "jsonc",
+    "jsx",
+    "kt",
+    "kts",
+    "less",
+    "lock",
+    "lua",
+    "m",
+    "md",
+    "mdx",
+    "mjs",
+    "mk",
+    "ml",
+    "mli",
+    "mm",
+    "mod",
+    "nim",
+    "nix",
+    "php",
+    "pl",
+    "plist",
+    "properties",
+    "proto",
+    "ps1",
+    "py",
+    "r",
+    "rb",
+    "rs",
+    "rst",
+    "sass",
+    "scala",
+    "scss",
+    "sh",
+    "snap",
+    "sol",
+    "sql",
+    "sum",
+    "svelte",
+    "svg",
+    "swift",
+    "tf",
+    "toml",
+    "ts",
+    "tsx",
+    "txt",
+    "vue",
+    "xml",
+    "yaml",
+    "yml",
+    "bazel",
+    "cu",
+    "ejs",
+    "fs",
+    "hbs",
+    "j2",
+    "patch",
+    "po",
+    "prisma",
+    "sln",
+    "tpl",
+    "vb",
+    "zig",
+    "cshtml",
+    "cts",
+    "erb",
+    "feature",
+    "glsl",
+    "gql",
+    "hh",
+    "jsonl",
+    "mts",
+    "pbxproj",
+    "pug",
+    "storyboard",
+    "tsv",
+    "twig",
+    "wgsl",
+];
+const PICTURE: [&str; 11] = ["avif", "bmp", "eot", "gif", "ico", "jpeg", "jpg", "otf", "png", "ttf", "webp"];
+const WEB_FONT: [&str; 2] = ["woff", "woff2"];
+/// Files that are source by their whole name, in small letters.
+const NAMES: [&str; 36] = [
+    ".babelrc",
+    ".dockerignore",
+    ".editorconfig",
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+    ".eslintignore",
+    ".eslintrc",
+    ".gitattributes",
+    ".gitignore",
+    ".gitkeep",
+    ".npmignore",
+    ".npmrc",
+    ".nvmrc",
+    ".stylelintrc",
+    ".prettierignore",
+    ".prettierrc",
+    "brewfile",
+    "changelog",
+    "codeowners",
+    "dockerfile",
+    "gemfile",
+    "go.work",
+    "jenkinsfile",
+    "justfile",
+    "license",
+    "makefile",
+    "procfile",
+    "rakefile",
+    "readme",
+    ".gitmodules",
+    ".python-version",
+    ".tool-versions",
+    "containerfile",
+    "gradlew",
+    "pre-commit",
+];
+
+/// Whether the name is one that only a secret or a login has.
+fn sure_secret_name(name: &str) -> bool {
+    let env = matches!(name, ".env" | ".env.local" | ".env.prod" | "prod.env")
+        || (name.starts_with(".env.") && name.ends_with(".local"));
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let store = KEY_STORES.contains(&ext) && name != "debug.keystore";
+    let kept = [
+        "id_rsa",
+        "id_ed25519",
+        "id_ecdsa",
+        "id_dsa",
+        "login data",
+        "web data",
+        "cookies",
+        "cookies.sqlite",
+        "cookies.txt",
+        ".netrc",
+        ".htpasswd",
+    ];
+    env || store || kept.contains(&name) || name.starts_with("client_secret")
+}
+
+/// Whether the name alone says that a new file may hold a secret or a login.
+fn secret_name(name: &str) -> bool {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let env = (name == ".env" || name.starts_with(".env.") || ext == "env") && !NAMES.contains(&name);
+    let key = ["pem", "key", "ppk", "cookies"].contains(&ext) || KEY_STORES.contains(&ext);
+    let stored = ["json", "yaml", "yml", "toml", "txt", "ini", "sqlite", "db", ""].contains(&ext)
+        && (["credentials", "secrets", "secret", "cookies"].contains(&stem) || stem.starts_with("service-account"));
+    env || key || stored || sure_secret_name(name) || name == ".pypirc"
+}
+
+/// A pattern written in the code.
+fn pattern(text: &str) -> regex::bytes::Regex {
+    regex::bytes::Regex::new(text).expect("a pattern written in the code compiles")
+}
+
+/// Whether the text holds a key of a known service, or a login; `name` is the file's, in small letters.
+fn says_secret(name: &str, content: &[u8]) -> bool {
+    use std::sync::LazyLock;
+    static TOKEN: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+        pattern(concat!(
+            r"\b(sk-(ant|proj)-[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|",
+            r"AKIA[0-9A-Z]{16}|xox[baprs]-[0-9]{6,}-[A-Za-z0-9\-]{10,}|AIza[0-9A-Za-z_\-]{35}|",
+            r"(sk|rk)_live_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_\-]{20})",
+            r#"|"refresh_token"\s*:\s*"[^"]{20,}""#
+        ))
+    });
+    static KEY: LazyLock<regex::bytes::Regex> =
+        LazyLock::new(|| pattern(r"-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----"));
+    // a browser's saved login, as a test tool writes it
+    static COOKIE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| pattern(r#""httpOnly"\s*:\s*(true|false)"#));
+    static NPM: LazyLock<regex::bytes::Regex> =
+        LazyLock::new(|| pattern(r"(?m)^\s*//\S+:_(authToken|auth|password)\s*=\s*[^$\s]"));
+    // the keys a service prints in its own docs end in EXAMPLE
+    let token = TOKEN.find_iter(content).any(|found| !found.as_bytes().ends_with(b"EXAMPLE"));
+    token
+        || KEY.is_match(content)
+        || (name.ends_with(".json") && COOKIE.is_match(content))
+        || (name == ".npmrc" && NPM.is_match(content))
+}
+
+/// What [`says_secret`] may find, loosely: git picks the files to look into by it.
+const MAY_SAY: &str = concat!(
+    "sk-(ant|proj)-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|AIza|_live_|glpat-|refresh_token|PRIVATE KEY|",
+    "\"httpOnly\"|:_(authToken|auth|password)"
+);
+
+/// What the folder's last commit holds already.
+#[derive(Debug, Default)]
+struct Followed {
+    /// The endings of its files.
+    endings: HashSet<String>,
+    /// The folders that hold one of its files, each with its parents.
+    folders: HashSet<String>,
+}
+
+impl Followed {
+    fn of<'a>(paths: impl Iterator<Item = &'a str>) -> Followed {
+        let mut followed = Followed::default();
+        for path in paths {
+            let lower = path.to_lowercase();
+            if let Some((_, ending)) = lower.rsplit_once('/').map_or(&*lower, |(_, name)| name).rsplit_once('.') {
+                followed.endings.insert(ending.to_string());
+            }
+            for (at, _) in lower.match_indices('/') {
+                followed.folders.insert(lower[..at].to_string());
+            }
+        }
+        followed
+    }
+}
+
+/// Whether the link `to`, lying at `path` in the folder, points out of it.
+fn points_out(path: &str, to: &str) -> bool {
+    if to.starts_with('/') || to.starts_with('~') {
+        return true;
+    }
+    let mut depth = path.matches('/').count();
+    for part in to.split('/') {
+        match part {
+            ".." if depth == 0 => return true,
+            ".." => depth -= 1,
+            "" | "." => {}
+            _ => depth += 1,
+        }
+    }
+    false
+}
+
+/// The last name of a folder or a file.
+fn leaf(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
+}
+
+/// Whether `path` is in a folder of tools that is nobody's work: dependencies and caches.
+fn cached(path: &str) -> bool {
+    path.match_indices('/').any(|(at, _)| {
+        let folder = leaf(&path[..at]);
+        NEVER.contains(&folder) || CACHES.contains(&folder)
+    })
+}
+
+/// Whether one of the folders of `path` is a build result that git follows nothing of.
+fn built(path: &str, followed: &Followed) -> bool {
+    path.match_indices('/').any(|(at, _)| {
+        let prefix = &path[..at];
+        BUILT.contains(&leaf(prefix)) && !followed.folders.contains(prefix)
+    })
+}
+
+/// Why this one file is held, leaving aside its neighbours.
+fn own_reason(file: &NewFile, followed: &Followed) -> Option<Held> {
+    let lower = file.path.to_lowercase();
+    let name = leaf(&lower);
+    if lower.ends_with('/') {
+        return Some(Held::Repository);
+    }
+    // a name that is not text cannot be given to git as it is
+    if lower.contains(char::REPLACEMENT_CHARACTER) {
+        return Some(Held::Unknown);
+    }
+    // whatever such a folder holds, keys for its own tests included, goes with the folder
+    if cached(&lower) {
+        return Some(Held::Built);
+    }
+    if secret_name(name) || says_secret(name, &file.content) {
+        return Some(Held::Secret);
+    }
+    if built(&lower, followed) {
+        return Some(Held::Built);
+    }
+    if let Some(to) = &file.link {
+        return points_out(&file.path, to).then_some(Held::Link);
+    }
+    if file.size > MOST_TEXT {
+        return Some(Held::Large);
+    }
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    if PICTURE.contains(&ext) || WEB_FONT.contains(&ext) {
+        return (file.size > MOST_PICTURE).then_some(Held::Large);
+    }
+    // as git does it: a zero byte near the start says binary
+    if file.content.iter().take(8000).any(|byte| *byte == 0) {
+        return Some(Held::Binary);
+    }
+    let script = file.content.starts_with(b"#!");
+    let known = script || NAMES.contains(&name) || SOURCE.contains(&ext) || followed.endings.contains(ext);
+    (!known).then_some(Held::Unknown)
+}
+
+/// Whether a held file is moved aside without a question: nobody means a browser's profile or a cache as work.
+fn junk(path: &str, why: Held) -> bool {
+    why == Held::Profile || (why == Held::Built && cached(&path.to_lowercase()))
+}
+
+/// What of `held` a run or a person has to look at: not what is moved aside by itself, and no output of a run.
+pub(crate) fn to_decide(held: Vec<(String, Held)>) -> Vec<(String, Held)> {
+    held.into_iter().filter(|(path, why)| !junk(path, *why) && !super::is_output(path)).collect()
+}
+
+/// What a person's own commit leaves out: the rest is theirs to decide, and pressing the button did.
+pub(crate) fn never_by_hand(why: Held) -> bool {
+    matches!(why, Held::Secret | Held::Profile | Held::Built | Held::Repository)
+}
+
+/// The folders among `paths` that are a browser's profile: each holds two of the files only a browser makes.
+fn profiles<'a>(paths: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    let mut marks: HashSet<(String, String)> = HashSet::new();
+    for path in paths {
+        let Some((folder, name)) = path.rsplit_once('/') else { continue };
+        let name = name.to_lowercase();
+        if PROFILE_MARKS.contains(&name.as_str()) {
+            // Chrome keeps them one folder down, in `Default` or `Profile 1`
+            let top = match folder.rsplit_once('/') {
+                Some((top, last)) if last == "Default" || last.starts_with("Profile ") => top,
+                Some((top, "Network")) => top.rsplit_once('/').map_or(top, |(up, _)| up),
+                _ => folder,
+            };
+            marks.insert((top.to_string(), name));
+        }
+    }
+    let mut seen = HashSet::new();
+    marks.into_iter().filter_map(|(folder, _)| (!seen.insert(folder.clone())).then_some(folder)).collect()
+}
+
+fn in_one_of(path: &str, folders: &HashSet<String>) -> bool {
+    path.match_indices('/').any(|(at, _)| folders.contains(&path[..at]))
+}
+
+/// The files of `files` the board does not commit, each with why.
+fn held(files: &[NewFile], followed: &Followed) -> Vec<(String, Held)> {
+    let profiles = profiles(files.iter().map(|file| file.path.as_str()));
+    let is_picture = |path: &str| {
+        let ext = path.rsplit_once('.').map(|(_, ext)| ext.to_lowercase()).unwrap_or_default();
+        PICTURE.contains(&ext.as_str()) || WEB_FONT.contains(&ext.as_str())
+    };
+    let pictures = files.iter().filter(|file| is_picture(&file.path)).count() > MOST_PICTURES;
+    let many = files.len() > MOST_FILES;
+    files
+        .iter()
+        .filter_map(|file| {
+            let why = if in_one_of(&file.path, &profiles) { Some(Held::Profile) } else { own_reason(file, followed) };
+            let bulk = (many || pictures && is_picture(&file.path)).then_some(Held::Many);
+            why.or(bulk).map(|why| (file.path.clone(), why))
+        })
+        .collect()
+}
+
+/// The files of the folder that are in no commit yet, staged or not. What an open merge brings is in one.
+pub(crate) async fn new_in(dir: &str) -> Result<Vec<String>, Error> {
+    let changed = changes::status(Path::new(dir)).await.map_err(Error::Other)?;
+    let mut new: Vec<String> = changed.iter().filter(|change| change.is_new()).map(changes::Change::name).collect();
+    for merging in ["MERGE_HEAD", "CHERRY_PICK_HEAD"] {
+        if new.is_empty() {
+            break;
+        }
+        let there = paths_of(dir, merging).await?;
+        new.retain(|path| !there.contains(path));
+    }
+    // added and deleted again: there is nothing to commit and nothing to decide
+    new.retain(|path| {
+        path.contains(char::REPLACEMENT_CHARACTER) || Path::new(dir).join(path).symlink_metadata().is_ok()
+    });
+    Ok(new)
+}
+
+/// What the commit `rev` holds, as paths; nothing when there is no such commit.
+async fn paths_of(repo: &str, rev: &str) -> Result<HashSet<String>, Error> {
+    let out = git_try(repo, &["ls-tree", "-r", "-z", "--name-only", rev]).await?;
+    Ok(out.stdout.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
+}
+
+/// One new file as [`held`] looks at it; the content only when the path alone does not decide.
+fn read(root: &Path, path: String, decided: bool) -> NewFile {
+    let at = root.join(&path);
+    let mut file = NewFile { path, ..NewFile::default() };
+    let Ok(meta) = at.symlink_metadata() else { return file };
+    if meta.is_symlink() {
+        file.link = std::fs::read_link(&at).ok().map(|to| to.to_string_lossy().into_owned());
+    } else if meta.is_file() {
+        file.size = meta.len();
+        if !decided && file.size <= MOST_TEXT {
+            file.content = std::fs::read(&at).unwrap_or_default();
+        }
+    }
+    file
+}
+
+/// The new files of the folder that the board does not commit, each with why.
+pub(crate) async fn held_in(dir: &str) -> Result<Vec<(String, Held)>, Error> {
+    let new = new_in(dir).await?;
+    if new.is_empty() {
+        return Ok(Vec::new());
+    }
+    let followed = paths_of(dir, "HEAD").await?;
+    let root = PathBuf::from(dir);
+    tokio::task::spawn_blocking(move || {
+        let profiles = profiles(new.iter().map(String::as_str));
+        let files: Vec<NewFile> = new
+            .into_iter()
+            .map(|path| {
+                let decided = in_one_of(&path, &profiles) || cached(&path.to_lowercase());
+                read(&root, path, decided)
+            })
+            .collect();
+        held(&files, &Followed::of(followed.iter().map(String::as_str)))
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Takes `paths` out of the index, those of them that are only there.
+pub(crate) async fn unstage(dir: &str, paths: &[String]) -> Result<(), Error> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let added = git(dir, &["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=A"]).await?;
+    let added: HashSet<&str> = added.stdout.split('\0').collect();
+    let staged: Vec<String> = paths.iter().filter(|path| added.contains(path.as_str())).cloned().collect();
+    with_paths(dir, &["reset", "-q"], &staged).await
+}
+
+/// Runs `git <args> -- <paths>` for every path as it is written, a few at a time.
+pub(crate) async fn with_paths(dir: &str, args: &[&str], paths: &[String]) -> Result<(), Error> {
+    for some in paths.chunks(AT_ONCE) {
+        let literal: Vec<String> = some.iter().map(|path| format!(":(literal){path}")).collect();
+        let mut command = args.to_vec();
+        command.push("--");
+        command.extend(literal.iter().map(String::as_str));
+        git(dir, &command).await?;
+    }
+    Ok(())
+}
+
+/// Moves what nobody means as work, browser profiles and caches, out of the ticket's folder into the folder
+/// `<worktree>-outputs` beside it, which the board never cleans. Nothing is deleted; the work log says where it is.
+pub(crate) async fn clear(row: &ai_worktree::Model) -> Result<(), Error> {
+    let held = held_in(&row.path).await?;
+    let aside: Vec<String> = held.into_iter().filter(|(path, why)| junk(path, *why)).map(|(path, _)| path).collect();
+    if aside.is_empty() {
+        return Ok(());
+    }
+    // what is staged of it leaves the index first
+    unstage(&row.path, &aside).await?;
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
+    let dest = super::outputs::free_folder(Path::new(&format!("{}-outputs", row.path)), &name);
+    let (root, to) = (PathBuf::from(&row.path), dest.clone());
+    let moved = tokio::task::spawn_blocking(move || move_out(&root, &to, aside))
+        .await
+        .map_err(|e| Error::Other(e.to_string()))?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let mut names: Vec<String> = moved.iter().take(MOST_NAMED).map(|path| format!("- `{path}`")).collect();
+    if moved.len() > MOST_NAMED {
+        names.push(format!("- … and {} more", moved.len() - MOST_NAMED));
+    }
+    let note = format!(
+        "{BOARD_NOTE}: {} file(s) of a browser profile or a cache moved from the ticket's folder to `{}`:\n{}",
+        moved.len(),
+        dest.display(),
+        names.join("\n"),
+    );
+    tell(&row.ticket_id, &note).await
+}
+
+/// Renames each of `paths` from `root` to `dest`, a link as the link it is, and takes the folders left empty away.
+fn move_out(root: &Path, dest: &Path, paths: Vec<String>) -> Vec<String> {
+    let mut moved = Vec::new();
+    for path in paths {
+        let (from, to) = (root.join(&path), dest.join(&path));
+        let made = to.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok());
+        if !made || std::fs::rename(&from, &to).is_err() {
+            continue;
+        }
+        moved.push(path);
+        // only empty folders go
+        for folder in from.ancestors().skip(1).take_while(|folder| *folder != root) {
+            if std::fs::remove_dir(folder).is_err() {
+                break;
+            }
+        }
+    }
+    moved
+}
+
+/// Writes `note` into the ticket's work log as the board's.
+pub(crate) async fn tell(ticket_id: &str, note: &str) -> Result<(), Error> {
+    let session = kb_db::session();
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", note);
+    kb_board::tickets::add_work_log(&session, ticket_id, note).await.map_err(|e| Error::Other(e.to_string()))?;
+    Ok(())
+}
+
+/// Whether the file is in a folder of tests, where a key is a made-up one.
+fn of_a_test(path: &str) -> bool {
+    path.to_lowercase()
+        .split('/')
+        .any(|part| ["test", "tests", "testdata", "fixtures", "__tests__", "spec", "mocks"].contains(&part))
+}
+
+/// Whether a file a commit added lines to says a secret in one of them. `log` is its `git log -p`.
+fn says_in_patch(path: &str, log: &str) -> bool {
+    let lower = path.to_lowercase();
+    let name = leaf(&lower);
+    log.lines()
+        .filter(|line| !line.starts_with("+++ "))
+        .filter_map(|line| line.strip_prefix('+'))
+        .any(|added| says_secret(name, added.as_bytes()))
+}
+
+/// The commits of `head` that none of `not` has, as git is asked about them.
+struct Range<'a> {
+    repo: &'a str,
+    head: &'a str,
+    not: Vec<&'a str>,
+}
+
+impl<'a> Range<'a> {
+    async fn of(repo: &'a str, head: &'a str, not: &[&'a str]) -> Result<Range<'a>, Error> {
+        let mut known = Vec::new();
+        for rev in not {
+            let commit = format!("{rev}^{{commit}}");
+            if git_try(repo, &["rev-parse", "--verify", "-q", &commit]).await?.returncode == 0 {
+                known.push(*rev);
+            }
+        }
+        Ok(Range { repo, head, not: known })
+    }
+
+    /// `git log <how>` over these commits, of `paths` or of everything; a merge shows what it changed for the branch.
+    async fn log(&self, how: &[&str], paths: &[String]) -> Result<String, Error> {
+        let mut args = vec!["-c", "core.quotepath=false", "log", "--diff-merges=first-parent", "--no-renames"];
+        args.extend(["--no-color", "--no-textconv", "--no-ext-diff", "--format="]);
+        args.extend(how);
+        args.push(self.head);
+        if !self.not.is_empty() {
+            args.push("--not");
+            args.extend(&self.not);
+        }
+        args.push("--");
+        args.extend(paths.iter().map(String::as_str));
+        Ok(git(self.repo, &args).await?.stdout)
+    }
+
+    /// Of `files`, those a commit added a secret to.
+    async fn secrets(&self, files: &[&str]) -> Result<HashSet<String>, Error> {
+        let picked = format!("-G{MAY_SAY}");
+        let mut found = HashSet::new();
+        for some in files.chunks(AT_ONCE) {
+            let paths: Vec<String> = some.iter().map(|path| format!(":(literal){path}")).collect();
+            let may = self.log(&[&picked, "-z", "--name-only"], &paths).await?;
+            for path in names_of(&may) {
+                let one = [format!(":(literal){path}")];
+                if says_in_patch(path, &self.log(&["-p"], &one).await?) {
+                    found.insert(path.to_string());
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The paths of a `git log -z --name-only`, each once.
+fn names_of(log: &str) -> Vec<&str> {
+    let mut names: Vec<&str> = log.split('\0').map(|path| path.trim_start_matches('\n')).collect();
+    names.retain(|path| !path.is_empty());
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// The files the commits of `head` bring that must not be pushed, each with why: those of a browser profile, keys and
+/// logins, and dependencies. Only the commits that none of `not` has count, and only files none of `not` holds; a
+/// later commit that deletes a file does not take it out. A made-up key in a folder of tests does not count.
+pub(crate) async fn in_history(repo: &str, head: &str, not: &[&str]) -> Result<Vec<(String, Held)>, Error> {
+    let range = Range::of(repo, head, not).await?;
+    let names = range.log(&["-z", "--name-only", "--diff-filter=d"], &[]).await?;
+    let mut new = names_of(&names);
+    for rev in &range.not {
+        let there = paths_of(repo, rev).await?;
+        new.retain(|path| !there.contains(*path));
+    }
+    let real: Vec<&str> = new.iter().copied().filter(|path| !of_a_test(path)).collect();
+    let said = range.secrets(&real).await?;
+    let profiles = profiles(new.iter().copied());
+    let why = |path: &str| {
+        let lower = path.to_lowercase();
+        if in_one_of(path, &profiles) {
+            Some(Held::Profile)
+        } else if !of_a_test(path) && (sure_secret_name(leaf(&lower)) || said.contains(path)) {
+            Some(Held::Secret)
+        } else {
+            let folders = lower.rsplit_once('/').map_or("", |(folders, _)| folders);
+            folders.split('/').any(|folder| NEVER.contains(&folder)).then_some(Held::Built)
+        }
+    };
+    Ok(new.into_iter().filter_map(|path| why(path).map(|why| (path.to_string(), why))).collect())
+}
+
+/// The files of `held` as a part of a sentence, the worst first.
+fn listed(held: &[(String, Held)]) -> String {
+    let mut sorted: Vec<&(String, Held)> = held.iter().collect();
+    sorted.sort_by_key(|(_, why)| *why as u8);
+    let shown: Vec<String> =
+        sorted.iter().take(MOST_NAMED).map(|(path, why)| format!("`{path}` ({})", why.words())).collect();
+    let more = held.len().saturating_sub(MOST_NAMED);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("{}{more}", shown.join(", "))
+}
+
+/// What a run or a person is told about new files the board did not commit.
+pub(crate) fn not_committed(held: &[(String, Held)]) -> String {
+    format!(
+        "These new files are not committed: {}. Commit what belongs to the ticket; delete the rest or move it out of \
+         the folder.",
+        listed(held)
+    )
+}
+
+/// What a run or a person is told about commits that hold files which must not be pushed.
+pub(crate) fn in_commits(held: &[(String, Held)]) -> String {
+    format!(
+        "Commits of this branch hold files that must not be pushed: {}. Deleting them in a later commit is not enough. \
+         `git log --diff-filter=A -- <file>` finds the commit that brought one: `git reset --soft` to the commit before \
+         it, `git restore --staged <file>`, move the file out of the folder, and commit again. Never force-push: when \
+         that commit was pushed already, say so, a person has to take it out and replace the secret.",
+        listed(held)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(path: &str, content: &str) -> NewFile {
+        NewFile { path: path.into(), size: content.len() as u64, content: content.into(), link: None }
+    }
+
+    fn one(file: NewFile) -> Option<Held> {
+        held(&[file], &Followed::default()).pop().map(|(_, why)| why)
+    }
+
+    fn why(path: &str) -> Option<Held> {
+        one(text(path, "words"))
+    }
+
+    #[test]
+    fn source_and_docs_are_committed() {
+        for path in [
+            "src/main.rs",
+            "docs/a note.md",
+            "Dockerfile",
+            "web/.env.example",
+            "package-lock.json",
+            "scripts/run.sh",
+            "src/credentials.ts",
+            "src/token.rs",
+            "assets/logo.png",
+            "tài liệu/đọc.md",
+            "src/build.rs",
+            ".github/workflows/ci.yml",
+        ] {
+            assert_eq!(why(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_plainly_work_is_held_by_its_name() {
+        for (path, expected) in [
+            (".env", Held::Secret),
+            ("app/.env.local", Held::Secret),
+            ("prod.env", Held::Secret),
+            ("certs/server.pem", Held::Secret),
+            ("id_rsa", Held::Secret),
+            ("credentials.json", Held::Secret),
+            ("Login Data", Held::Secret),
+            ("qa-run/Login Data", Held::Secret),
+            ("cookies.txt", Held::Secret),
+            ("node_modules/x/index.js", Held::Built),
+            ("app/dist/main.js", Held::Built),
+            ("x/__pycache__/a.pyc", Held::Built),
+            ("data.db", Held::Unknown),
+            ("setup.dmg", Held::Unknown),
+            ("noextension", Held::Unknown),
+        ] {
+            assert_eq!(why(path), Some(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_browser_profile_is_held_with_all_that_is_in_its_folder() {
+        let files = [
+            text("p/Local State", "{}"),
+            text("p/Default/Preferences.json", "{}"),
+            text("p/Default/Cookies", "x"),
+            text("src/a.rs", "fn a() {}"),
+        ];
+        let held: Vec<String> = held(&files, &Followed::default()).into_iter().map(|(path, _)| path).collect();
+        assert_eq!(held, ["p/Local State", "p/Default/Preferences.json", "p/Default/Cookies"]);
+    }
+
+    #[test]
+    fn what_a_file_says_and_how_big_it_is_count_too() {
+        let key = ["-----BEGIN RSA PRIVATE", " KEY-----\nabc"].concat();
+        assert_eq!(one(text("notes.md", &key)), Some(Held::Secret));
+        let token = format!("token = {}{}", "ghp_", "a".repeat(36));
+        assert_eq!(one(text("src/a.py", &token)), Some(Held::Secret));
+        assert_eq!(one(text("src/a.py", "sk-learn and ghp_short")), None);
+        assert_eq!(one(text("tokens.json", r##"{"color": "#fff"}"##)), None);
+        assert_eq!(one(text(".npmrc", "save-exact=true")), None);
+        assert_eq!(one(text(".npmrc", "//r/:_authToken=abcdefgh12")), Some(Held::Secret));
+        assert_eq!(one(text("src/a.py", "a\0b")), Some(Held::Binary));
+        let large = NewFile { path: "a.json".into(), size: MOST_TEXT + 1, ..NewFile::default() };
+        assert_eq!(one(large), Some(Held::Large));
+        let picture = NewFile { path: "a.png".into(), size: MOST_PICTURE + 1, ..NewFile::default() };
+        assert_eq!(one(picture), Some(Held::Large));
+        let link = |path: &str, to: &str| NewFile { path: path.into(), link: Some(to.into()), ..NewFile::default() };
+        assert_eq!(one(link("l", "/etc/passwd")), Some(Held::Link));
+        assert_eq!(one(link("a/l", "../../x")), Some(Held::Link));
+        assert_eq!(one(link("a/l", "../src/a.rs")), None);
+        assert_eq!(why("sub/"), Some(Held::Repository));
+    }
+
+    #[test]
+    fn what_git_follows_already_says_what_is_work_here() {
+        let followed = Followed::of(["build/make.sh", "data/one.fixture"].into_iter());
+        for path in ["build/other.sh", "data/two.fixture"] {
+            assert_eq!(held(&[text(path, "words")], &followed), [], "{path}");
+        }
+    }
+
+    #[test]
+    fn code_that_only_speaks_of_a_password_is_work() {
+        for line in ["self._password = password", "hashed_password = hash_password(raw)", "k = 'AKIAIOSFODNN7EXAMPLE'"]
+        {
+            assert_eq!(one(text("src/a.py", line)), None, "{line}");
+        }
+        assert_eq!(one(text(".npmrc", "//r/:_authToken=${NPM_TOKEN}")), None);
+        let saved = r#"{"cookies": [{"name": "sid", "value": "x", "httpOnly": true}]}"#;
+        assert_eq!(one(text("e2e/state.json", saved)), Some(Held::Secret));
+        assert_eq!(one(text("tool", "#!/bin/sh\necho")), None);
+    }
+
+    #[test]
+    fn a_link_among_the_dependencies_goes_with_them() {
+        let link = |path: &str, to: &str| NewFile { path: path.into(), link: Some(to.into()), ..NewFile::default() };
+        assert_eq!(one(link("node_modules/.bin/tsc", "../ts/bin/tsc")), Some(Held::Built));
+        assert_eq!(one(link(".env", "a.txt")), Some(Held::Secret));
+    }
+
+    #[test]
+    fn only_a_profile_and_a_cache_are_moved_aside_without_a_question() {
+        let paths = ["node_modules/a/key.pem", "src/build/index.ts", "dist/a.js", "shot.png", "data.bin"];
+        let files: Vec<NewFile> = paths.iter().map(|path| text(path, "a\0")).collect();
+        let held = held(&files, &Followed::default());
+        let asked: Vec<String> = to_decide(held).into_iter().map(|(path, _)| path).collect();
+        assert_eq!(asked, ["src/build/index.ts", "dist/a.js", "data.bin"]);
+        assert!(junk("node_modules/a/key.pem", Held::Built) && !junk("dist/a.js", Held::Built));
+    }
+
+    /// Runs git in `repo` as a test person, unsigned.
+    fn run(repo: &Path, args: &[&str]) {
+        let settings = ["-c", "user.name=a", "-c", "user.email=a@test", "-c", "commit.gpgsign=false"];
+        let done = std::process::Command::new("git").args(settings).args(args).current_dir(repo).output();
+        assert!(done.is_ok_and(|out| out.status.success()), "git {args:?}");
+    }
+
+    fn put(repo: &Path, path: &str, content: &str) {
+        let at = repo.join(path);
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("folders");
+        std::fs::write(at, content).expect("a file");
+    }
+
+    fn commit(repo: &Path, path: &str, content: &str) {
+        put(repo, path, content);
+        run(repo, &["add", "-f", path]);
+        run(repo, &["commit", "-qm", path]);
+    }
+
+    fn repository() -> tempfile::TempDir {
+        let folder = tempfile::tempdir().expect("a folder");
+        run(folder.path(), &["init", "-q", "-b", "main"]);
+        // a setting of a person's git that changes how a patch looks
+        run(folder.path(), &["config", "diff.noprefix", "true"]);
+        commit(folder.path(), "a.txt", "one\n");
+        run(folder.path(), &["checkout", "-qb", "work"]);
+        folder
+    }
+
+    #[tokio::test]
+    async fn what_a_branch_brought_is_found_after_it_was_deleted() {
+        let folder = repository();
+        let repo = folder.path();
+        let key = ["gh", "p_", &"b".repeat(36)].concat();
+        commit(repo, "src/a \"b\".py", &key);
+        commit(repo, "tests/fixtures/.env", &key);
+        commit(repo, "src/b.py", "self._password = password\n");
+        run(repo, &["rm", "-q", "src/a \"b\".py"]);
+        run(repo, &["commit", "-qm", "gone"]);
+        let dir = repo.to_str().expect("a path");
+        let found = in_history(dir, "work", &["main", "origin/main"]).await.expect("read");
+        assert_eq!(found, [("src/a \"b\".py".to_string(), Held::Secret)]);
+    }
+
+    #[tokio::test]
+    async fn what_an_open_merge_brings_is_not_new() {
+        let folder = repository();
+        let repo = folder.path();
+        commit(repo, "work.txt", "w\n");
+        run(repo, &["checkout", "-q", "main"]);
+        commit(repo, "seed.sqlite", "s\n");
+        run(repo, &["checkout", "-q", "work"]);
+        run(repo, &["merge", "-q", "--no-ff", "--no-commit", "main"]);
+        put(repo, "new.bin", "n");
+        put(repo, "gone.bin", "g");
+        run(repo, &["add", "gone.bin"]);
+        std::fs::remove_file(repo.join("gone.bin")).expect("gone");
+        assert_eq!(new_in(repo.to_str().expect("a path")).await.expect("read"), ["new.bin"]);
+    }
+
+    #[test]
+    fn very_many_new_files_are_held() {
+        let followed = Followed::default();
+        let pictures: Vec<NewFile> = (0..=MOST_PICTURES).map(|n| text(&format!("i/{n}.png"), "x")).collect();
+        assert_eq!(held(&pictures, &followed).len(), MOST_PICTURES + 1);
+        assert_eq!(held(&pictures[1..], &followed), []);
+        let many: Vec<NewFile> = (0..=MOST_FILES).map(|n| text(&format!("s/{n}.rs"), "x")).collect();
+        assert_eq!(held(&many, &followed).len(), MOST_FILES + 1);
+    }
+}
