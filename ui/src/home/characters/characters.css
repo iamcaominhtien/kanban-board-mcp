@@ -208,10 +208,10 @@
     opacity: 0;
   }
 }
-/* who asks stands at the upper right of "Your turn", who works on top of "Ticket" */
+/* who asks stands at the upper left of "Your turn", who works on top of "Ticket" */
 .desk .cast-asks {
-  left: 156px;
-  top: -4px;
+  left: 14px;
+  top: 8px;
 }
 .desk .cast-at-ticket {
   left: 208px;

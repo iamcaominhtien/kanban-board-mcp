@@ -65,7 +65,7 @@ function asking(question: Question, snapshot: HomeSnapshot | null, opens: Opens)
   );
 }
 
-/** The one who asks, at the upper right of "Your turn" at 2 × 2; `null` for no question. */
+/** The one who asks, at the upper left of "Your turn" at 2 × 2; `null` for no question. */
 export function AsksOnTop({
   question,
   snapshot,
