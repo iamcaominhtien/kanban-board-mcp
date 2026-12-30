@@ -74,6 +74,14 @@ export const logKeys = {
   entry: (entryId: string) => ['ailog', 'entry', entryId] as const,
 };
 
+/**
+ * For a refetch of "everything": not the pages of the log that is being read, or new entries would push down what the
+ * person reads. They wait behind "Show N new entries".
+ */
+export const NOT_THE_PAGES_BEING_READ = {
+  predicate: (q: { queryKey: readonly unknown[] }) => !(q.queryKey[0] === 'ailog' && q.queryKey[1] === 'pages'),
+};
+
 async function fetchPage(projectId: string, f: LogFilters, before?: number) {
   const params = { ...f, before };
   return (await client.get<LogPage>(`/projects/${projectId}/ai/log`, { params })).data;
@@ -88,7 +96,7 @@ export function useLogPages(projectId: string, filters: LogFilters) {
     getNextPageParam: (last) => last.nextBefore ?? undefined,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
-    refetchOnReconnect: true,
+    refetchOnReconnect: false,
     refetchOnMount: 'always',
   });
 }

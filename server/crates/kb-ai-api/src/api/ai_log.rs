@@ -165,6 +165,10 @@ async fn get_entry(Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
     let mut entry = audit_log::describe(&session, std::slice::from_ref(&row)).await?.pop().unwrap_or_default();
     entry.append(&mut undo_of(&session, &row).await?);
     entry.append(&mut gone(&session, &row).await?);
+    // nothing can be put back on a ticket that is not there
+    if entry.get("ticket_gone") == Some(&json!(true)) && entry.contains_key("can_undo") {
+        entry.insert("can_undo".into(), json!(false));
+    }
     let around = audit_log::around(&session, &row).await?;
     let around = audit_log::describe(&session, &around).await?;
     let trace = audit::trace(&session, &row).await?;

@@ -231,3 +231,14 @@ async fn the_log_names_the_person_who_undid_and_not_the_one_who_said_yes() {
     let by = |result: &str| entries.iter().find(|e| e["result"] == result).expect("entry")["on_behalf_of"].clone();
     assert_eq!((by("undone"), by("approved")), (json!("Lan"), json!("user")));
 }
+
+#[tokio::test]
+async fn the_log_offers_no_undo_on_a_ticket_that_is_gone() {
+    let Some(f) = start("the_log_offers_no_undo_on_a_ticket_that_is_gone", &[]).await else { return };
+    let (pid, ticket, id) = suggested(&f).await;
+    f.c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await.assert_status(200);
+    assert_eq!(logged_entry(&f.c, &pid).await["can_undo"], json!(true));
+    f.c.delete(&format!("/tickets/{ticket}")).await.assert_status(204);
+    let logged = logged_entry(&f.c, &pid).await;
+    assert_eq!((logged["ticket_gone"].as_bool(), logged["can_undo"].as_bool()), (Some(true), Some(false)), "{logged}");
+}

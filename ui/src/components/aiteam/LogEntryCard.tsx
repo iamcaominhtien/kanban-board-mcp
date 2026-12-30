@@ -7,10 +7,10 @@ import { extractError } from '../../api/extractError';
 import { personName } from '../assist/suggestionText';
 import { keptText, type Taken } from '../assist/useSuggestionAnswers';
 import { FocusButton } from './FocusButton';
-import { openRun } from './runLink';
 import { changeOf, fieldWords, gap, sentenceOf } from './logWords';
 import { clockTime, dayName, LogFace, Skeleton } from './logParts';
 
+const PUT_BACK = 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.';
 const RIGHT = 'You can read this project, not change it.';
 /** The kinds Board AI may carry out by itself, as "You allow …" names them. */
 const ALLOWED: Record<string, string> = {
@@ -37,6 +37,7 @@ interface Props {
   onSaid: (said: Said) => void;
   onClose: () => void;
   onOpenTicket: (ticketId: string) => void;
+  onOpenRun: (runId: string) => void;
   /** After an Undo, so that the list shows how the entry ended. */
   onChanged: () => void;
 }
@@ -137,13 +138,18 @@ function ticketsOf(entry: LogEntry): string[] {
   );
 }
 
-function factsOf(entry: OneEntry, you: string, onOpenTicket: (id: string) => void): Fact[] {
+interface Openers {
+  onOpenTicket: (ticketId: string) => void;
+  onOpenRun: (runId: string) => void;
+}
+
+function factsOf(entry: OneEntry, you: string, { onOpenTicket, onOpenRun }: Openers): Fact[] {
   const facts: Fact[] = [...saidFacts(entry), ...changedFacts(entry), ...decidedFacts(entry, you)];
   if (entry.runId) {
     const run = entry.runId;
     facts.push([
       'Run',
-      <button key="run" type="button" className="lg-link" onClick={() => openRun(run)}>
+      <button key="run" type="button" className="lg-link" onClick={() => onOpenRun(run)}>
         Open the run
       </button>,
     ]);
@@ -212,7 +218,7 @@ function useUndo(actionId: string | undefined, entryId: string, onSaid: (said: S
   const run = useMutation({
     mutationFn: (confirmed: boolean) => assistApi.boardUndo(actionId ?? '', confirmed),
     onSuccess: () => {
-      onSaid({ text: 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.', bad: false });
+      onSaid({ text: PUT_BACK, bad: false });
       void qc.invalidateQueries({ queryKey: ['ailog', 'entry', entryId] });
       onChanged();
     },
@@ -262,7 +268,8 @@ function Answer({ text, bad }: { text: string; bad: boolean }) {
 }
 
 /** The open entry, in the place of its line. */
-export function LogEntryCard({ entry, you, offline, said, onSaid, onClose, onOpenTicket, onChanged }: Props) {
+export function LogEntryCard(props: Props) {
+  const { entry, you, offline, said, onSaid, onClose, onOpenTicket, onOpenRun, onChanged } = props;
   const query = useLogEntry(entry.id);
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, run } = useUndo(full.actionId, entry.id, onSaid, onChanged);
@@ -278,7 +285,10 @@ export function LogEntryCard({ entry, you, offline, said, onSaid, onClose, onOpe
   }, [onClose]);
   const words = sentenceOf(full, you);
   const { who, did, face } = words;
-  const undoable = full.actionId && full.undoWhy !== 'already_undone' && !said?.kept;
+  // a change on a ticket that is gone cannot be put back
+  const undoable = full.actionId && full.undoWhy !== 'already_undone' && !full.ticketGone && !said?.kept;
+  // said again when the entry is opened later, or when somebody else put it back
+  const answer = said ?? (full.undoWhy === 'already_undone' ? { text: PUT_BACK, bad: false } : undefined);
   const undoRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   // once the answer is there the focus goes to "Undo" when it can be pressed, else to "Close"
@@ -320,9 +330,9 @@ export function LogEntryCard({ entry, you, offline, said, onSaid, onClose, onOpe
           </button>
         </span>
       </div>
-      <Facts list={factsOf(full, you, onOpenTicket)} />
+      <Facts list={factsOf(full, you, { onOpenTicket, onOpenRun })} />
       {full.undoWhy === 'no_right' ? <p className="lg-line">{RIGHT}</p> : null}
-      {said ? <Answer text={said.text} bad={said.bad} /> : null}
+      {answer ? <Answer text={answer.text} bad={answer.bad} /> : null}
       {ask ? (
         <fieldset className="lg-ask">
           <legend>Undo, and stop the team?</legend>

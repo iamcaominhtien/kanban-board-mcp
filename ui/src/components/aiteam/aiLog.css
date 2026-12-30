@@ -290,6 +290,13 @@
     animation: none;
   }
 }
+/* on a phone the page around the log gives its side room to it */
+@media (max-width: 500px) {
+  .at-root:has(> .lg) {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
 @container (max-width: 820px) {
   .lg-cols {
     grid-template-columns: minmax(0, 1fr);
@@ -311,9 +318,12 @@
     gap: 8px;
   }
   .lg-filters,
-  .lg-main,
   .lg-side {
     padding: 16px 14px;
+  }
+  /* the open entry needs the width: its values would break inside words */
+  .lg-main {
+    padding: 16px 8px;
   }
   .lg-line-btn {
     flex-wrap: wrap;
@@ -326,7 +336,7 @@
     margin-left: auto;
   }
   .lg-card {
-    padding: 16px 14px;
+    padding: 16px 12px;
   }
   .lg-count {
     margin-left: 0;

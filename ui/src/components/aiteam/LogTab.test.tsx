@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
-import type { LogEntry, OneEntry } from '../../api/aiLog';
+import { NOT_THE_PAGES_BEING_READ, logKeys, type LogEntry, type OneEntry } from '../../api/aiLog';
 import { LogTab } from './LogTab';
 
 const entry = (seq: number, patch: Partial<OneEntry> = {}): OneEntry => ({
@@ -309,5 +309,42 @@ describe('the Log tab', () => {
     await screen.findAllByTestId('log-line');
     await waitFor(() => expect(http.get).toHaveBeenCalledWith('/ai/log/aud_9'));
     expect(screen.queryByTestId('log-entry')).toBeNull();
+  });
+
+  it('says that an entry was put back when it is opened again, and offers no Undo', async () => {
+    const undone = { ...priority, ending: 'undone' as const, canUndo: false, undoWhy: 'already_undone' as const };
+    mount({ entries: [undone], full: undone });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    expect(await screen.findByText(/^Put back\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('offers no Undo on a ticket that is gone', async () => {
+    const gone = { ...priority, ticketGone: true, canUndo: false };
+    mount({ entries: [gone], full: gone });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    await screen.findByText('KAN-5 is not there any more. Its key stays here.');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('finds its filters and open entry again after a run was opened from it', async () => {
+    const run = entry(2, { runId: 'run_1' });
+    const first = mount({ entries: [run] });
+    fireEvent.change(await screen.findByLabelText('What'), { target: { value: 'runs' } });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the run' }));
+    first.unmount();
+    mount({ entries: [run] });
+    expect(await screen.findByTestId('log-entry')).toBeTruthy();
+    expect((screen.getByLabelText('What') as HTMLSelectElement).value).toBe('runs');
+  });
+
+  it('is left alone when everything is asked for again', async () => {
+    const client = new QueryClient();
+    client.setQueryData(logKeys.pages('p1', {}), 1);
+    client.setQueryData(logKeys.head('p1', {}), 1);
+    await client.invalidateQueries(NOT_THE_PAGES_BEING_READ);
+    expect(client.getQueryState(logKeys.pages('p1', {}))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(logKeys.head('p1', {}))?.isInvalidated).toBe(true);
   });
 });

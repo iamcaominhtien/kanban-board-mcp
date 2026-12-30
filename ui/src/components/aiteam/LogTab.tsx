@@ -5,6 +5,7 @@ import { useLogEntry, useLogHead, useLogPages, type LogCounts, type LogEntry, ty
 import { useOnline } from '../../hooks/useOnline';
 import { FocusButton } from './FocusButton';
 import { LogEntryCard, type Said } from './LogEntryCard';
+import { openRun } from './runLink';
 import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
 import { DAYS, WHOLE_KEY, dayValue, daysOf, rangeOf, readLogState, syncLogAddress, type Days } from './logAddress';
 import { clockTime, dayName, LogFace, Skeleton } from './logParts';
@@ -335,9 +336,13 @@ function DayList({ entries, you, open, onOpen, card }: DaysProps) {
   ));
 }
 
+/** What the tab showed when a run was opened from it, so that coming back finds it again. */
+const leftForARun = new Map<string, ReturnType<typeof readLogState>>();
+
 /** The tab: filters, the days, their entries and what the log does not hold. */
 export function LogTab({ projectId, onOpenTicket }: Props) {
-  const [start] = useState(() => readLogState(window.location.search));
+  const [start] = useState(() => leftForARun.get(projectId) ?? readLogState(window.location.search));
+  useEffect(() => void leftForARun.delete(projectId), [projectId]);
   const [filters, setFilters] = useState<LogFilters>(start.filters);
   const [open, setOpen] = useState<string | null>(start.entry);
   useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
@@ -389,6 +394,10 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
         setOpen(null);
       }}
       onOpenTicket={onOpenTicket}
+      onOpenRun={(runId) => {
+        leftForARun.set(projectId, { filters, entry: entry.id });
+        openRun(runId);
+      }}
       onChanged={reload}
     />
   );

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { resolveOrigin } from '../api/resolveOrigin';
+import { NOT_THE_PAGES_BEING_READ } from '../api/aiLog';
 import { applyAiEvent } from '../api/aiRunCache';
 import { createBatcher } from './invalidationBatcher';
 import { keysFor, topicsOf } from './invalidationTopics';
@@ -21,7 +22,7 @@ export function useSSEInvalidation() {
     // event a second) no more than once a second.
     const batcher = createBatcher((topics) => {
       const keys = keysFor(topics);
-      if (!keys) void queryClient.invalidateQueries();
+      if (!keys) void queryClient.invalidateQueries(NOT_THE_PAGES_BEING_READ);
       else keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
     });
     function handleMessage(event: MessageEvent<string>) {
@@ -37,7 +38,7 @@ export function useSSEInvalidation() {
         clearTimeout(retryTimeout);
         connect();
       } else {
-        queryClient.invalidateQueries();
+        queryClient.invalidateQueries(NOT_THE_PAGES_BEING_READ);
       }
     }
 
@@ -49,7 +50,7 @@ export function useSSEInvalidation() {
       // means a stale/wrong origin self-corrects instead of looping forever.
       const origin = resolveOrigin();
       es = new EventSource(`${origin}/events`);
-      queryClient.invalidateQueries();
+      queryClient.invalidateQueries(NOT_THE_PAGES_BEING_READ);
 
       es.onmessage = handleMessage;
 
