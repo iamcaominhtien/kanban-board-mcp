@@ -130,7 +130,7 @@ describe('what "How it goes" says', () => {
     expect(told(line({ checkin: lost }), NOW).note).toContain('did not reach it');
     const long = checkin({ state: 'not_needed', reason: 'not_live', askedAt: at(9, 30) });
     expect(told(line({ checkin: long }), NOW).note).toBeUndefined();
-    expect(told(line({ off: 'waits' }), NOW)).toMatchObject({ strong: true });
+    expect(told(line({ off: 'waits' }), NOW).note).toContain('Write it in a comment below.');
   });
 
   it('tells an ended run and an AI from outside as they are', () => {
@@ -142,7 +142,7 @@ describe('what "How it goes" says', () => {
     const outside = { label: 'Claude Code on a laptop', lastSeen: at(9, 59) };
     expect(told(line({ outside }), NOW)).toMatchObject({
       face: 'outside',
-      who: 'Claude Code on a laptop',
+      who: 'Your Claude Code on a laptop',
       words: 'last sign of life 1 minute ago.',
     });
   });
@@ -195,6 +195,34 @@ describe('the section', () => {
     render(<HowItGoes ticketId="KAN-1" />);
     const face = document.querySelector<HTMLElement>('.hig-ai > span');
     expect(face?.style.borderRadius).toBe('50%');
+  });
+
+  it.each([
+    ['the board knew', checkin({ state: 'not_needed' }), 'question'],
+    [
+      'the question got lost',
+      checkin({ state: 'not_needed', reason: 'not_live', askedAt: new Date().toISOString() }),
+      null,
+    ],
+  ] as const)('sets the note under the line apart from it: %s', (_what, latest, explains) => {
+    shown.line = line({ checkin: latest, explains });
+    render(<HowItGoes ticketId="KAN-1" />);
+    expect(document.querySelector('.hig-words > p + p')?.className).toBe('hig-under');
+  });
+
+  it.each([
+    ['offline', 'warn'],
+    ['failed', 'bad'],
+  ] as const)('marks the %s banner with a warning sign, without a class another screen styles', (what, tone) => {
+    shown.online = what !== 'offline';
+    shown.failed = what === 'failed';
+    render(<HowItGoes ticketId="KAN-1" />);
+    const banner = document.querySelector('.hig-note');
+    expect(banner?.classList.contains(`hig-${tone}`)).toBe(true);
+    // `is-warn` is a chip's class on the Ideas screen: it would squeeze the banner to one line of 21 px
+    expect(banner?.classList.contains(`is-${tone}`)).toBe(false);
+    expect(banner?.querySelector('svg')).not.toBeNull();
+    expect(banner?.querySelector('.hig-grow + .hig-link') !== null).toBe(what === 'failed');
   });
 
   it('leaves the focus where somebody is typing when a press fails', () => {

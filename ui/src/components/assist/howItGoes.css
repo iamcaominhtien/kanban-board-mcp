@@ -49,14 +49,9 @@
   flex-direction: column;
   gap: 6px;
 }
-.hig .hig-small {
-  font-size: 12px;
-}
-.hig .is-strong {
-  font-weight: 700;
-}
-.hig .hig-small.is-strong {
+.hig .hig-under {
   font-size: 14px;
+  font-weight: 700;
 }
 .hig-acts {
   display: flex;
@@ -94,12 +89,13 @@
 .hig-btn[aria-busy='true']::before {
   content: '';
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
   margin-right: 8px;
-  vertical-align: -1px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
+  vertical-align: -2px;
+  border: 2px solid #c7d2cb;
+  border-top-color: #2f6fb0;
   border-radius: 999px;
   animation: hig-spin 0.8s linear infinite;
 }
@@ -130,17 +126,29 @@
   font-weight: 700;
 }
 .hig .hig-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 8px 10px;
   border: 1px solid;
   border-radius: 8px;
   font-size: 12px;
 }
-.hig-note.is-warn {
+.hig-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.hig-grow {
+  flex: 1;
+  min-width: 0;
+}
+/* not `is-warn`: the Ideas screen styles that name for its chips */
+.hig-note.hig-warn {
   border-color: #f0dfa8;
   background: #fef3d9;
   color: #7a5a06;
 }
-.hig-note.is-bad {
+.hig-note.hig-bad {
   border-color: #f0c4b8;
   background: #fdece8;
   color: #a5321e;
@@ -155,7 +163,17 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.hig-note .hig-link {
+  flex-shrink: 0;
+  padding: 0 4px;
+}
 @media (max-width: 820px) {
+  .hig .hig-note {
+    align-items: center;
+  }
+  .hig-note .hig-link {
+    min-height: 44px;
+  }
   .hig-btn {
     min-height: 44px;
   }

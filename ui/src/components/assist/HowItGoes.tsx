@@ -9,6 +9,7 @@ import boardAiFace from '../../assets/boardai_work.webp';
 import { useOnline } from '../../hooks/useOnline';
 import type { CheckinLine } from '../../types/assist';
 import { AiAvatar } from '../ai/aiUi';
+import { LineIcon } from '../ui/LineIcon';
 import { clockText } from './roundText';
 import { teamName } from './suggestionText';
 import './howItGoes.css';
@@ -30,8 +31,6 @@ export interface Told {
   when: string;
   words: string;
   note?: string;
-  /** The note asks the person for something. */
-  strong?: boolean;
 }
 
 const clock = (iso: string | null | undefined) => (iso ? clockText(new Date(iso)) : '');
@@ -87,7 +86,7 @@ function noAnswer(line: CheckinLine, askedAt: string): Told {
 export function told(line: CheckinLine, now: Date): Told {
   if (line.outside) {
     const words = `last sign of life ${minutes(minutesSince(line.outside.lastSeen, now))} ago.`;
-    return { face: 'outside', who: line.outside.label, when: clock(line.outside.lastSeen), words };
+    return { face: 'outside', who: `Your ${line.outside.label}`, when: clock(line.outside.lastSeen), words };
   }
   const who = teamName(line.team ?? '');
   if (!going(line)) return { face: 'team', who, when: clock(line.run?.endedAt), words: ended(line) };
@@ -96,7 +95,7 @@ export function told(line: CheckinLine, now: Date): Told {
   const knows = latest?.state === 'not_needed' ? known(line, now) : null;
   if (knows) return { face: 'team', who, when: 'now', words: knows, note: KNEW };
   const heard: Told = { face: 'team', who, ...lastHeard(line) };
-  if (line.off === 'waits') return { ...heard, note: WAITS, strong: true };
+  if (line.off === 'waits') return { ...heard, note: WAITS };
   const lost = latest?.reason === 'not_live' && minutesSince(latest.askedAt, now) < NOT_LIVE_MINUTES;
   return lost ? { ...heard, note: NOT_LIVE } : heard;
 }
@@ -163,13 +162,17 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
   return (
     <section className="hig" aria-label="How it goes" data-testid="how-it-goes">
       {!online && (
-        <p className="hig-note is-warn">
-          Not connected. This is what the board last said, at {clockText(new Date(dataUpdatedAt))}.
+        <p className="hig-note hig-warn">
+          <LineIcon name="warning" size={13} />
+          <span className="hig-grow">
+            Not connected. This is what the board last said, at {clockText(new Date(dataUpdatedAt))}.
+          </span>
         </p>
       )}
       {ask.isError && (
-        <p className="hig-note is-bad" role="alert">
-          Couldn&apos;t ask the team. Nothing was changed.{' '}
+        <p className="hig-note hig-bad" role="alert">
+          <LineIcon name="warning" size={13} />
+          <span className="hig-grow">Couldn&apos;t ask the team. Nothing was changed.</span>
           <button
             ref={takeFocus}
             type="button"
@@ -194,7 +197,7 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
             </b>{' '}
             {said.words}
           </p>
-          {said.note && <p className={said.strong ? 'hig-small is-strong' : 'hig-small'}>{said.note}</p>}
+          {said.note && <p className="hig-under">{said.note}</p>}
         </div>
       </div>
       <div className="hig-acts">
