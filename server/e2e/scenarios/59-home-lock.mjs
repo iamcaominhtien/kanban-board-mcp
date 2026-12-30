@@ -25,10 +25,7 @@ export default {
       }
       await later.waitFor({ state: 'hidden' });
       await button('Settings, Home and lock screen').click();
-      await p
-        .getByRole('dialog', { name: 'Settings, Home & lock screen' })
-        .getByRole('button', { name: /^Lock screen: / })
-        .click();
+      await p.getByRole('dialog', { name: 'Settings, Home & lock screen' }).getByRole('button', { name: /^Lock screen: / }).click();
       await dialog.waitFor();
     };
     const lock = async () => {
@@ -43,24 +40,12 @@ export default {
         const seen = new MutationObserver(() => {
           held ||= document.documentElement.outerHTML.includes(title);
         });
-        seen.observe(document.documentElement, {
-          childList: true,
-          subtree: true,
-          characterData: true,
-          attributes: true,
-        });
+        seen.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
         const file = await window.renderLockImage(2560, 1080);
         seen.disconnect();
         const image = await createImageBitmap(file);
         const bytes = new TextDecoder('latin1').decode(await file.arrayBuffer());
-        return {
-          name: file.name,
-          type: file.type,
-          width: image.width,
-          height: image.height,
-          held,
-          named: bytes.includes(title),
-        };
+        return { name: file.name, type: file.type, width: image.width, height: image.height, held, named: bytes.includes(title) };
       }, TITLE);
     const must = (ok, what) => {
       if (!ok) throw new Error(what);
