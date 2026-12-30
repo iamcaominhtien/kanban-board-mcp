@@ -10,6 +10,8 @@ export type Tone = 'waits' | 'running' | 'own' | 'failed' | 'idle' | 'review' | 
 export interface CardView {
   key: string;
   title: string;
+  /** Set where a half card says something else than a whole one: the lock screen with titles hidden. */
+  halfTitle?: string;
   tone: Tone;
   /** `FE`, `BE`, `CC` or a person's initials. */
   who: string;
@@ -26,6 +28,12 @@ export interface CardView {
   startedAt: string | null;
   /** The character on the card; `null` without a run. */
   cast: { role: string; color: string | null; state: CastState } | null;
+  /** The lock screen under a question: a half card that waits has no line saying so. */
+  unsaid?: boolean;
+  /** The lock screen under a question: a finished card has a tick where its person stands. */
+  tick?: boolean;
+  /** The lock screen with titles hidden: a half card keeps its second line beside a character too. */
+  told?: boolean;
 }
 
 const TEAM_BADGES: Record<string, string> = { 'Frontend team': 'FE', 'Backend team': 'BE' };
@@ -110,7 +118,7 @@ export function stepLine(card: CardView, now: number): string {
 
 /** The second line of a half card: one that waits has no line under its title, so it says it where the key stands. */
 export function secondLine(card: CardView, whole: boolean): string {
-  return card.tone === 'waits' && !whole ? WAITS : card.sub;
+  return card.tone === 'waits' && !whole && !card.unsaid ? WAITS : card.sub;
 }
 
 /** What a screen reader hears for a card. */

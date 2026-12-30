@@ -1,6 +1,7 @@
 /** One ticket on the board, half or whole (`design/detail/desk.js`, `BoardRules`). */
 import { Fragment } from 'react';
 import type { CardCall } from './call/useCall';
+import { Tile } from './Tile';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
 import { useCast } from './characters/stage';
@@ -54,19 +55,25 @@ function Whole({ card, now }: { card: CardView; now: number }) {
   );
 }
 
-function Half({ card }: { card: CardView }) {
+function Half({ card, locked }: { card: CardView; locked: boolean }) {
   let second = secondLine(card, false);
   // a face says who runs; what is asked of the person stays
-  if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
+  if (card.cast && !card.told && (card.tone === 'running' || card.tone === 'own')) second = '';
   const running = card.tone === 'running' || card.tone === 'own';
   return (
     <>
       <span className="tk-words">
-        <span className={second ? 'tt' : 'tt tt-two'}>{card.title}</span>
+        <span className={second ? 'tt' : 'tt tt-two'}>{card.halfTitle ?? card.title}</span>
         {second && <span className="ts">{second}</span>}
       </span>
-      {card.who && !card.cast && (
-        <span className={`dc dc-${card.who}`} title={card.whoName} aria-hidden="true">
+      {card.tick && (
+        <svg className="lock-tick" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11" />
+          <path d="M7 12.5l3.4 3.4L17 9" />
+        </svg>
+      )}
+      {card.who && !card.cast && !card.tick && (
+        <span className={`dc dc-${card.who}`} title={locked ? undefined : card.whoName} aria-hidden="true">
           {card.who === 'CC' ? '>_' : card.who}
         </span>
       )}
@@ -92,6 +99,8 @@ export interface CardProps {
   onOpen: (key: string) => void;
   /** No room on the right: the words on pointing open to the left. */
   tipLeft?: boolean;
+  /** The lock screen: the card is a picture, nothing opens and nothing is said on pointing. */
+  locked?: boolean;
 }
 
 /**
@@ -115,9 +124,11 @@ function shapeOf(whole: boolean, cast: boolean, tipLeft: boolean, tagged: boolea
 }
 
 /** A card at `x`, `y`; a click opens its ticket in the app. */
-export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
+export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false, locked = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
-  const call = useCast().calls?.get(card.key);
+  const { calls } = useCast();
+  // the lock screen calls nobody, also where it is drawn inside Home, as its preview in Settings is
+  const call = locked ? undefined : calls?.get(card.key);
   const { cast, team, state, card: shown } = shownOn(card, call);
   const who = cast ? nameOf(cast.role, team, state) : undefined;
   const label = cardLabel(card, whole);
@@ -126,8 +137,8 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
   const shape = shapeOf(whole, Boolean(cast), tipLeft, Boolean(call?.tag));
   const spoken = said ? `${label}. ${said}` : label;
   return (
-    <button
-      type="button"
+    <Tile
+      locked={locked}
       className={`tk${tone}${shape}`}
       style={{ left: x, top: y }}
       data-key={card.key}
@@ -138,7 +149,7 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
-      {whole ? <Whole card={shown} now={now} /> : <Half card={shown} />}
+      {whole ? <Whole card={shown} now={now} /> : <Half card={shown} locked={locked} />}
       {cast && (
         <Character
           role={cast.role}
@@ -154,11 +165,11 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
           {call.tag}
         </span>
       )}
-      {who && (
+      {who && !locked && (
         <span className="cast-tip" aria-hidden="true">
           {who}
         </span>
       )}
-    </button>
+    </Tile>
   );
 }

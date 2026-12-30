@@ -1,6 +1,7 @@
 /**
- * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. A setting of a later piece
- * is not shown until that piece is there: Background (B16), the lock screen (B11) and gathering icons (B15).
+ * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. "Lock screen" opens
+ * a panel of its own. A setting of a later piece is not shown until that piece is there: Background (B16) and
+ * gathering icons (B15).
  */
 import { useEffect, useRef, useState } from 'react';
 import '../layouts/layouts.css';
@@ -12,6 +13,11 @@ import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
 import { Choice, Row, Switch, type Option } from './controls';
 import { ComputerRows } from './ComputerRows';
+import { keepInside } from './keys';
+import type { Box } from '../layout';
+import { LockSettings } from '../lock/LockSettings';
+import { readLock } from '../lock/prefs';
+import type { HomeSnapshot } from '../types';
 
 const MOVEMENT_WORDS: Record<Movement, string> = { full: 'Full', calm: 'Calm', still: 'Still' };
 
@@ -34,6 +40,8 @@ export interface SettingsPanelProps {
   unreadable: boolean;
   onRead: () => void;
   onDone: () => void;
+  /** What the panel of the lock screen draws its preview from. */
+  lock: { box: Box; snapshot: HomeSnapshot | null; now: number; off: boolean };
 }
 
 const NOT_SAVED = "Couldn't save. The setting is as it was.";
@@ -51,29 +59,34 @@ function useNote() {
   return { note, setNote };
 }
 
-/** Tab goes round the panel's controls: nothing behind a modal panel is reached. */
-function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
-  const all = [...(panel?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
-  const [first, last] = [all[0], all[all.length - 1]];
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
-  // from the panel itself, or the page, Tab goes to its first or last control too
-  if (at >= 0 && all[at] !== (e.shiftKey ? first : last)) return;
-  e.preventDefault();
-  (e.shiftKey ? last : first)?.focus();
+/** The panel behind the gear; the lock screen's own panel takes its place while it is open. */
+export function SettingsPanel(props: SettingsPanelProps) {
+  const [lock, setLock] = useState<'closed' | 'open' | 'left'>('closed');
+  if (lock === 'open') {
+    return (
+      <LockSettings {...props.lock} settings={props.settings} change={props.change} onDone={() => setLock('left')} />
+    );
+  }
+  return <Rows {...props} fromLock={lock === 'left'} onLock={() => setLock('open')} />;
 }
 
-/** The panel behind the gear. */
-export function SettingsPanel(props: SettingsPanelProps) {
+type RowsProps = SettingsPanelProps & { fromLock: boolean; onLock: () => void };
+
+const LOCK_WORDS = { board: 'Board', numbers: 'Numbers', picture: 'Picture' };
+
+function Rows(props: RowsProps) {
   const { settings, change, projects, unreadable, onRead, onDone } = props;
   const root = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
+  const lockRow = useRef<HTMLButtonElement>(null);
   useLeave(root);
   const { note, setNote } = useNote();
   // "Try again" is what there is to do while the settings cannot be read
   useEffect(() => {
-    (again.current ?? done.current)?.focus();
-  }, [unreadable]);
+    const opened = props.fromLock ? lockRow.current : null;
+    (again.current ?? opened ?? done.current)?.focus();
+  }, [unreadable, props.fromLock]);
 
   /** Stores `part`; when that fails the control goes back to what it showed. */
   const save = (part: Partial<HomeSettings>) => {
@@ -141,6 +154,18 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 options={MOVEMENTS.map((value) => ({ value, words: MOVEMENT_WORDS[value] }))}
                 onChoose={(movement) => save({ movement })}
               />
+            </Row>
+            <Row name="Lock screen" help="What it shows while the computer is locked.">
+              <button
+                ref={lockRow}
+                type="button"
+                className="sel"
+                // the value alone would not say what the button opens
+                aria-label={`Lock screen: ${LOCK_WORDS[readLock(settings.lock).show]}`}
+                onClick={props.onLock}
+              >
+                <span>{LOCK_WORDS[readLock(settings.lock).show]}</span>
+              </button>
             </Row>
             <h3 className="panel-h">Active board</h3>
             <Row name="Project at start" help="Separate from the project open in the app.">

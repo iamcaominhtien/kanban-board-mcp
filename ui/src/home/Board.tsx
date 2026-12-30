@@ -1,13 +1,14 @@
 /** The columns of the board: a head and the cards that fit above the shelf. */
 import { useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
+import { Tile } from './Tile';
 import { MOVERS } from './characters/cast';
 import { changedAt, shownState, useCast, type Cast } from './characters/stage';
 import { cardOf, fill, staying, type CardView } from './cards';
 import { columnAt, floorOf, GAP, HALF, CELL, shownColumns, type Box } from './layout';
 import { endMoves, fadeContent, fadeRows, hasMoved, playMoves, type Spots } from './moves';
 import { reducedMotion } from './motion';
-import type { HomeColumn, Status } from './types';
+import type { HomeColumn, HomeTicket, Status } from './types';
 
 /** The columns a board has before its first answer. */
 const EMPTY: HomeColumn[] = (
@@ -37,6 +38,10 @@ export interface BoardProps {
   question?: string;
   /** Home stands still: the new board is there at once. */
   still?: boolean;
+  /** The lock screen: the board is a picture to look at. */
+  locked?: boolean;
+  /** Changes what a card says, for the lock screen. */
+  words?: (card: CardView, ticket: HomeTicket) => CardView;
 }
 
 /** What a head counts: the tickets of the period, and "5 of 18" when not all of them are on screen. */
@@ -92,10 +97,17 @@ function dressed(card: CardView, cast: Cast): CardView {
 }
 
 /** The columns on screen with the room each has, and which cards keep a whole one. */
-export function laidOut(box: Box, list: HomeColumn[], rows: number, reviews: ReadonlySet<string>, cast: Cast) {
+export function laidOut(
+  box: Box,
+  list: HomeColumn[],
+  rows: number,
+  reviews: ReadonlySet<string>,
+  cast: Cast,
+  words: BoardProps['words'] = (card) => card,
+) {
   const drawn = shownColumns(box, list).map((column, i) => ({
     column,
-    cards: column.tickets.map((t) => dressed(cardOf(t, reviews), cast)),
+    cards: column.tickets.map((t) => dressed(words(cardOf(t, reviews), t), cast)),
     floor: floorOf(box, i, rows),
     room: floorOf(box, i, rows) - columnAt(box, i).cards,
     status: column.status,
@@ -106,7 +118,7 @@ export function laidOut(box: Box, list: HomeColumn[], rows: number, reviews: Rea
 /** How far the words on pointing reach past a card: the space beside it and their widest (`tokens.css`). */
 const TIP_REACH = 14 + 280;
 
-interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still' | 'reviews'> {
+interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still' | 'reviews' | 'words'> {
   column: HomeColumn;
   cards: CardView[];
   stay: ReadonlySet<string>;
@@ -116,17 +128,19 @@ interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' |
 }
 
 /** A head and the cards under it. */
-function Column({ box, column, cards, stay, index, floor, state, now, off, onOpenTicket, onOpenColumn }: ColumnProps) {
+function Column(props: ColumnProps) {
+  const { box, column, cards, stay, index, floor, state, now, off, onOpenTicket, onOpenColumn, locked } = props;
   const at = columnAt(box, index);
   // an upright window has two rows of columns, so the side follows the place and not the column's number
   const tipLeft = at.x + CELL * 2 + GAP + TIP_REACH > box.width;
-  const shown = fill(cards, floor - at.cards, column.status, stay);
+  // a locked board is a picture: no card is kept whole for having just moved, so the upper ones stay whole
+  const shown = fill(cards, floor - at.cards, column.status, locked ? undefined : stay);
   const count = state === 'ready' ? countOf(column.total, shown.length) : '';
   let y = at.cards;
   return (
     <section aria-label={column.name}>
-      <button
-        type="button"
+      <Tile
+        locked={locked}
         className="col-head"
         style={{ left: at.x, top: at.head }}
         aria-label={count ? `${column.name}, ${count}` : column.name}
@@ -136,7 +150,7 @@ function Column({ box, column, cards, stay, index, floor, state, now, off, onOpe
         <b>{column.name}</b>
         <span>{count}</span>
         <i className={`bar-${column.status}`} aria-hidden="true" />
-      </button>
+      </Tile>
       {state === 'loading' && <div className="tk tk-skel" style={{ left: at.x, top: at.cards }} aria-hidden="true" />}
       {shown.map(([card, whole]) => {
         const top = y;
@@ -152,6 +166,7 @@ function Column({ box, column, cards, stay, index, floor, state, now, off, onOpe
             off={off}
             onOpen={onOpenTicket}
             tipLeft={tipLeft}
+            locked={locked}
           />
         );
       })}
@@ -160,11 +175,11 @@ function Column({ box, column, cards, stay, index, floor, state, now, off, onOpe
 }
 
 /** The board. */
-export function Board({ box, columns, rows, reviews, question = '', still = false, ...props }: BoardProps) {
+export function Board({ box, columns, rows, reviews, question = '', still = false, words, ...props }: BoardProps) {
   const root = useMoves(box, rows, question, still);
   const cast = useCast();
   const list = props.state === 'ready' ? columns : EMPTY;
-  const { drawn, stay } = laidOut(box, list, rows, reviews, cast);
+  const { drawn, stay } = laidOut(box, list, rows, reviews, cast, words);
   return (
     <div ref={root}>
       {drawn.map(({ column, cards, floor }, i) => (

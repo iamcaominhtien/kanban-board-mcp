@@ -39,6 +39,8 @@ export interface CharacterProps {
   subject?: string;
   /** It says who it is by itself. Without it the picture is hidden: what it stands on says it. */
   spoken?: boolean;
+  /** `false` leaves out what pointing at a spoken one would say: on a lock screen nothing answers the pointer. */
+  tip?: boolean;
   className?: string;
   style?: CSSProperties;
   /** For one that calls: drawn large, it changes its picture at once and its sheets are let go with it. */
@@ -282,12 +284,12 @@ function Body({ figure, url }: { figure: Figure; url: string }) {
 
 /** A character; see the module's words. */
 export function Character(props: CharacterProps) {
-  const { size, subject, spoken, className = '', style } = props;
+  const { size, subject, spoken, tip = true, className = '', style } = props;
   const figure = useFigure(props);
   const { said, url } = figure;
   const shared = {
     // on a card the card's own label says it
-    title: spoken ? said : undefined,
+    title: spoken && tip ? said : undefined,
     style: { '--cast-size': `${size}px`, ...style } as CSSProperties,
     ...(spoken ? { role: 'img', 'aria-label': said } : { 'aria-hidden': true }),
   };

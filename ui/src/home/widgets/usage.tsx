@@ -1,9 +1,10 @@
 /** "Claude usage": how much of the 5 hours and of the week is used, as the last AI run reported it. */
+import { useContext } from 'react';
 import type { HomeUsage } from '../types';
 import { age, when } from './format';
 import { MOON_SMALL, moon } from './shelfArt';
 import type { WidgetProps } from './types';
-import { Art, Frame, Head } from './Widget';
+import { Art, Frame, Head, SavedContext } from './Widget';
 
 /** A reading older than this says when it was taken. */
 const OLD_MS = 3_600_000;
@@ -35,13 +36,13 @@ const lastUsed = (usage: readonly HomeUsage[]) =>
   [...usage].sort((a, b) => Date.parse(b.readAt) - Date.parse(a.readAt));
 
 /** What stands before "week 41%": when it opens, or opened, or was read; with two accounts, whose it is. */
-function note(shown: HomeUsage, accounts: number, now: number): string | null {
+function note(shown: HomeUsage, accounts: number, now: number, saved: boolean): string | null {
   // with two accounts, whose reading it is stands before what is odd about it
   const old = now - Date.parse(shown.readAt) > OLD_MS;
   const name = cutName(shown.account, shown.openedAt || old ? SHORT_NAME_WIDTH : NAME_WIDTH);
   const whose = accounts > 1 ? `${name}, ` : '';
   if (shown.openedAt) return `${whose}opened again ${when(shown.openedAt, now)}`;
-  if (old) return `${whose}read ${age(shown.readAt, now)} ago`;
+  if (old) return saved ? `${whose}read ${when(shown.readAt, now)}` : `${whose}read ${age(shown.readAt, now)} ago`;
   if (accounts > 1) return name;
   const resets = shown.fiveHour?.resetsAt;
   return resets ? `opens ${when(resets, now)}` : null;
@@ -52,6 +53,7 @@ const sentence = (u: HomeUsage) =>
 
 /** The 5 hours and the week of the account used last; the others are in the tooltip. */
 export function ClaudeUsage(props: WidgetProps) {
+  const saved = useContext(SavedContext);
   const [shown, ...others] = lastUsed(props.snapshot?.usage ?? []);
   const five = shown?.fiveHour;
   const used = percent(five?.used ?? 0);
@@ -76,7 +78,7 @@ export function ClaudeUsage(props: WidgetProps) {
         <Art size="1x1">{moon(used, MOON_SMALL)}</Art>
         <Head>Claude</Head>
         <span className="wg-n n-42 wg-pct">{used}%</span>
-        {note(shown, 1, props.now) && <span className="wg-s low">{note(shown, 1, props.now)}</span>}
+        {note(shown, 1, props.now, saved) && <span className="wg-s low">{note(shown, 1, props.now, saved)}</span>}
       </>
     );
   } else if (shown && five) {
@@ -86,7 +88,7 @@ export function ClaudeUsage(props: WidgetProps) {
         <Head>Claude, 5 hours</Head>
         <span className="wg-n n-56 up-14">{used}%</span>
         <span className="wg-s wg-note low">
-          {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
+          {[note(shown, others.length + 1, props.now, saved), week].filter(Boolean).join(', ')}
         </span>
         {rest && <span className="sr">{rest}</span>}
       </>
