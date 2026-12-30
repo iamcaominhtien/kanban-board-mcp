@@ -28,6 +28,11 @@ export class Session {
     this.uploadsRoot = server.dirs.uploads;
   }
 
+  /** `handler` for `route()`, kept from ending the run: what it throws fails the step instead (see route.mjs). */
+  guard(handler) {
+    return guarded(handler, (e) => this.routeErrors.push(e));
+  }
+
   async open() {
     this.context = await this.browser.newContext({
       // a scenario may pick its own size (`viewport: { width, height }` on the scenario object); the default stays 1440x900
@@ -46,7 +51,7 @@ export class Session {
       // The Rust server answers a route it does not serve yet with the UI's index.html (200). The UI crashes on that
       // (it expects JSON). To see what the rest of the screen does, such an answer is turned into a 404 for the page;
       // the exchange is still recorded and marked as `spa` (reported once in diff.md, not per step).
-      await this.context.route((u) => u.origin === new URL(this.server.base).origin && !/\/events$|\.(?:js|css|png|svg|woff2?)$/.test(u.pathname), guarded(async (route) => {
+      await this.context.route((u) => u.origin === new URL(this.server.base).origin && !/\/events$|\.(?:js|css|png|svg|woff2?)$/.test(u.pathname), this.guard(async (route) => {
         const req = route.request();
         // only reads are looked at: re-sending a request body through the route would corrupt multipart uploads
         if (req.method() !== 'GET' || !['fetch', 'xhr'].includes(req.resourceType()) || /event-stream/.test(req.headers()['accept'] || '')) return route.continue();
@@ -57,7 +62,7 @@ export class Session {
           return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'x-e2e-spa-fallback': '1' }, body: '{"detail":"Not Found"}' });
         }
         return route.fulfill({ response: res });
-      }, (e) => this.routeErrors.push(e)));
+      }));
     }
     this.page = await this.newPage();
     return this;

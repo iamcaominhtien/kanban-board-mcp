@@ -585,10 +585,10 @@ export default {
     await s.step('Promote from the idea page: carried items, the not-fully-tested check, one ticket with two sub-tickets', async () => {
       await p.getByRole('tab', { name: 'Page', exact: true }).click().catch(() => {});
       // the AI of this step is a stand-in answer; 34 drives the real route with the fake CLI
-      await p.route('**/api/idea-ai/status*', async (r) => {
+      await p.route('**/api/idea-ai/status*', s.guard(async (r) => {
         const res = await r.fetch();
         await r.fulfill({ response: res, json: { ...(await res.json()), state: 'on', member: 'Idea AI' } });
-      });
+      }));
       await p.route('**/api/idea-ai/prepare-ticket', (r) => r.fulfill({ json: {
         title: '', description: '', acceptance_criteria: [], sub_tickets: ['Profile the board', 'Cache the images'], member: 'Idea AI',
       } }));
