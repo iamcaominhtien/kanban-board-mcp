@@ -21,6 +21,7 @@ use super::states::{ReleaseState, TicketState};
 use super::{Asker, Error, RunEnd, add, driving, for_change, git, release_row};
 use crate::checks::{self, Verdict};
 use crate::timeline::ACTIVE;
+use crate::worktrees::Fine;
 
 /// What starts the run that tries the whole release (`ai_run.trigger`).
 pub const STARTS_PASS: &str = "last_pass";
@@ -75,6 +76,20 @@ pub(crate) struct LastLook {
     pub shown: BTreeMap<String, String>,
     /// The ticket of the note "First part is ready to look at"; `None` until it is sent.
     pub first_part: Option<String>,
+    /// The files the last Go was held back for, while a person can still call them fine.
+    pub held: Option<HeldBack>,
+    /// The files a person called fine at Go, with what they held then.
+    pub fine: Vec<Fine>,
+}
+
+/// The files a Go was held back for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct HeldBack {
+    /// The sentence that named them to the person.
+    pub said: String,
+    /// The files as they were when the sentence was said.
+    pub files: Vec<Fine>,
 }
 
 /// How far a pass is.
@@ -1237,6 +1252,7 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
         "pictures": pictures,
         "after_pass": after,
         "failed": look.failed,
+        "held": look.held.as_ref().filter(|_| seen.state == ReleaseState::Ready).map(|held| &held.said),
         "closed_pr": look.closed_pr.filter(|_| seen.state == ReleaseState::Ready),
         "ci": if seen.state == ReleaseState::HandedOver { look.ci.clone() } else { Vec::new() },
         "sent": look.sent.as_ref().filter(|_| done),

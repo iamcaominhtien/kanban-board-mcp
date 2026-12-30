@@ -14,6 +14,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kb_board::tickets::releases as board;
+use kb_board::tickets::{NewWorkLog, add_work_log};
 use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
 use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -21,6 +22,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use super::git::{self, Left, Stopped, named};
+use super::last_look::HeldBack;
 use super::lock;
 use super::rows::{self, Accept, Change, Note, Why, Works, active_runs, folder, note_of};
 use super::states::{ReleaseEvent, ReleaseState, TicketEvent, TicketState, next_release, next_ticket};
@@ -574,6 +576,28 @@ pub async fn accept(key: &str, ticket_id: &str, by: &str, reason: &str) -> Resul
     ask_to_join(key, ticket_id, by, Some(reason)).await.map(|_| ())
 }
 
+/// Writes on a ticket who said that the files `paths` are fine: in its Activity and in its work log.
+pub(super) async fn note_who_called_fine(ticket_id: &str, by: &str, paths: &str) -> Result<(), Error> {
+    let other = |e: kb_board::tickets::Error| Error::Other(e.to_string());
+    let field = format!("Held files, fine by {by}");
+    kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", paths)
+        .await
+        .map_err(other)?;
+    let note = format!("{by} looked at {paths} and said they are fine to push.");
+    let entry = NewWorkLog {
+        author: by,
+        role: "Other",
+        note: &note,
+        kind: "resolved",
+        pinned: false,
+        attachments: None,
+        linked_branch: None,
+        linked_test_case: None,
+    };
+    add_work_log(&database::session(), ticket_id, entry).await.map_err(other)?;
+    Ok(())
+}
+
 /// Looks whether the ticket can join, writes the word of a person down and begins the try.
 async fn ask_to_join(
     key: &str,
@@ -619,7 +643,7 @@ async fn ask_to_join(
                 "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
             );
         }
-        let fine = shown_and_held(&change.session, &release, ticket_id, &note_of(&row)).await?;
+        let fine = shown_and_held(place.state, &note_of(&row));
         let accept = Accept {
             by: by.to_string(),
             reason: kb_base::secrets::redact(reason),
@@ -633,11 +657,7 @@ async fn ask_to_join(
         })?;
         change.save().await?;
         if !paths.is_empty() {
-            let field = format!("Held files, fine by {by}");
-            let to = paths.join(", ");
-            kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", &to)
-                .await
-                .map_err(|e| Error::Other(e.to_string()))?;
+            note_who_called_fine(ticket_id, by, &paths.join(", ")).await?;
         }
         // what they would say does not matter any more
         checks::stop_all(ticket_id, by).await?;
@@ -650,29 +670,14 @@ async fn ask_to_join(
     Ok(begin(key.to_string(), ticket_id.to_string()))
 }
 
-/// The files that hold the ticket's branch back and that its row has named, so that the accept of a person is their
-/// word that these are fine. None while the row has not named them: the try then does, and the next accept is for them.
-async fn shown_and_held(
-    session: &Session,
-    release: &release::Model,
-    ticket_id: &str,
-    note: &Note,
-) -> Result<Vec<worktrees::Fine>, Error> {
-    let Some(tree) = folder(session, ticket_id).await? else { return Ok(Vec::new()) };
-    let Some(head) = git::tip(&tree.repo, &tree.branch).await? else { return Ok(Vec::new()) };
-    let base = release.base_branch.as_str();
-    let pushed = format!("origin/{base}");
-    let not = [release.branch.as_str(), base, &pushed];
-    let found = worktrees::in_history(&tree.repo, &head, &not).await?;
-    let found = worktrees::not_said_fine(&tree.repo, &head, &not, found, &note.fine).await?;
-    if found.is_empty() || !worktrees::all_named(&found) {
-        return Ok(Vec::new());
-    }
-    let sentence = worktrees::in_commits(&found);
-    if !note.missing.iter().chain([&note.text]).any(|line| line.contains(&sentence)) {
-        return Ok(Vec::new());
-    }
-    Ok(worktrees::looked_at(&tree.repo, &head, &not, &found).await?)
+/// The files that the row has named as holding the ticket back, as they were when it did, so that the accept of a
+/// person is their word for these. None while the row does not show them: the try then does, and the next accept is for
+/// them. A ticket that is being checked shows none.
+fn shown_and_held(state: TicketState, note: &Note) -> Vec<worktrees::Fine> {
+    let Some(named) = &note.named else { return Vec::new() };
+    let shows = |line: &String| line.contains(&named.said);
+    let shown = state != TicketState::Checking && note.missing.iter().chain([&note.text]).any(shows);
+    if shown { named.files.clone() } else { Vec::new() }
 }
 
 /// The sentence about files that both branches change.
@@ -908,7 +913,18 @@ impl Try {
         let fine = rows.iter().find(|row| row.ticket_id == self.ticket.id).map(|row| note_of(row).fine);
         let fine = fine.unwrap_or_default();
         let found = worktrees::not_said_fine(&self.tree.repo, head, &not, found, &fine).await?;
-        if found.is_empty() { Ok(()) } else { self.send_back(worktrees::in_commits(&found)) }
+        if found.is_empty() {
+            return Ok(());
+        }
+        let said = worktrees::in_commits(&found);
+        if worktrees::all_named(&found) {
+            let files = worktrees::looked_at(&self.tree.repo, head, &not, &found).await?;
+            let named = HeldBack { said: said.clone(), files };
+            let mut change = Change::open(&self.release.ticket_id).await?;
+            change.note(&self.ticket.id, false, |note| note.named = Some(named))?;
+            change.save().await?;
+        }
+        self.send_back(said)
     }
 
     /// Ends the try when `head`, the commit of the ticket's branch, is not the one a person accepted: the word was for the

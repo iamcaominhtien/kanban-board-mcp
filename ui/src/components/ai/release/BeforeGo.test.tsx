@@ -614,3 +614,26 @@ describe('the words of "Not yet"', () => {
     expect(field().value).toBe('The filter is gone on a phone.');
   });
 });
+
+describe('a Go that is held back for its files', () => {
+  const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login).';
+
+  it('names them by the Go button, and a person accepts them in a window that says what that means', async () => {
+    show(ready({ held }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    expect(screen.getByRole('dialog', { name: 'Accept these files anyway?' }).textContent).toContain(
+      'Accepting also says you looked at these files and they are fine to push.',
+    );
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    await waitFor(() => expect(posted('go/files-fine')).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await shows('Accepted. Press Go to send it.');
+  });
+
+  it('offers nothing to a person who may only read', async () => {
+    show(ready({ held, canChange: false }));
+    await shows(`Not sent. ${held}`);
+    expect(screen.queryByRole('button', { name: 'Accept anyway' })).toBeNull();
+  });
+});

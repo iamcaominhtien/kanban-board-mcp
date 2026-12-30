@@ -164,6 +164,20 @@ async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
     as_run.post(&join, body.clone()).await.assert_status(403);
     common::exec(server, "UPDATE ai_run SET state = 'done' WHERE id = ?", &[json!(run_id)]).await;
 
+    // what is committed after the row named the file is not covered by the word
+    let release_folder = o.folder();
+    let listed = git(&b.repo, &["worktree", "list", "--porcelain"]);
+    let tree = listed
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|path| path.join(".env").exists() && *path != release_folder)
+        .expect("the folder of the ticket");
+    std::fs::write(tree.join(".env"), "PASSWORD=swapped\n").expect("file");
+    git(&tree, &["add", "-f", ".env"]);
+    git(&tree, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "another"]);
+    b.f.c.post(&join, body.clone()).await.assert_status(409);
+
     let joined = b.f.c.post(&join, body).await;
     assert!(joined.status < 300, "{}", joined.text());
     until(40, async || b.state(0).await == "in").await;
@@ -173,6 +187,51 @@ async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
     o.ticked().await;
     b.act("go", json!({})).await.assert_status(200);
     assert!(git(&b.repo, &["show", "--name-only", "--format=", "main", "--diff-merges=first-parent"]).contains(".env"));
+}
+
+#[tokio::test]
+async fn test_a_release_that_already_holds_such_a_commit_goes_out_on_a_persons_word() {
+    let Some(o) = Out::start("go_held_release", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    o.ticked().await;
+    let folder = o.folder();
+    let commit = async |content: &str| {
+        std::fs::write(folder.join(".env"), content).expect("file");
+        git(&folder, &["add", "-f", ".env"]);
+        git(&folder, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "settings"]);
+        until(90, async || o.before().await["ok"] == true).await;
+    };
+    commit("LOCAL=1\n").await;
+    let fine = format!("/releases/{}/go/files-fine", b.key);
+    // nothing was named yet
+    b.f.c.post(&fine, json!({})).await.assert_status(409);
+    b.act("go", json!({})).await.assert_status(409);
+    let held = o.before().await["held"].to_string();
+    assert!(held.contains("`.env`"), "{held}");
+
+    // not the word of a run: the SHA-256 of `kbr_test`
+    let server = &b.f.server;
+    let team = b.team["id"].as_str().expect("team");
+    let run_id = common::run(server, &b.pid, team, &b.tickets[0], "running", None).await;
+    let hash = "2f0c3c3e342050e9f0fc789b3d6b3516240304661a2e8c2dcc9e6dc8171818cd";
+    let set = "UPDATE ai_run SET token_hash = ? WHERE id = ?";
+    common::exec(server, set, &[json!(hash), json!(run_id)]).await;
+    let as_run = server.client().header("authorization", "Bearer kbr_test");
+    as_run.post(&fine, json!({})).await.assert_status(403);
+    common::exec(server, "UPDATE ai_run SET state = 'done' WHERE id = ?", &[json!(run_id)]).await;
+
+    b.f.c.post(&fine, json!({})).await.assert_status(200);
+    assert_eq!(o.before().await["held"], Value::Null);
+    let release = o.ticket(&b.key).await;
+    let log = release["work_log"].to_string();
+    assert!(log.contains("fine to push") && log.contains("`.env`"), "{log}");
+
+    // the word was for the file as it was
+    commit("LOCAL=2\n").await;
+    b.act("go", json!({})).await.assert_status(409);
+    b.f.c.post(&fine, json!({})).await.assert_status(200);
+    b.act("go", json!({})).await.assert_status(200);
+    assert_eq!(git(&b.repo, &["show", "main:.env"]), "LOCAL=2");
 }
 
 #[tokio::test]

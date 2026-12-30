@@ -172,6 +172,33 @@ export function AcceptWindow({
   );
 }
 
+/** "Accept anyway" on a Go that was held back for its files: a person says that they are fine. */
+export function FilesFineWindow({
+  said,
+  onClose,
+  onAccept,
+}: Readonly<{ said: string; onClose: () => void; onAccept: () => void }>) {
+  return (
+    <Dialog
+      title="Accept these files anyway?"
+      onClose={onClose}
+      buttons={
+        <>
+          <Button focus onClick={onClose}>
+            Cancel
+          </Button>
+          <Button primary onClick={onAccept}>
+            Accept anyway
+          </Button>
+        </>
+      }
+    >
+      <p>{said}</p>
+      <p>{ACCEPTING_SAYS_FINE}</p>
+    </Dialog>
+  );
+}
+
 const ALL_TAKEN = 'Every open ticket is in a release already.';
 const noneWords = (words: string, open: number) =>
   open ? `No ticket without a release has “${words}” in its name.` : ALL_TAKEN;

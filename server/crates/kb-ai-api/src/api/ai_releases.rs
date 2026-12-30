@@ -36,6 +36,7 @@ pub fn routes() -> Routes {
         .post("/releases/{key}/check", post_check)
         .get("/releases/{key}/before-go", get_before_go)
         .post("/releases/{key}/go", post_go)
+        .post("/releases/{key}/go/files-fine", post_files_fine)
         .post("/releases/{key}/not-yet", post_not_yet)
         .post("/releases/{key}/fix", post_fix)
         .post("/releases/{key}/seen", post_seen)
@@ -86,6 +87,13 @@ async fn post_go(Path(key): Path<String>) -> ApiResult<Json<Value>> {
         out.0["already"] = json!(name);
     }
     Ok(out)
+}
+
+/// "Accept anyway" on a Go that was held back for its files: a person's word that they are fine.
+async fn post_files_fine(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    go::files_fine(&key, &by()).await.map_err(refused)?;
+    read_before_go(&key).await
 }
 
 /// `{text, request_key}`: what the owner misses.

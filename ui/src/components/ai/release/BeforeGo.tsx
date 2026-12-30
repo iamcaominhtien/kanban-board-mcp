@@ -13,6 +13,7 @@ import { countLine, failureNext, failureWords, LINE_WORDS, STATE_WORDS } from '.
 import { GoBar } from './GoBar';
 import { GoPictures } from './GoPictures';
 import { Button, Note, TextLink } from './releaseParts';
+import { FilesFineWindow } from './ReleaseWindows';
 import './go.css';
 
 /** How long "Changed just now" stays. */
@@ -172,13 +173,20 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
 const failureOf = (data: Data) => (data.state === 'ready' ? (data.failed ?? null) : null);
 
 /** Why Go did not work, said beside the button, where the person who pressed it is. */
-function GoFailed({ data, said }: Readonly<{ data: Data; said: Said | null }>) {
+function GoFailed({ data, said, onAccept }: Readonly<{ data: Data; said: Said | null; onAccept?: () => void }>) {
   const failed = failureOf(data);
+  const held = data.held;
   // the board refuses with the failure itself: once the list tells it, the refusal is not said a second time
-  const other = said && !(failed && said.text.includes(failed.detail)) ? said : null;
+  const told = [failed?.detail, held].some((part) => part && said?.text.includes(part));
+  const other = said && !told ? said : null;
   return (
     <>
       {other && <Note tone={other.tone}>{other.text}</Note>}
+      {held && (
+        <Note tone="bad" action={onAccept && <TextLink onClick={onAccept}>Accept anyway</TextLink>}>
+          Not sent. {held}
+        </Note>
+      )}
       {failed && (
         <div>
           <Note tone="bad">{failureWords(failed, data)}</Note>
@@ -272,6 +280,7 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   const [busy, setBusy] = useState(false);
   const data = query.data;
   const [said, setSaid] = useSaid(data);
+  const [askFiles, setAskFiles] = useState(false);
   const { changed, press, pressed } = useChangedByItself(data);
 
   if (!data) {
@@ -361,6 +370,13 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       setBusy(false);
     }
   };
+  const acceptFiles = () => {
+    setAskFiles(false);
+    void send(async () => {
+      await releaseApi.filesFine(releaseKey);
+      setSaid({ tone: 'plain', text: 'Accepted. Press Go to send it.', atGo: true });
+    });
+  };
   const notYet = async (text: string, requestKey: string) => {
     press();
     try {
@@ -415,17 +431,24 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   if (isSent(data)) bar = <Sent data={data} second={!!said?.second} />;
   else if (data.state !== 'closed')
     bar = (
-      <GoBar
-        data={data}
-        offline={offline}
-        busy={busy}
-        onGo={() => void go()}
-        onNotYet={notYet}
-        holdNotYet={holdNotYet}
-        onOpenTicket={onOpenTicket}
-        failure={<GoFailed data={data} said={inBar ? said : null} />}
-        told={`${failed?.detail ?? ''}|${inBar ? said?.text : ''}`}
-      />
+      <>
+        <GoBar
+          data={data}
+          offline={offline}
+          busy={busy}
+          onGo={() => void go()}
+          onNotYet={notYet}
+          holdNotYet={holdNotYet}
+          onOpenTicket={onOpenTicket}
+          failure={
+            <GoFailed data={data} said={inBar ? said : null} onAccept={off ? undefined : () => setAskFiles(true)} />
+          }
+          told={`${failed?.detail ?? ''}|${data.held ?? ''}|${inBar ? said?.text : ''}`}
+        />
+        {askFiles && data.held && (
+          <FilesFineWindow said={data.held} onClose={() => setAskFiles(false)} onAccept={acceptFiles} />
+        )}
+      </>
     );
   if (children) return children({ list, pictures, bar });
 

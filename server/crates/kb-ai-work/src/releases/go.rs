@@ -14,10 +14,10 @@ use kb_db::{Session, database};
 use regex::Regex;
 use serde_json::Value;
 
-use super::last_look::{self, Failed, LastLook, Sent};
+use super::last_look::{self, Failed, HeldBack, LastLook, Sent};
 use super::rows::{self, Change};
 use super::states::{ReleaseEvent, ReleaseState};
-use super::{Error, for_change, git};
+use super::{Error, for_change, git, joining};
 use crate::github::{self, Polled};
 use crate::worktrees::{git_try, git_with};
 
@@ -111,7 +111,7 @@ async fn send(key: &str, by: &str) -> Result<Went, Error> {
         _ => return Err(Error::Refused("Go opens when the list above is ticked.".into())),
     }
     // what did not work last time says nothing about this press
-    last_look::change(key, |look| look.failed = None).await?;
+    last_look::change(key, |look| (look.failed, look.held) = (None, None)).await?;
     let (now, head) = last_look::list(key).await?;
     let Some(head) = head.filter(|_| now["ok"] == true) else {
         let checks = &now["lines"][0];
@@ -166,17 +166,47 @@ async fn nothing_to_keep_out(
     let out = pushes && git::tip(&repo, &remote).await.map_err(last_look::other)?.is_some();
     let not = [if out { pushed.as_str() } else { base }];
     let found = crate::worktrees::in_history(&repo, head, &not).await.map_err(last_look::other)?;
-    // what a person said is fine, ticket by ticket, holds nothing back
+    // what a person said is fine, ticket by ticket or at an earlier Go, holds nothing back
     let rows = rows::tickets_of(session, &release.ticket_id).await?;
-    let fine: Vec<_> = rows.iter().flat_map(|row| rows::note_of(row).fine).collect();
+    let said_at_go = last_look::of(release).fine;
+    let fine: Vec<_> = rows.iter().flat_map(|row| rows::note_of(row).fine).chain(said_at_go).collect();
     let found = crate::worktrees::not_said_fine(&repo, head, &not, found, &fine).await.map_err(last_look::other)?;
     if found.is_empty() {
         return Ok(());
     }
+    let said = crate::worktrees::in_commits(&found);
+    // nobody can call a file fine that the sentence does not name
+    if crate::worktrees::all_named(&found) {
+        let files = crate::worktrees::looked_at(&repo, head, &not, &found).await.map_err(last_look::other)?;
+        let held = HeldBack { said: said.clone(), files };
+        last_look::change(&release.ticket_id, |look| look.held = Some(held)).await?;
+    }
     Err(Error::Refused(format!(
-        "Not sent. {} Or close this release and make a new one: each of its tickets is then asked to do that.",
-        crate::worktrees::in_commits(&found)
+        "Not sent. {said} Or close this release and make a new one: each of its tickets is then asked to do that."
     )))
+}
+
+/// Writes down that `by`, a person, looked at the files the last Go was held back for and calls them fine. It counts for
+/// those files with what they held then, and sends nothing: Go is still to be pressed.
+///
+/// # Errors
+/// An unknown release, a person who may not, or no Go that was held back for files it named ([`Error::Refused`]).
+pub async fn files_fine(key: &str, by: &str) -> Result<(), Error> {
+    let turn = last_look::turn(key);
+    let _one = turn.lock().await;
+    let session = database::session();
+    let release = for_change(&session, key).await?;
+    let ready = rows::release_state(&release)? == ReleaseState::Ready;
+    let Some(held) = last_look::of(&release).held.filter(|_| ready) else {
+        return Err(Error::Refused("Press Go first: it names the files that hold the release back.".into()));
+    };
+    let paths: Vec<String> = held.files.iter().map(|one| format!("`{}`", one.path)).collect();
+    last_look::change(key, |look| {
+        look.fine.extend(held.files);
+        look.held = None;
+    })
+    .await?;
+    joining::note_who_called_fine(&release.ticket_id, by, &paths.join(", ")).await
 }
 
 /// Notes what went out: the commit `head` the list had ticked. When the release moved on while it was sent, it does

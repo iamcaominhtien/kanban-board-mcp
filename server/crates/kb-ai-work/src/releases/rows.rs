@@ -111,6 +111,9 @@ pub(crate) struct Note {
     /// Held files of the ticket's commits that a person looked at and said are fine. It stays through every move.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fine: Vec<crate::worktrees::Fine>,
+    /// The held files the row named last, as they were then: what the accept of a person is the word for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) named: Option<super::last_look::HeldBack>,
 }
 
 /// serde calls it with a reference.
@@ -334,7 +337,8 @@ impl Change {
     /// Writes a place that is not from the table: a ticket without a run that is moved out while it is sent back.
     pub fn place(&mut self, ticket_id: &str, to: Place, mut note: Note) -> Result<(), Error> {
         let row = self.row_mut(ticket_id)?;
-        note.fine = note_of(row).fine;
+        let before = note_of(row);
+        (note.fine, note.named) = (before.fine, before.named);
         row.state = to.state.name().to_string();
         row.attempts = to.attempts;
         row.reason = note.text();
@@ -351,6 +355,9 @@ impl Change {
         // a note that is written anew does not take back what a person said of files
         if note.fine.is_empty() {
             note.fine.clone_from(&before.fine);
+        }
+        if note.named.is_none() {
+            note.named.clone_from(&before.named);
         }
         if note != before {
             row.reason = note.text();

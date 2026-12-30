@@ -309,6 +309,8 @@ export interface BeforeGo {
   /** The pictures are those of the last pass. */
   afterPass: boolean;
   failed: GoFailure | null;
+  /** The files the last Go was held back for, in the board's sentence, while a person can accept them. */
+  held?: string | null;
   /** The pull request that was closed without a merge. */
   closedPr: number | null;
   /** The names of the checks that fail on the pull request. */

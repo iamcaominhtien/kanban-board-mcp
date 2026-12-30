@@ -92,6 +92,7 @@ export const releaseApi = {
   /** The six lines before Go, the pictures, and what Go would do. */
   beforeGo: async (key: string) => (await client.get<BeforeGo>(`${at(key)}/before-go`)).data,
   /** Go: push and a pull request, or a local merge. It may take a while. */
+  filesFine: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/go/files-fine`)).data,
   go: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/go`, undefined, { timeout: GO_TIMEOUT_MS })).data,
   /** "Not yet": the words become a ticket of the release. The same `requestKey` makes one ticket. */
   notYet: async (key: string, text: string, requestKey: string) =>
