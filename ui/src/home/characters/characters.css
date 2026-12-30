@@ -211,7 +211,7 @@
 /* who asks stands at the upper left of "Your turn", who works on top of "Ticket" */
 .desk .cast-asks {
   left: 14px;
-  top: 8px;
+  top: 32px;
 }
 .desk .cast-at-ticket {
   left: 208px;

@@ -57,7 +57,7 @@ function asking(question: Question, snapshot: HomeSnapshot | null, opens: Opens)
         role={outside ? 'guest' : (asker.role ?? 'lead')}
         team={{ name: (outside ? asker.label : asker.team) ?? '', color: colorOf(snapshot, asker.team) }}
         state="ask"
-        size={138}
+        size={108}
         subject={question.ticketId ? `ticket:${question.ticketId}` : undefined}
         spoken
       />
