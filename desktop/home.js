@@ -249,6 +249,9 @@ function createDesktopHome(deps) {
     }
   }
 
+  /** A Home window that shows the board was made: later ones keep the project the person has since chosen. */
+  let opened = false;
+
   function createWindow(display) {
     const primary = screen.getPrimaryDisplay().id === display.id;
     const painting = !primary && settings().displays !== 'all';
@@ -289,7 +292,9 @@ function createDesktopHome(deps) {
       // a page loaded while Home rests has its time to draw from now on
       if (paused) pace(entry);
     });
-    win.loadFile(deps.indexFile(), { query: { home: '1', desktop: painting ? 'painting' : 'main' } });
+    const query = { home: '1', desktop: painting ? 'painting' : 'main', ...(opened && !painting && { again: '1' }) };
+    opened ||= !painting;
+    win.loadFile(deps.indexFile(), { query });
     windows.set(display.id, entry);
     return entry;
   }

@@ -17,8 +17,9 @@ export const MOVEMENTS: readonly Movement[] = ['full', 'calm', 'still'];
 export const SETTINGS_KEY = 'kb.home.v1';
 export const BACKUP_KEY = 'kb.home.v1.bak';
 
-/** The layout the widgets stand in. More of them come with the ready layouts. */
-export type Layout = 'board-shelf';
+/** The ready layouts of Home, in the order the menu shows them; "board-shelf" is the usual one. */
+export const LAYOUTS = ['board-shelf', 'board', 'shelf', 'turn', 'side', 'picture'] as const;
+export type Layout = (typeof LAYOUTS)[number];
 
 /** The ratio as the file names it. */
 export type RatioKey = '16:10' | '16:9' | '21:9' | '9:16';
@@ -31,8 +32,18 @@ export type Own = Partial<Record<Layout, Partial<Record<RatioKey, Place[]>>>>;
 
 export interface HomeSettings {
   version: 1;
-  /** Missing until a widget was arranged: "Board and shelf". */
+  /** Written by B8a when a widget was arranged; nothing reads it: `start` says what Home opens with. */
   layout?: Layout;
+  /** The layout Home opens with; "Board and shelf" when missing. */
+  start?: Layout;
+  /** The project Home shows when it opens; missing for the one shown last. */
+  startProject?: string;
+  /** `false` leaves the Backlog column out, also where there is room for it. */
+  backlog?: boolean;
+  /** `false` takes the suggestion out of the Layouts menu. */
+  suggest?: boolean;
+  /** `false` turns the wish to AI off. */
+  askAi?: boolean;
   /** Missing until a widget was arranged: the ratio without an entry has the default places. */
   own?: Own;
   /** The project Home shows; `null` lets the server pick. */
@@ -58,6 +69,7 @@ function isPlace(value: unknown): value is Place {
     SIZES.has(p.size as string) &&
     isCount(p.col) &&
     isCount(p.row) &&
+    (p.auto === undefined || isCount(p.auto)) &&
     isText(p.ticket) &&
     isText(p.column) &&
     isText(p.columnName)
@@ -78,6 +90,8 @@ function readEach(value: Entries, read: (entry: unknown) => unknown): Entries {
 const readPlaces = (value: unknown) => (Array.isArray(value) ? value.filter(isPlace) : undefined);
 const readRatios = (value: unknown) => (isObject(value) ? readEach(value, readPlaces) : undefined);
 
+const isLayout = (value: unknown): boolean => value === undefined || LAYOUTS.includes(value as Layout);
+
 function isSettings(value: unknown): value is HomeSettings {
   if (!isObject(value)) return false;
   const v = value as Partial<HomeSettings>;
@@ -86,7 +100,10 @@ function isSettings(value: unknown): value is HomeSettings {
     (v.project === null || typeof v.project === 'string') &&
     (v.days === 'all' || PERIODS.includes(v.days as Period)) &&
     MOVEMENTS.includes(v.movement as Movement) &&
-    (v.layout === undefined || v.layout === 'board-shelf')
+    isLayout(v.layout) &&
+    isLayout(v.start) &&
+    isText(v.startProject) &&
+    [v.backlog, v.suggest, v.askAi].every((on) => on === undefined || typeof on === 'boolean')
   );
 }
 

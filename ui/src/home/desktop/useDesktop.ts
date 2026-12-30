@@ -26,7 +26,11 @@ export function useDesktopView(): DesktopView | null {
     if (!desktop) return undefined;
     let live = true;
     const stop = desktop.onChange((next) => setView(next));
-    void desktop.get().then((now) => live && setView(now));
+    desktop
+      .get()
+      .then((now) => live && setView(now))
+      // no row and no layer for what cannot be read
+      .catch(() => undefined);
     return () => {
       live = false;
       stop();

@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 pub const PLUGIN: &str = "kanban-assistant";
 
 /// `SOURCE`: every feature skill and its SKILL.md, by name (the order `sorted()` gives the folder names).
-const SOURCE: [(&str, &str); 27] = [
+const SOURCE: [(&str, &str); 28] = [
     ("board-ask", include_str!("../../assets/skills/board-ask/SKILL.md")),
     ("board-health", include_str!("../../assets/skills/board-health/SKILL.md")),
     ("db-fix", include_str!("../../assets/skills/db-fix/SKILL.md")),
@@ -32,6 +32,7 @@ const SOURCE: [(&str, &str); 27] = [
     ("docs-translate", include_str!("../../assets/skills/docs-translate/SKILL.md")),
     ("docs-write", include_str!("../../assets/skills/docs-write/SKILL.md")),
     ("editor-write", include_str!("../../assets/skills/editor-write/SKILL.md")),
+    ("home-layout", include_str!("../../assets/skills/home-layout/SKILL.md")),
     ("idea-ask", include_str!("../../assets/skills/idea-ask/SKILL.md")),
     ("idea-chat", include_str!("../../assets/skills/idea-chat/SKILL.md")),
     ("idea-digest", include_str!("../../assets/skills/idea-digest/SKILL.md")),
@@ -135,6 +136,22 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
                 }
             }),
             &["findings"],
+        ),
+    );
+    put(
+        "home-layout",
+        obj(
+            json!({
+                "widgets": {
+                    "type": "array",
+                    "items": obj(
+                        json!({"id": s(), "size": s(), "col": {"type": "integer"}, "row": {"type": "integer"}}),
+                        &["id", "size", "col", "row"],
+                    ),
+                },
+                "note": s(),
+            }),
+            &["widgets", "note"],
         ),
     );
     put("docs-fix", obj(json!({"old": s(), "new": s()}), &["old", "new"]));
