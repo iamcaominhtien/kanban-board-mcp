@@ -2,7 +2,7 @@
  * "Before it goes out" (design/detail/go.md), under the tickets of a release: the six lines, the pictures, and Go. The
  * board computes all of it (`GET /releases/{key}/before-go`); a person looks, answers, and presses Go.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { releaseApi, releaseKeys, useBeforeGo } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
@@ -198,6 +198,33 @@ function GoFailed({ data, said, onAccept }: Readonly<{ data: Data; said: Said | 
   );
 }
 
+type GoAreaProps = Omit<ComponentProps<typeof GoBar>, 'failure' | 'told'> & {
+  /** What the last press of Go said. */
+  said: Said | null;
+  onAcceptFiles: () => void;
+};
+
+/** Go with why it did not work, and the window that accepts the files it was held back for. */
+function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
+  const [asking, setAsking] = useState(false);
+  const { data, offline } = bar;
+  const off = offline || !data.canChange;
+  const accept = () => {
+    setAsking(false);
+    onAcceptFiles();
+  };
+  return (
+    <>
+      <GoBar
+        {...bar}
+        failure={<GoFailed data={data} said={said} onAccept={off ? undefined : () => setAsking(true)} />}
+        told={[failureOf(data)?.detail, data.held, said?.text].join('|')}
+      />
+      {asking && data.held && <FilesFineWindow said={data.held} onClose={() => setAsking(false)} onAccept={accept} />}
+    </>
+  );
+}
+
 /** Where the release is once it has been sent. */
 function Sent({ data, second }: Readonly<{ data: Data; second: boolean }>) {
   const { pr, version, baseBranch: base } = data;
@@ -280,7 +307,6 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   const [busy, setBusy] = useState(false);
   const data = query.data;
   const [said, setSaid] = useSaid(data);
-  const [askFiles, setAskFiles] = useState(false);
   const { changed, press, pressed } = useChangedByItself(data);
 
   if (!data) {
@@ -370,13 +396,11 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       setBusy(false);
     }
   };
-  const acceptFiles = () => {
-    setAskFiles(false);
+  const acceptFiles = () =>
     void send(async () => {
       await releaseApi.filesFine(releaseKey);
       setSaid({ tone: 'plain', text: 'Accepted. Press Go to send it.', atGo: true });
     });
-  };
   const notYet = async (text: string, requestKey: string) => {
     press();
     try {
@@ -395,7 +419,6 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       .catch(() => undefined);
   // a sent or closed release has no Go to say it at
   const inBar = !!said?.atGo && !isSent(data) && data.state !== 'closed';
-  const failed = failureOf(data);
   const list = (
     <>
       <Told data={data} said={inBar ? null : said} changed={changed && !said} />
@@ -431,24 +454,17 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   if (isSent(data)) bar = <Sent data={data} second={!!said?.second} />;
   else if (data.state !== 'closed')
     bar = (
-      <>
-        <GoBar
-          data={data}
-          offline={offline}
-          busy={busy}
-          onGo={() => void go()}
-          onNotYet={notYet}
-          holdNotYet={holdNotYet}
-          onOpenTicket={onOpenTicket}
-          failure={
-            <GoFailed data={data} said={inBar ? said : null} onAccept={off ? undefined : () => setAskFiles(true)} />
-          }
-          told={`${failed?.detail ?? ''}|${data.held ?? ''}|${inBar ? said?.text : ''}`}
-        />
-        {askFiles && data.held && (
-          <FilesFineWindow said={data.held} onClose={() => setAskFiles(false)} onAccept={acceptFiles} />
-        )}
-      </>
+      <GoArea
+        data={data}
+        offline={offline}
+        busy={busy}
+        onGo={() => void go()}
+        onNotYet={notYet}
+        holdNotYet={holdNotYet}
+        onOpenTicket={onOpenTicket}
+        said={inBar ? said : null}
+        onAcceptFiles={acceptFiles}
+      />
     );
   if (children) return children({ list, pictures, bar });
 
