@@ -53,6 +53,8 @@ async fn each_writing_call_on_a_ticket_adds_one_entry_and_a_read_adds_none() {
     call(&mcp, "manage_ticket", update).await;
     let new = since(&s, &mut seen).await;
     one(&new, "ticket_changed", &id, &["description", "priority"]);
+    // a short field with what it was and what it is, a text only by its name
+    assert_eq!(new[0].2["changes"], json!([{"field": "priority", "old": "high", "new": "low"}]));
     assert!(!new[0].2.to_string().contains("LONGTEXT-MARKER"));
 
     let comment =

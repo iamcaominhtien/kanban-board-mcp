@@ -196,6 +196,21 @@ describe('the Log tab', () => {
     expect(screen.queryByTestId('log-entry')).toBeNull();
   });
 
+  it('shows old and new of the short fields an outside AI changed, and names the others', async () => {
+    const changes = [
+      { field: 'priority', old: 'medium', new: 'low' },
+      { field: 'assignee', old: null, new: 'Mai' },
+    ];
+    const write = entry(2, {
+      action: 'ticket_changed',
+      detail: { fields: ['assignee', 'priority', 'title'], changes },
+    });
+    mount({ entries: [write], full: write });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    const shown = Array.from(card().querySelectorAll('.lg-changes > *'), (row) => row.textContent);
+    expect(shown).toEqual(['Priority: Medium → Low', 'Given to: None → Mai', 'Title']);
+  });
+
   it('shows stored text as text, and says what was hidden', async () => {
     const hostile = entry(2, {
       action: 'ask_person',

@@ -77,7 +77,7 @@ describe('the sentences of the log', () => {
 
   it('says what the nightly job emptied, and what Claude Code refused', () => {
     expect(say('log_emptied', { detail: { days: 90, count: 1 } })).toBe(
-      'The board emptied the text of 1 entry older than 90 days',
+      'The board started to empty the text of 1 entry older than 90 days',
     );
     expect(say('log_emptied', { detail: { days: 30, count: 430 } })).toContain('430 entries older than 30 days');
     expect(say('guard_refused', { detail: { tool: 'Bash' } })).toBe(

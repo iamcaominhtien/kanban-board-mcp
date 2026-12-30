@@ -142,6 +142,7 @@ export function LogCheck(props: Readonly<Props>) {
           </div>
         </div>
         {unfinished}
+        {care.canChange ? null : <p className="lg-small">Only an admin of this project can start a check.</p>}
         <div className="lg-row">
           {shows && !shown ? (
             <button type="button" className="lg-btn lg-primary" ref={show} onClick={() => onShow(broken)}>

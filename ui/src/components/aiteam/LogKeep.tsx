@@ -1,5 +1,5 @@
 /** How long the texts of the log are kept: nothing is emptied before a person says yes (design/detail/log.md). */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { isAxiosError } from 'axios';
 import type { Keep, LogCare, Preview } from '../../api/aiLog';
 import { personName } from '../assist/suggestionText';
@@ -43,13 +43,16 @@ function useSaid() {
 }
 
 /** Says who changed the choice while it was on the screen. */
-export function useTheirChange(keep: Keep, you: string, mine: boolean, say: (said: Said) => void) {
+export function useTheirChange(keep: Keep, you: string, mine: boolean, say: Dispatch<SetStateAction<Said | null>>) {
   const seen = useRef(keep.confirmedAt);
   useEffect(() => {
     if (seen.current === keep.confirmedAt) return;
     seen.current = keep.confirmedAt;
     const by = keep.confirmedBy;
-    if (!mine && by && by !== you) say({ text: `Changed just now by ${personName(by, you)}.` });
+    if (mine) return;
+    if (by && by !== you) say({ text: `Changed just now by ${personName(by, you)}.` });
+    // a save that failed here says that everything stays as it was, which is not so any more
+    else say((said) => (said?.bad ? null : said));
   }, [keep.confirmedAt, keep.confirmedBy, you, mine, say]);
 }
 
@@ -198,6 +201,7 @@ export function LogKeep({ care, offline, actions }: Readonly<Props>) {
       <div className="lg-row">
         <DaysList value={keep.days} options={[...DAYS, 0]} off={off} onPick={(d) => void choice.choose(d)} />
       </div>
+      {care.canChange ? null : <p>{NOT_ADMIN}.</p>}
       {question}
     </section>
   );

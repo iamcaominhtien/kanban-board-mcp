@@ -95,12 +95,15 @@ async function fetchPage(projectId: string, f: LogFilters, before?: number) {
   return (await client.get<LogPage>(`/projects/${projectId}/ai/log`, { params })).data;
 }
 
-/** The pages being read. They stay as they are until the person asks for more. */
-export function useLogPages(projectId: string, filters: LogFilters) {
+/**
+ * The pages being read. They stay as they are until the person asks for more. `below`: the list starts under this entry
+ * number, not at the newest one.
+ */
+export function useLogPages(projectId: string, filters: LogFilters, below?: number) {
   return useInfiniteQuery({
-    queryKey: logKeys.pages(projectId, filters),
+    queryKey: [...logKeys.pages(projectId, filters), below ?? null],
     queryFn: ({ pageParam }) => fetchPage(projectId, filters, pageParam),
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: below,
     getNextPageParam: (last) => last.nextBefore ?? undefined,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -165,6 +168,8 @@ export interface LogCare {
   /** When the last check could not be finished; the rest is what the one before found. */
   failedAt: string | null;
   entries: number | null;
+  /** The entries from before the update, which no check reads. */
+  unchecked?: number;
   nextAt: string;
   broken: Broken | null;
   keep: Keep;

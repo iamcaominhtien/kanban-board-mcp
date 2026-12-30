@@ -167,6 +167,7 @@ const FIELD_NAMES: Record<string, string> = {
   markdown: 'text',
   body: 'comment',
   acceptance_criteria: 'criteria',
+  publish: 'public link',
 };
 
 /** "a", "a and b", "a, b and c". */
@@ -195,11 +196,11 @@ function changed(entry: LogEntry, key: string): string {
 const pageName = (entry: LogEntry) => (entry.pageTitle ? `the page “${entry.pageTitle}”` : 'a Docs page');
 const ticketKey = (entry: LogEntry) => entry.target ?? 'a ticket';
 
-/** The nightly job: how many texts it emptied, and after how many days. */
+/** The nightly job: how many texts it set out to empty, and after how many days. Written before the first one. */
 function emptied(entry: LogEntry): Words {
   const { count, days } = entry.detail;
   const what = count === 1 ? '1 entry' : `${String(count)} entries`;
-  return board(`emptied the text of ${what} older than ${String(days)} days`);
+  return board(`started to empty the text of ${what} older than ${String(days)} days`);
 }
 
 const SENTENCES: Record<string, (c: Ctx) => Words> = {

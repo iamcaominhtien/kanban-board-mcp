@@ -449,6 +449,12 @@
   font-size: 12px;
 }
 /* stronger than the margin of the page that places the line, which closes the gap below it */
+.lg-changes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
 p.lg-broken-line {
   margin-bottom: 12px;
 }

@@ -27,6 +27,8 @@ const ARROWS: Record<string, string> = {
   due_date: 'Due',
   status: 'Status',
   assignee: 'Given to',
+  start_date: 'Starts',
+  tags: 'Tags',
 };
 
 interface Props {
@@ -56,6 +58,25 @@ function Change({ field, old, next }: { field: string; old: string; next: string
   );
 }
 
+/** An AI from outside: each short field it changed as old → new, then the names of the other fields. */
+function outsideChanges(changes: { field: string; old: unknown; new: unknown }[], fields: unknown[]): React.ReactNode {
+  const shown = new Set<unknown>(changes.map((c) => c.field));
+  const others = fields.filter((f) => !shown.has(f));
+  return (
+    <span key="changes" className="lg-changes">
+      {changes.map((c) => (
+        <Change
+          key={c.field}
+          field={ARROWS[c.field] ?? fieldWords(c.field)}
+          old={fieldWords(c.old)}
+          next={fieldWords(c.new)}
+        />
+      ))}
+      {others.length > 0 ? <span>{others.map(fieldWords).join(', ')}</span> : null}
+    </span>
+  );
+}
+
 /** The fields of a change: old → new for a short one, "written" for a text. */
 function changedFacts(entry: LogEntry): Fact[] {
   const change = changeOf(entry);
@@ -72,7 +93,8 @@ function changedFacts(entry: LogEntry): Fact[] {
   if (typeof change.tag === 'string') return [['What changed', `Tags: added ${change.tag}`]];
   if (typeof change.comment === 'string') return [['What changed', 'A comment was written.']];
   if (Array.isArray(change.criteria)) return [['What changed', 'The criteria were written.']];
-  const { from, to, fields, what } = entry.detail as Record<string, unknown>;
+  const { from, to, fields, changes, what } = entry.detail as Record<string, unknown>;
+  if (Array.isArray(changes) && Array.isArray(fields)) return [['What changed', outsideChanges(changes, fields)]];
   if (Array.isArray(fields)) return [['What changed', fields.map(fieldWords).join(', ')]];
   if (from !== undefined && to !== undefined) return [['What changed', `${fieldWords(from)} → ${fieldWords(to)}`]];
   if (typeof what === 'string') return [['What changed', what]];

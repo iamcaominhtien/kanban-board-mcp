@@ -7,7 +7,7 @@
 mod common;
 
 use kb_ai::audit::{self, Entry, Filters};
-use kb_ai::audit_care::{self, From};
+use kb_ai::audit_care;
 use kb_ai::ops;
 use kb_base::{activity, ctx};
 use kb_db::database;
@@ -234,7 +234,7 @@ async fn audit_chain_filters_and_trace() {
     let three = audit::record(&pid, "team_paused", "approved", Entry::default()).await.expect("record");
 
     let session = database::session();
-    let verdict = audit_care::verify(&session, From::Baseline).await.expect("chain");
+    let verdict = audit_care::verify(&session).await.expect("chain");
     assert_eq!((verdict.broken, verdict.entries), (None, 3));
 
     let all = audit::list_entries(&session, &pid, &Filters::default(), 100, None).await.expect("list");

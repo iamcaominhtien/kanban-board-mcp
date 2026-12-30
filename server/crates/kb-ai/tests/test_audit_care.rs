@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use chrono::{Duration, Utc};
 use kb_ai::audit::{self, Entry};
-use kb_ai::audit_care::{self, Choice, Fault, From, Job};
+use kb_ai::audit_care::{self, Choice, Fault, Job};
 use kb_db::entities::{ai_audit, ai_audit_state, ai_project_settings};
 use kb_db::sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{database, targets};
@@ -50,7 +50,7 @@ async fn sql(statement: &str) {
 
 async fn check() -> Option<(i32, Fault)> {
     let session = database::session();
-    let verdict = audit_care::verify(&session, From::Baseline).await.expect("check");
+    let verdict = audit_care::verify(&session).await.expect("check");
     verdict.broken.map(|b| (b.seq, b.fault))
 }
 
@@ -99,51 +99,36 @@ async fn a_deleted_last_entry_stays_a_gap_when_more_is_written() {
 }
 
 #[tokio::test]
-async fn the_daily_check_goes_on_from_the_last_good_entry() {
+async fn every_check_reads_the_whole_log_and_tells_of_a_wrong_entry_once() {
     let _lock = common::init().await;
     let project = four_entries().await;
     assert!(audit_care::begin_check().await.expect("begin"));
     assert!(!audit_care::begin_check().await.expect("begin"), "a check that runs is joined");
-    assert_eq!(audit_care::finish_check(From::Baseline).await.expect("check").to_tell, None);
-    let session = database::session();
-    let state = audit_care::state(&session).await.expect("state");
-    assert_eq!((state.state.as_str(), state.good_seq, state.checked_entries), ("ok", 4, Some(4)));
+    assert_eq!(audit_care::finish_check().await.expect("check").to_tell, None);
+    let state = audit_care::state(&database::session()).await.expect("state");
+    assert_eq!((state.state.as_str(), state.checked_entries), ("ok", Some(4)));
 
     write(&project, "team_resumed", "info").await;
-    // an old entry changed by hand is for "Check the log now": the daily check starts after it
+    // an entry an earlier check found right, changed since: the next one names it
     sql("UPDATE ai_audit SET result = 'allowed' WHERE seq = 2").await;
-    let verdict = audit_care::verify(&database::session(), From::LastGood).await.expect("daily");
-    assert_eq!(verdict.broken, None);
-    assert_eq!(check().await, Some((2, Fault::Changed)));
-
-    sql("UPDATE ai_audit SET result = 'allowed' WHERE seq = 5").await;
-    assert!(audit_care::begin_check().await.expect("begin"));
-    let told = audit_care::finish_check(From::LastGood).await.expect("check").to_tell.expect("told");
-    assert_eq!((told.seq, told.fault), (5, Fault::Changed));
-    audit_care::mark_told(&told).await.expect("told");
-    assert!(audit_care::begin_check().await.expect("begin"));
-    let again = audit_care::finish_check(From::LastGood).await.expect("check").to_tell;
-    assert_eq!(again, None, "one notification for each wrong entry");
+    assert_eq!(run_check().await, Some((2, Fault::Changed)));
+    assert_eq!(run_check().await, None, "one notification for each wrong entry");
     assert_eq!(audit_care::state(&database::session()).await.expect("state").state, "broken");
 }
 
 #[tokio::test]
-async fn the_daily_check_steps_over_a_deleted_project_that_holds_its_last_good_entry() {
+async fn a_check_steps_over_a_deleted_project_in_the_middle_of_a_run() {
     let _lock = common::init().await;
     let project = fresh().await;
     let other = common::project().await.0;
     for id in [&project, &other, &other] {
         write(id, "team_paused", "info").await;
     }
-    assert!(audit_care::begin_check().await.expect("begin"));
-    audit_care::finish_check(From::Baseline).await.expect("check");
-    sql("UPDATE ai_audit_state SET good_seq = 2, good_hash = (SELECT hash FROM ai_audit WHERE seq = 2)").await;
+    assert_eq!(check().await, None);
     write(&other, "team_resumed", "info").await;
     write(&project, "team_resumed", "info").await;
     let session = database::session();
     assert!(kb_board::projects::delete_project(&session, &other).await.expect("delete"));
-    let verdict = audit_care::verify(&database::session(), From::LastGood).await.expect("daily");
-    assert_eq!(verdict.broken, None, "the last good entry went with its project, in the middle of a run");
     assert_eq!(check().await, None);
 }
 
@@ -164,9 +149,9 @@ async fn an_entry_changed_and_hashed_again_is_named_and_not_the_one_after_it() {
 }
 
 /// One whole check, as the board runs it: who it tells.
-async fn run_check(from: From) -> Option<(i32, Fault)> {
+async fn run_check() -> Option<(i32, Fault)> {
     assert!(audit_care::begin_check().await.expect("begin"));
-    let to_tell = audit_care::finish_check(from).await.expect("check").to_tell;
+    let to_tell = audit_care::finish_check().await.expect("check").to_tell;
     if let Some(broken) = &to_tell {
         audit_care::mark_told(broken).await.expect("told");
     }
@@ -179,19 +164,19 @@ async fn a_fault_is_told_once_and_again_when_it_comes_back() {
     four_entries().await;
     sql("UPDATE ai_audit SET result = 'allowed' WHERE seq = 2").await;
     assert!(audit_care::begin_check().await.expect("begin"));
-    assert!(audit_care::finish_check(From::Baseline).await.expect("check").to_tell.is_some());
-    assert_eq!(run_check(From::Baseline).await, Some((2, Fault::Changed)), "nobody was reached: it is told again");
-    assert_eq!(run_check(From::Baseline).await, None);
+    assert!(audit_care::finish_check().await.expect("check").to_tell.is_some());
+    assert_eq!(run_check().await, Some((2, Fault::Changed)), "nobody was reached: it is told again");
+    assert_eq!(run_check().await, None);
     sql("UPDATE ai_audit SET result = 'info' WHERE seq = 2").await;
-    assert_eq!(run_check(From::Baseline).await, None);
+    assert_eq!(run_check().await, None);
     sql("UPDATE ai_audit SET result = 'allowed' WHERE seq = 2").await;
-    assert_eq!(run_check(From::Baseline).await, Some((2, Fault::Changed)), "changed again after it was put back");
+    assert_eq!(run_check().await, Some((2, Fault::Changed)), "changed again after it was put back");
 
     let project = four_entries().await;
     sql("DELETE FROM ai_audit WHERE seq = 4").await;
-    assert_eq!(run_check(From::Baseline).await, Some((4, Fault::End)));
+    assert_eq!(run_check().await, Some((4, Fault::End)));
     write(&project, "team_resumed", "info").await;
-    assert_eq!(run_check(From::Baseline).await, None, "the lost end is the same place as the gap it leaves");
+    assert_eq!(run_check().await, None, "the lost end is the same place as the gap it leaves");
 }
 
 #[tokio::test]
@@ -199,11 +184,11 @@ async fn a_check_that_cannot_finish_keeps_what_the_one_before_found() {
     let _lock = common::init().await;
     four_entries().await;
     sql("UPDATE ai_audit SET result = 'allowed' WHERE seq = 2").await;
-    run_check(From::Baseline).await;
+    run_check().await;
     let before = audit_care::state(&database::session()).await.expect("state");
     sql("ALTER TABLE ai_audit RENAME TO ai_audit_away").await;
     assert!(audit_care::begin_check().await.expect("begin"));
-    let failed = audit_care::finish_check(From::Baseline).await;
+    let failed = audit_care::finish_check().await;
     sql("ALTER TABLE ai_audit_away RENAME TO ai_audit").await;
     assert!(failed.is_err());
     let after = audit_care::state(&database::session()).await.expect("state");
@@ -212,7 +197,7 @@ async fn a_check_that_cannot_finish_keeps_what_the_one_before_found() {
         ("broken", &before.checked_at, &before.broken)
     );
     assert!(after.failed_at.is_some() && after.running_at.is_none(), "{after:?}");
-    run_check(From::Baseline).await;
+    run_check().await;
     assert_eq!(audit_care::state(&database::session()).await.expect("state").failed_at, None);
 }
 
@@ -287,7 +272,10 @@ async fn entries_from_before_the_update_are_emptied_after_the_yes_and_the_check_
     let project = four_entries().await;
     // what the migration writes down: the check starts after what was there
     sql("UPDATE ai_audit SET content_hash = NULL").await;
-    sql("UPDATE ai_audit_state SET baseline_seq = 4, good_seq = 4, good_hash = last_hash").await;
+    sql("UPDATE ai_audit_state SET baseline_seq = 4").await;
+    let session = database::session();
+    let stored = audit_care::state(&session).await.expect("state");
+    assert_eq!(audit_care::before_baseline(&session, &stored).await.expect("count"), 4);
     confirm(&project, 90).await;
     assert_eq!(audit_care::empty_old_at(Utc::now() + Duration::days(91)).await.expect("empty"), 4);
     assert_eq!(emptied().await, [1, 2, 3, 4]);

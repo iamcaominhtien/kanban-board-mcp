@@ -104,6 +104,7 @@ async fn view(session: &Session, project_id: &str) -> ApiResult<Value> {
         "state": if running { "running" } else { state.state.as_str() },
         "checked_at": state.checked_at,
         "entries": state.checked_entries,
+        "unchecked": audit_care::before_baseline(session, &state).await?,
         "failed_at": state.failed_at,
         "next_at": audit_care::next_at(time::local_now(), CHECK_HOUR),
         "broken": broken_view(session, &state).await?,

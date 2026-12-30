@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
-use kb_ai::audit_care::{self, Broken, Fault, From, Job};
+use kb_ai::audit_care::{self, Broken, Fault, Job};
 use kb_base::{events, time};
 use kb_db::database;
 use kb_db::sea_orm::DbErr;
@@ -37,13 +37,12 @@ pub async fn turn() -> Result<(), DbErr> {
     }
     if audit_care::claim(Job::Check).await? && audit_care::begin_check().await? {
         announce().await;
-        finish(From::LastGood).await?;
+        finish().await?;
     }
     Ok(())
 }
 
-/// Starts "Check the log now", which reads all from the baseline, and returns at once. A check that runs already is
-/// joined.
+/// Starts "Check the log now" and returns at once. A check that runs already is joined.
 ///
 /// # Errors
 ///
@@ -54,15 +53,15 @@ pub async fn start_check() -> Result<(), DbErr> {
     }
     announce().await;
     tokio::spawn(async {
-        if let Err(why) = finish(From::Baseline).await {
+        if let Err(why) = finish().await {
             tracing::error!(target: "kanban.ai.log", "The check of the log could not be finished: {why}");
         }
     });
     Ok(())
 }
 
-async fn finish(from: From) -> Result<(), DbErr> {
-    let checked = audit_care::finish_check(from).await;
+async fn finish() -> Result<(), DbErr> {
+    let checked = audit_care::finish_check().await;
     announce().await;
     if let Some(broken) = checked?.to_tell
         && tell(&broken).await

@@ -145,4 +145,9 @@ async fn a_run_neither_starts_a_check_nor_decides_about_the_texts() {
     refused.assert_status(403);
     assert_eq!(refused.detail(), json!("Only a person can start a check."));
     assert_eq!(c.get(&check).await.json()["keep"]["days"], Value::Null, "nothing was saved");
+    // nor by way of the project's settings, where another number would drop an admin's yes
+    let settings = format!("/projects/{pid}/ai/settings");
+    let refused = as_run.patch(&settings, json!({"audit_retention_days": 30})).await;
+    refused.assert_status(403);
+    assert_eq!(refused.detail(), json!("Only a person can decide this."));
 }

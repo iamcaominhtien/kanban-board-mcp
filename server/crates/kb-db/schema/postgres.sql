@@ -1938,8 +1938,6 @@ CREATE TABLE ai_audit_state (
 	baseline_seq INTEGER NOT NULL, 
 	last_seq INTEGER NOT NULL, 
 	last_hash VARCHAR NOT NULL, 
-	good_seq INTEGER NOT NULL, 
-	good_hash VARCHAR NOT NULL, 
 	state VARCHAR NOT NULL, 
 	checked_at VARCHAR, 
 	checked_entries INTEGER, 

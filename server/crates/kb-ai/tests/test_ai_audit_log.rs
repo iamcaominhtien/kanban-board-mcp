@@ -4,7 +4,7 @@
 mod common;
 
 use kb_ai::audit::{self, Entry, Filters};
-use kb_ai::audit_care::{self, From};
+use kb_ai::audit_care;
 use kb_ai::audit_log::{self, Ending};
 use kb_db::database;
 use kb_db::entities::{ai_audit, ai_audit_state};
@@ -75,7 +75,7 @@ async fn pages_and_counts_split_the_entries_by_how_they_ended() {
     let board = Filters { board_ai: true, ..Filters::default() };
     let (rows, _) = audit_log::page(&session, &pid, &board, None, None, 10).await.expect("page");
     assert_eq!(seqs(&rows), [5]);
-    let verdict = audit_care::verify(&session, From::Baseline).await.expect("chain");
+    let verdict = audit_care::verify(&session).await.expect("chain");
     assert_eq!(verdict.broken, None, "marking keeps the chain");
 }
 

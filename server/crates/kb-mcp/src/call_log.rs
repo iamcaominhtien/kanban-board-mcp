@@ -1,5 +1,6 @@
 //! One entry in the log of the AIs for each MCP call that changes, creates or deletes a ticket or a Docs page: who,
-//! what kind of change and which fields, never the text itself. A call that only reads writes nothing.
+//! what kind of change and which fields, never the text itself; of a short field also what it was and what it is now.
+//! A call that only reads writes nothing.
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -7,9 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use kb_ai::audit::{self, Entry};
 use kb_base::{activity, ctx};
-use kb_db::entities::{canvas, diagram, docs_page, idea_ticket, sketch, ticket};
+use kb_db::entities::{canvas, diagram, docs_page, idea_ticket, member, sketch, ticket};
 use kb_db::sea_orm::{DbErr, EntityTrait};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::common::{ToolResult, async_session};
 use crate::tools::docs::watch::page_of_comment_call;
@@ -212,6 +213,51 @@ fn action_of(tool: &str, arguments: &Map<String, Value>, tables: &BTreeSet<Strin
     Some(names[kind])
 }
 
+/// The ticket a call is about to change, as it is now. Nothing for a call that creates or deletes one.
+async fn as_it_is(tool: &str, arguments: &Map<String, Value>) -> Option<ticket::Model> {
+    let id = text(arguments, "ticket_id").filter(|_| !creates(tool, arguments) && !deletes(tool, arguments))?;
+    ticket::Entity::find_by_id(id).one(&async_session()).await.unwrap_or_else(|err| {
+        tracing::warn!("Ticket {id} could not be read for the log: {err}");
+        None
+    })
+}
+
+/// A person or a team as a reader knows them; the id where it has no name any more.
+async fn name_of(id: Option<&String>) -> Value {
+    let Some(id) = id else { return Value::Null };
+    let row = member::Entity::find_by_id(id).one(&async_session()).await.ok().flatten();
+    Value::from(row.map_or_else(|| id.clone(), |m| m.name))
+}
+
+fn tag_words(stored: &str) -> Value {
+    let tags: Vec<String> = serde_json::from_str(stored).unwrap_or_default();
+    if tags.is_empty() { Value::Null } else { Value::from(tags.join(", ")) }
+}
+
+/// What the short fields the call wrote were before it and are now, for those that did change.
+async fn changes(arguments: &Map<String, Value>, was: &ticket::Model) -> Vec<Value> {
+    let Ok(Some(is)) = ticket::Entity::find_by_id(&was.id).one(&async_session()).await else { return Vec::new() };
+    let written = fields(arguments);
+    let mut out = Vec::new();
+    for name in ["status", "priority", "start_date", "due_date", "assignee", "tags"] {
+        if !written.iter().any(|f| f == name) {
+            continue;
+        }
+        let (old, new) = match name {
+            "status" => (Value::from(was.status.clone()), Value::from(is.status.clone())),
+            "priority" => (Value::from(was.priority.clone()), Value::from(is.priority.clone())),
+            "start_date" => (Value::from(was.start_date.clone()), Value::from(is.start_date.clone())),
+            "due_date" => (Value::from(was.due_date.clone()), Value::from(is.due_date.clone())),
+            "assignee" => (name_of(was.assignee.as_ref()).await, name_of(is.assignee.as_ref()).await),
+            _ => (tag_words(&was.tags), tag_words(&is.tags)),
+        };
+        if old != new {
+            out.push(json!({"field": name, "old": old, "new": new}));
+        }
+    }
+    out
+}
+
 fn entry(tool: &str, arguments: &Map<String, Value>, ai: Option<Value>, target: Option<String>) -> Entry {
     let ai = ai.as_ref().and_then(Value::as_object);
     let of_run = |name: &str| ai.and_then(|a| text(a, name)).map(str::to_string);
@@ -244,6 +290,7 @@ where
 {
     let page = if tool == "docs_write" { page_of_comment_call(arguments).await } else { None };
     let before = if deletes(tool, arguments) { find(arguments, page.as_deref(), None).await } else { None };
+    let was = as_it_is(tool, arguments).await;
     let seen = Seen::default();
     let token = ctx::set(seen.clone());
     let result = run.await;
@@ -256,7 +303,13 @@ where
     };
     match found {
         Some(found) => {
-            let entry = entry(tool, arguments, ai, found.target);
+            let mut entry = entry(tool, arguments, ai, found.target);
+            if let Some(was) = was.filter(|_| action == audit::TICKET_CHANGED) {
+                let changes = changes(arguments, &was).await;
+                if !changes.is_empty() {
+                    entry.detail.insert("changes".into(), Value::Array(changes));
+                }
+            }
             audit::record(&found.project_id, action, "done", entry).await;
         }
         None => tracing::warn!("The log entry '{action}' of {tool} was not written: its project is not known"),

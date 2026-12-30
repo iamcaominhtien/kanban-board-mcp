@@ -10499,22 +10499,6 @@ pub const META: &[TableMeta] = &[
                 foreign_key: None,
             },
             ColumnMeta {
-                name: "good_seq",
-                kind: "int",
-                nullable: false,
-                primary_key: false,
-                long_text: false,
-                foreign_key: None,
-            },
-            ColumnMeta {
-                name: "good_hash",
-                kind: "str",
-                nullable: false,
-                primary_key: false,
-                long_text: false,
-                foreign_key: None,
-            },
-            ColumnMeta {
                 name: "state",
                 kind: "str",
                 nullable: false,

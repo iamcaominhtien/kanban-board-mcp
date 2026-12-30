@@ -91,17 +91,15 @@ pub struct Verdict {
     pub broken: Option<Broken>,
     /// The entries after the baseline.
     pub entries: u64,
-    /// The last entry found right, and its hash.
-    good: (i32, String),
 }
 
-/// Where a check starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum From {
-    /// Everything after the baseline ("Check the log now").
-    Baseline,
-    /// What came after the last entry found right (the daily check).
-    LastGood,
+/// The entries from before the update, which no check reads.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn before_baseline(session: &Session, state: &ai_audit_state::Model) -> Result<u64, DbErr> {
+    ai_audit::Entity::find().filter(ai_audit::Column::Seq.lte(state.baseline_seq)).count(session).await
 }
 
 /// The state row as it is, or the row a new log starts with.
@@ -120,8 +118,6 @@ fn empty_state() -> ai_audit_state::Model {
         baseline_seq: 0,
         last_seq: 0,
         last_hash: String::new(),
-        good_seq: 0,
-        good_hash: String::new(),
         state: "never".to_string(),
         checked_at: None,
         checked_entries: None,
@@ -278,22 +274,15 @@ async fn entry_at(session: &Session, seq: i32) -> Result<Option<ai_audit::Model>
     ai_audit::Entity::find().filter(ai_audit::Column::Seq.eq(seq)).one(session).await
 }
 
-/// The walk as it stands before its first entry, or what is already wrong there.
-async fn start(session: &Session, stored: &ai_audit_state::Model, from: From) -> Result<(Walk, Option<Broken>), DbErr> {
-    let good = from == From::LastGood && stored.good_seq > stored.baseline_seq;
-    let mut seq = if good { stored.good_seq } else { stored.baseline_seq };
+/// The walk as it stands before its first entry.
+async fn start(session: &Session, stored: &ai_audit_state::Model) -> Result<Walk, DbErr> {
+    let mut seq = stored.baseline_seq;
     let at = entry_at(session, seq).await?;
     // read after the entry: a project deleted meanwhile is in the list then
     let removed = removed_runs(session).await?;
     let last = at.as_ref().map_or((None, None), |row| (Some(row.created_at.clone()), Some(row.project_id.clone())));
     let mut on_entry = at.is_some();
-    let mut fault = None;
     let hash = match (&at, removed_at(&removed, seq)) {
-        // the daily check holds the last good entry against what was noted of it
-        (Some(row), _) if good => {
-            fault = (row.hash != stored.good_hash).then_some(Fault::Changed);
-            stored.good_hash.clone()
-        }
         // the entry at the baseline is only the link: it is not checked itself
         (Some(row), _) if seq > 0 => row.hash.clone(),
         // it went with its project: the walk goes on after the whole run
@@ -302,17 +291,9 @@ async fn start(session: &Session, stored: &ai_audit_state::Model, from: From) ->
             on_entry = false;
             hash.to_string()
         }
-        _ => {
-            fault = good.then_some(Fault::Missing);
-            if good { stored.good_hash.clone() } else { String::new() }
-        }
+        _ => String::new(),
     };
-    let broken = fault.map(|fault| {
-        let (at, project_id) = last.clone();
-        Broken { seq, at, project_id, fault, until: None, ended_with: None, since: None }
-    });
-    let walk = Walk { seq, hash, last, removed, covers: covers(session).await?, on_entry };
-    Ok((walk, broken))
+    Ok(Walk { seq, hash, last, removed, covers: covers(session).await?, on_entry })
 }
 
 /// What is wrong with the end of the chain: fewer entries than were written, or another last one.
@@ -340,9 +321,10 @@ async fn end_fault(
 /// # Errors
 ///
 /// When the database fails.
-pub async fn verify(session: &Session, from: From) -> Result<Verdict, DbErr> {
+pub async fn verify(session: &Session) -> Result<Verdict, DbErr> {
     let stored = state(session).await?;
-    let (mut walk, mut broken) = start(session, &stored, from).await?;
+    let mut walk = start(session, &stored).await?;
+    let mut broken = None;
     while broken.is_none() {
         let rows = ai_audit::Entity::find()
             .filter(ai_audit::Column::Seq.gt(walk.seq))
@@ -364,7 +346,7 @@ pub async fn verify(session: &Session, from: From) -> Result<Verdict, DbErr> {
         tokio::task::yield_now().await;
     }
     let entries = ai_audit::Entity::find().filter(ai_audit::Column::Seq.gt(stored.baseline_seq)).count(session).await?;
-    Ok(Verdict { broken, entries, good: (walk.seq, walk.hash) })
+    Ok(Verdict { broken, entries })
 }
 
 /// Whether the state says that a check runs now.
@@ -405,9 +387,9 @@ pub struct Checked {
 /// # Errors
 ///
 /// When the database fails; the state then says that the check could not be finished.
-pub async fn finish_check(from: From) -> Result<Checked, DbErr> {
+pub async fn finish_check() -> Result<Checked, DbErr> {
     let session = database::session();
-    let verdict = verify(&session, from).await;
+    let verdict = verify(&session).await;
     let session = database::session();
     let stored = audit::lock_state(&session).await?;
     let told = stored.notified.clone();
@@ -420,8 +402,6 @@ pub async fn finish_check(from: From) -> Result<Checked, DbErr> {
             row.failed_at = Set(None);
             row.checked_entries = Set(Some(i32::try_from(verdict.entries).unwrap_or(i32::MAX)));
             row.broken = Set(verdict.broken.as_ref().map(|b| pyjson::dumps(&json!(b))));
-            row.good_seq = Set(verdict.good.0);
-            row.good_hash = Set(verdict.good.1);
             if verdict.broken.is_none() {
                 // the same place may go wrong again, and is news then
                 row.notified = Set(None);

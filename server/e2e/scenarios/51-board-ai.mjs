@@ -506,6 +506,14 @@ export default {
       };
       const [one] = sql("SELECT id, seq, detail FROM ai_audit WHERE project_id=? AND action='run_finished' ORDER BY seq LIMIT 1", ids.project);
       const number = one.seq.toLocaleString('en-US');
+      // an AI from outside writes more than one page of the list, all of it newer than the entry that is changed
+      const headers = { accept: 'application/json, text/event-stream', 'x-kanban-client': 'c1', 'x-kanban-client-name': 'claude-code' };
+      for (let i = 1; i <= 60; i += 1) {
+        const change = { action: 'update', ticket_id: ids.shared, description: `note ${i}` };
+        const data = { jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'manage_ticket', arguments: change } };
+        const answer = await p.request.post(`${base}/mcp/`, { headers, data });
+        if (!answer.ok()) throw new Error(`the write of the AI answered ${answer.status()} ${await answer.text()}`);
+      }
       sql('UPDATE ai_audit SET detail=? WHERE id=?', '{"note":"not what was written"}', one.id);
 
       let log = await openLog();
@@ -514,7 +522,9 @@ export default {
       await broken.getByRole('heading', { name: 'One entry was changed' }).waitFor();
       await broken.getByText(new RegExp(`Entry ${number} of .* was changed after it was written\\.`)).waitFor();
       await broken.getByRole('button', { name: 'Show it' }).click();
-      await log.getByTestId('log-entry').getByText('It is not the one that was written. Somebody changed the database.').waitFor();
+      // in the list, between its neighbours, not on its own above the newest entries
+      const shown = log.locator('.lg-lines').getByTestId('log-entry');
+      await shown.getByText('It is not the one that was written. Somebody changed the database.').waitFor();
 
       await p.goto(`${base}/?proj=${ids.project}`);
       await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));

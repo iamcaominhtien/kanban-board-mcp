@@ -22,9 +22,6 @@ pub struct Model {
     /// The `seq` and the hash of the last entry written, so that a deleted last entry is seen.
     pub last_seq: i32,
     pub last_hash: String,
-    /// The `seq` and the hash of the last entry the check found right: the daily check goes on from here.
-    pub good_seq: i32,
-    pub good_hash: String,
     /// never | ok | broken
     pub state: String,
     pub checked_at: Option<String>,
@@ -80,8 +77,6 @@ pub fn new() -> ActiveModel {
         baseline_seq: Set(0),
         last_seq: Set(0),
         last_hash: Set(String::new()),
-        good_seq: Set(0),
-        good_hash: Set(String::new()),
         state: Set("never".to_string()),
         checked_at: Set(None),
         checked_entries: Set(None),

@@ -19,8 +19,6 @@ pub(super) async fn upgrade<C: ConnectionTrait>(conn: &C) -> StepResult {
             ("baseline_seq", Int, false),
             ("last_seq", Int, false),
             ("last_hash", S, false),
-            ("good_seq", Int, false),
-            ("good_hash", S, false),
             ("state", S, false),
             ("checked_at", S, true),
             ("checked_entries", Int, true),
@@ -84,9 +82,9 @@ async fn start_state<C: ConnectionTrait>(conn: &C) -> StepResult {
         Some(row) => (row.try_get::<i32>("", "seq")?, row.try_get::<String>("", "hash")?),
         None => (0, String::new()),
     };
-    let insert = "INSERT INTO ai_audit_state (id, baseline_seq, last_seq, last_hash, good_seq, good_hash, state, \
-                  removed) VALUES ('1', ?, ?, ?, ?, ?, 'never', '[]')";
-    let values = vec![seq.into(), seq.into(), hash.clone().into(), seq.into(), hash.into()];
+    let insert = "INSERT INTO ai_audit_state (id, baseline_seq, last_seq, last_hash, state, removed) \
+                  VALUES ('1', ?, ?, ?, 'never', '[]')";
+    let values = vec![seq.into(), seq.into(), hash.into()];
     ops::exec_with(conn, insert, values).await?;
     Ok(())
 }

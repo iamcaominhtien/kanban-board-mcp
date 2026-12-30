@@ -44,6 +44,8 @@ const NOT_HERE =
   'What an AI only read. What people changed on tickets by hand. Secrets are hidden before an entry is written.';
 
 const OFFLINE = 'Not connected';
+/** How many numbers above a wrong place "Show it" still lists. */
+const ABOVE_SHOWN = 3;
 
 const count = (n: number) => n.toLocaleString('en-US');
 
@@ -539,8 +541,6 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   const [open, setOpen] = useState<string | null>(start.entry);
   useEffect(() => () => syncLogAddress(projectId, null), [projectId]);
   const online = useOnline();
-  const pages = useLogPages(projectId, filters);
-  const head = useLogHead(projectId, filters);
   const care = useLogCare(projectId);
   const found = care.data?.broken;
   const { shown, seq, setShown, showIt, closeShown } = useShown({
@@ -550,6 +550,10 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     setFilters,
     setOpen,
   });
+  // the wrong place stands near the top, also on a day with more entries than a page holds
+  const anchor = shown ? shown.seq + ABOVE_SHOWN + 1 : undefined;
+  const pages = useLogPages(projectId, filters, anchor);
+  const head = useLogHead(projectId, filters);
   useEffect(
     () => syncLogAddress(projectId, { filters, entry: open, wrong: seq ?? undefined }),
     [projectId, filters, open, seq],
@@ -561,7 +565,8 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     ending: ends.get(e.id) ?? e.ending,
   }));
   const you = pages.data?.pages[0]?.you ?? '';
-  const waiting = waitingFor(pages.data?.pages[0], head.data?.entries);
+  // a list that starts further down has newer entries by its nature, not because they just came
+  const waiting = anchor ? 0 : waitingFor(pages.data?.pages[0], head.data?.entries);
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
   const [said, setSaid] = useState<Record<string, Said>>({});

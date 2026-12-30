@@ -244,6 +244,18 @@ describe('the check of the log', () => {
     expect(await screen.findByTestId('log-gap')).toBeTruthy();
   });
 
+  it('says how many entries from before the update it did not read', async () => {
+    mount({ care: care({ unchecked: 9 }) });
+    expect((await check()).textContent).toContain('all in order. 9 entries from before the update are not checked.');
+  });
+
+  it('says why the buttons are off also when the log is broken and every text is kept', async () => {
+    const kept = keep({ days: 0, confirmedBy: 'user', confirmedAt: at(14, 8) });
+    mount({ care: care({ state: 'broken', broken: broken(), canChange: false, keep: kept }) });
+    expect((await red()).textContent).toContain('Only an admin of this project can start a check.');
+    expect((await keepPart()).textContent).toContain('Only an admin of this project can decide this.');
+  });
+
   it('is for an admin to start', async () => {
     mount({ care: care({ canChange: false }) });
     const part = await check();
@@ -309,8 +321,9 @@ describe('the check of the log', () => {
     expect(open.textContent).toContain('Entry4,310');
     expect(within(open).queryByText('Around it')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show it' })).toBeNull();
-    const asked = http.get.mock.calls.filter(([url]) => url === '/projects/p1/ai/log').pop();
-    expect(asked?.[1].params).toMatchObject({ since: at(2, 0), until: at(3, 0) });
+    // the list starts just above the wrong entry, so that a long day still shows it
+    const asked = http.get.mock.calls.filter(([url]) => url === '/projects/p1/ai/log').map(([, sent]) => sent.params);
+    expect(asked).toContainEqual(expect.objectContaining({ since: at(2, 0), until: at(3, 0), before: 4314 }));
     fireEvent.click(within(open).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.activeElement).toBe(button('Show it')));
     expect(screen.queryByTestId('log-entry')).toBeNull();
@@ -457,6 +470,18 @@ describe('how long the texts are kept', () => {
   it('names the other admin who said yes, and the time of today', async () => {
     mount({ care: yes({ confirmedBy: 'An Nguyen', confirmedAt: at(14, 8, 19) }) });
     expect((await keepPart()).textContent).toContain('An Nguyen said yes at 08:19.');
+  });
+
+  it('takes a failed save back when the same person chooses in another window', async () => {
+    http.patch.mockImplementation(() => Promise.reject(new Error('down')));
+    mount({ care: yes() });
+    await keepPart();
+    pick('180 days');
+    await screen.findByText("Couldn't save this. Everything stays as it is.");
+    server.care = yes({ days: 30, confirmedAt: at(14, 9, 1) });
+    await act(() => queries.invalidateQueries({ queryKey: logKeys.care('p1') }));
+    await screen.findByText('Texts are kept for 30 days');
+    expect(screen.queryByText("Couldn't save this. Everything stays as it is.")).toBeNull();
   });
 
   it('says when somebody else changes the choice while it is shown', async () => {

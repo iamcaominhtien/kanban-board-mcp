@@ -45,7 +45,8 @@ export function checkWords(care: LogCare, empty: boolean, now = new Date()): Che
   const title = justNow
     ? `Checked just now, ${clockTime(care.checkedAt)}`
     : `Checked ${dayAndTime(care.checkedAt, now)}`;
-  const body = `${entries(care.entries ?? 0)} in all projects, all in order.`;
+  const old = care.unchecked ? ` ${entries(care.unchecked)} from before the update are not checked.` : '';
+  const body = `${entries(care.entries ?? 0)} in all projects, all in order.${old}`;
   return { mark: 'done', title, body, next: `The next check is ${dayAndTime(care.nextAt, now)}.` };
 }
 

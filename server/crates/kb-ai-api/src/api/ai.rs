@@ -461,7 +461,13 @@ async fn patch_ai_settings(
     if let Some(why) = ops.and_then(svc_ops::refused) {
         return Err(ApiError::unprocessable(why));
     }
+    // another number drops an admin's yes about old texts: only a person does that
+    let of_a_run = activity::current_ai().as_ref().is_some_and(kb_base::pyjson::truthy);
     let settings = change_settings(&session, &project_id, |settings| {
+        let stored = settings.audit_retention_days.map(i64::from);
+        if of_a_run && data.get("audit_retention_days").is_some_and(|days| days.as_i64() != stored) {
+            return Err(ApiError::forbidden("Only a person can decide this."));
+        }
         for (key, value) in &data {
             if key == "deny_list" || key == "ops" {
                 continue;
