@@ -14,7 +14,7 @@ use kb_ai::{quota, transcripts};
 use kb_ai_run::runs;
 use kb_db::database;
 use kb_db::entities::{ai_account_state, ai_audit, ai_audit_state, ai_run_transcript};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::json;
 
 fn git(cwd: &std::path::Path, args: &[&str]) {
@@ -128,6 +128,29 @@ async fn a_tool_call_claude_code_refused_is_one_entry_of_the_log() {
     assert_eq!(detail["tool"], json!("Bash"));
     assert!(detail["input"].as_str().expect("input").contains("rm -rf /tmp/x"), "{detail}");
     env.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_starts_and_ends_as_before_when_the_log_cannot_be_written() {
+    let _guard = common::init().await;
+    let env = Env::start(&[("FAKE_CLAUDE_MODE", "finish")]).await;
+    common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
+    let (pid, _) = common::project().await;
+    common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    sql("CREATE TRIGGER log_down BEFORE INSERT ON ai_audit BEGIN SELECT RAISE(ABORT, 'the log is down'); END").await;
+    run_button(&tid).await;
+    let run = wait(&tid, &["finished", "failed"], 30.0).await;
+    sql("DROP TRIGGER log_down").await;
+    assert_eq!(run["state"], "finished", "{run}");
+    env.stop().await;
+}
+
+async fn sql(statement: &str) {
+    let session = database::session();
+    session.execute_unprepared(statement).await.expect(statement);
+    session.commit().await.expect("commit");
 }
 
 // `tests/test_ai_transcripts_v2.py`

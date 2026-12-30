@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { closeTicket, ensureProject, openTicket } from '../lib/ui.mjs';
 
 // Board AI makes its round by itself: before the first round the panel says when it comes; the full round is set to
@@ -7,6 +8,7 @@ import { closeTicket, ensureProject, openTicket } from '../lib/ui.mjs';
 // undone and stays away, and a Yes raises a priority.
 // Last it asks its teams: off until the owner turns it on; a quiet team is asked once and answers on the ticket, a
 // team that is blocked becomes one suggestion with its own words, and "Ask the team" asks at once.
+// The Log looks after itself: a check, a yes before old texts are emptied, and a changed entry that is named.
 export default {
   name: 'Board AI: the round by itself, what it tidies, Undo and Yes',
   group: 'ai',
@@ -454,6 +456,90 @@ export default {
       await entry.getByText('Around it').waitFor();
       const kept = await log.getByRole('textbox', { name: 'Ticket' }).inputValue();
       if (kept !== ids.shared) throw new Error('the filter is gone: ' + JSON.stringify([kept, ids.shared, p.url()]));
+    });
+
+    const logCheck = () => api('GET', `/projects/${ids.project}/ai/log/check`);
+    const openLog = async () => {
+      await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      // the start screen makes the app inert: what is typed under it is lost
+      await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+      return p.getByTestId('at-log');
+    };
+
+    await s.step('the Log: the check finds all in order, and old texts go only after a yes', async () => {
+      const log = await openLog();
+      const check = log.getByTestId('log-check');
+      await check.getByRole('heading', { name: 'Can you trust this log?' }).waitFor();
+      await check.getByRole('button', { name: 'Check the log now' }).click();
+      await check.getByText(/^Checked just now, \d\d:\d\d$/).waitFor();
+      await check.getByText(/[\d,]+ entries in all projects, all in order\./).waitFor();
+      const keep = log.getByTestId('log-keep');
+      await keep.getByRole('heading', { name: 'Nothing is deleted. Keep for 90 days?' }).waitFor();
+      const yes = keep.getByRole('button', { name: 'Empty after 90 days' });
+      await yes.click();
+      const ask = p.getByRole('dialog', { name: 'Empty old texts after 90 days?' });
+      await ask.getByText('No text is older than 90 days now, so nothing is emptied today.').waitFor();
+      await p.keyboard.press('Escape');
+      await ask.waitFor({ state: 'detached' });
+      if ((await logCheck()).keep.days !== null) throw new Error('"Not now" decided something');
+      await yes.click();
+      await ask.getByRole('button', { name: 'Empty after 90 days' }).click();
+      await keep.getByRole('heading', { name: 'Texts are kept for 90 days' }).waitFor();
+      await keep.getByText(/^You said yes on \d+ \w+\./).waitFor();
+      // longer keeps more, so nothing is asked
+      await keep.getByRole('button', { name: 'How long texts are kept: 90 days' }).click();
+      await keep.getByRole('menuitemradio', { name: '180 days' }).click();
+      await keep.getByText('Saved. What is emptied already does not come back.').waitFor();
+      if ((await logCheck()).keep.days !== 180) throw new Error('not saved: ' + JSON.stringify((await logCheck()).keep));
+    });
+
+    await s.step('the Log: an entry changed in the database is named, shown, told to the admin, and fine once restored', async () => {
+      const { DatabaseSync } = await import('node:sqlite');
+      // somebody changes the database beside the app
+      const sql = (text, ...values) => {
+        const db = new DatabaseSync(path.join(s.server.dirs.root, 'data/kanban.db'));
+        db.exec('PRAGMA busy_timeout=10000');
+        const rows = db.prepare(text).all(...values);
+        db.close();
+        return rows;
+      };
+      const [one] = sql("SELECT id, seq, detail FROM ai_audit WHERE project_id=? AND action='run_finished' ORDER BY seq LIMIT 1", ids.project);
+      const number = one.seq.toLocaleString('en-US');
+      sql('UPDATE ai_audit SET detail=? WHERE id=?', '{"note":"not what was written"}', one.id);
+
+      let log = await openLog();
+      await log.getByTestId('log-check').getByRole('button', { name: 'Check the log now' }).click();
+      const broken = log.getByTestId('log-broken');
+      await broken.getByRole('heading', { name: 'One entry was changed' }).waitFor();
+      await broken.getByText(new RegExp(`Entry ${number} of .* was changed after it was written\\.`)).waitFor();
+      await broken.getByRole('button', { name: 'Show it' }).click();
+      await log.getByTestId('log-entry').getByText('It is not the one that was written. Somebody changed the database.').waitFor();
+
+      await p.goto(`${base}/?proj=${ids.project}`);
+      await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+      await p.getByTestId('board-health-chip').click();
+      await health().getByText(/The log is not in order: /).waitFor();
+      await openSettings();
+      const settings = health().getByTestId('log-settings');
+      await settings.getByText(/was changed after it was written\./).waitFor();
+      await settings.getByRole('link', { name: 'Open the log' }).waitFor();
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+
+      const told = (await api('GET', '/notifications')).items.filter((n) => n.kind === 'log_broken');
+      if (told.length !== 1) throw new Error('told: ' + JSON.stringify(told));
+      await p.getByRole('button', { name: /^Notifications/ }).first().click();
+      // the page of all notifications: the row of the log is the only one that waits for a person
+      await p.getByText(`Entry ${number} of the log was changed after it was written`).waitFor();
+      await p.getByRole('button', { name: 'Open', exact: true }).click();
+      log = p.getByTestId('at-log');
+      await log.getByTestId('log-broken').waitFor();
+
+      sql('UPDATE ai_audit SET detail=? WHERE id=?', one.detail, one.id);
+      await log.getByTestId('log-broken').getByRole('button', { name: 'Check the log now' }).click();
+      await log.getByTestId('log-check').getByText(/entries in all projects, all in order\./).waitFor();
+      // the steps that follow count what needs a person
+      await api('POST', `/notifications/${told[0].id}/dismiss`);
     });
 
     await s.step('the morning note has a line of Board AI and leads to its page', async () => {

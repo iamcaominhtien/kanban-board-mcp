@@ -6,6 +6,7 @@ import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
 import type { BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
+import { LogBrokenLine } from '../aiteam/LogBrokenLine';
 import { buildLogLink } from '../aiteam/logAddress';
 import { AskBar, BoardSettings, ChoseOff, DayLines, FirstLook, TeamsSay } from './BoardDesk';
 import { useAssist } from './AssistContext';
@@ -721,6 +722,9 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           <p className="bh-wrong bh-failed" role="alert">
             {error}
           </p>
+        )}
+        {!firstLook && settings === 'closed' && !opened && (
+          <LogBrokenLine projectId={projectId} className="bh-failed" />
         )}
         <div className="bh-body">
           {p && settings !== 'closed' && (

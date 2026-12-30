@@ -83,7 +83,14 @@ async fn keep_view(session: &Session, project_id: &str) -> ApiResult<Value> {
         "confirmed_at": by.as_ref().and_then(|b| b.get("at")),
         "would_empty": preview.would_empty,
         "first_at": preview.first_at,
+        "emptied_at": audit_care::first_emptied_at(session, project_id).await?,
     }))
+}
+
+/// The name a yes of the person asking is kept under.
+fn actor() -> String {
+    let name = activity::current_actor();
+    if name.is_empty() { activity::HUMAN_ACTOR.to_string() } else { name }
 }
 
 async fn view(session: &Session, project_id: &str) -> ApiResult<Value> {
@@ -98,6 +105,7 @@ async fn view(session: &Session, project_id: &str) -> ApiResult<Value> {
         "broken": broken_view(session, &state).await?,
         "keep": keep_view(session, project_id).await?,
         "can_change": admin,
+        "you": actor(),
     }))
 }
 
@@ -144,8 +152,7 @@ struct RetentionBody {
 async fn patch_retention(Path(project_id): Path<String>, Body(body): Body<RetentionBody>) -> ApiResult<Response> {
     let session = kb_db::session();
     require_admin(&session, &project_id, "decide this").await?;
-    let by = activity::current_actor();
-    let by = if by.is_empty() { "user".to_string() } else { by };
+    let by = actor();
     match audit_care::choose(&session, &project_id, chosen(body.days)?, body.would_empty, &by).await? {
         Choice::Kept => {
             log_care::announce().await;

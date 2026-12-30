@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use kb_db::Session;
-use kb_db::entities::{ai_audit, ai_run};
+use kb_db::entities::{ai_audit, ai_run, docs_page};
 use kb_db::sea_orm::sea_query::{Expr, ExprTrait, Func, SelectStatement};
 use kb_db::sea_orm::{
     ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Select,
@@ -228,12 +228,54 @@ pub async fn describe(session: &Session, rows: &[ai_audit::Model]) -> Result<Vec
             .map(|run| run.id)
             .collect()
     };
+    let titles = page_titles(session, rows).await?;
+    let said = emptied_under(session, rows).await?;
     let mut out = audit::enrich(session, rows).await?;
     for (entry, row) in out.iter_mut().zip(rows) {
         let at_work = row.action == QUEUED && row.run_id.as_ref().is_some_and(|id| working.contains(id));
         entry.insert("ending".into(), json!(Ending::of(row, at_work).word()));
+        if let Some(title) = row.target.as_ref().and_then(|id| titles.get(id)) {
+            entry.insert("page_title".into(), json!(title));
+        }
+        let cover = row.emptied_at.as_ref().and_then(|at| said.get(&(row.project_id.clone(), at.clone())));
+        if let Some((days, by)) = cover {
+            entry.insert("emptied_days".into(), days.clone());
+            entry.insert("emptied_by".into(), by.clone());
+        }
     }
     Ok(out)
+}
+
+/// The titles of the Docs pages the entries are about, by page id: a page's id says nothing to a person.
+async fn page_titles(session: &Session, rows: &[ai_audit::Model]) -> Result<HashMap<String, String>, DbErr> {
+    let pages = [audit::PAGE_CREATED, audit::PAGE_CHANGED, audit::PAGE_DELETED];
+    let ids: Vec<&str> =
+        rows.iter().filter(|e| pages.contains(&e.action.as_str())).filter_map(|e| e.target.as_deref()).collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let found = docs_page::Entity::find().filter(docs_page::Column::Id.is_in(ids)).all(session).await?;
+    Ok(found.into_iter().map(|page| (page.id, page.title)).collect())
+}
+
+/// How many days, and whose yes, emptied the emptied ones among the entries: by project and the job's time.
+async fn emptied_under(
+    session: &Session,
+    rows: &[ai_audit::Model],
+) -> Result<HashMap<(String, String), (Value, Value)>, DbErr> {
+    if rows.iter().all(|e| e.emptied_at.is_none()) {
+        return Ok(HashMap::new());
+    }
+    let jobs = ai_audit::Entity::find().filter(ai_audit::Column::Action.eq(audit::LOG_EMPTIED)).all(session).await?;
+    Ok(jobs
+        .into_iter()
+        .filter_map(|job| {
+            let mut said = audit::loads_json(Some(&job.detail), None);
+            let stamp = said.get("stamp")?.as_str()?.to_string();
+            let mut take = |key: &str| said.get_mut(key).map(Value::take).unwrap_or_default();
+            Some(((job.project_id, stamp), (take("days"), take("by"))))
+        })
+        .collect())
 }
 
 /// How many entries stand around one, on each side.

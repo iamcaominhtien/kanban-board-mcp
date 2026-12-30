@@ -46,8 +46,28 @@ export function changeOf(entry: LogEntry): Record<string, unknown> {
   return change && typeof change === 'object' ? (change as Record<string, unknown>) : {};
 }
 
+/** What Board AI did, and wanted to do, once the values of the change are emptied: before the key. */
+const EMPTIED_VERBS: Record<string, [string, string]> = {
+  board_ai_tag: ['added a tag to', 'add a tag to'],
+  board_ai_link: ['linked', 'link'],
+  board_ai_comment: ['wrote a comment on', 'write a comment on'],
+  board_ai_priority: ['changed the priority of', 'change the priority of'],
+  board_ai_due_date: ['set the date of', 'set the date of'],
+  board_ai_assign: ['changed who has', 'change who has'],
+  board_ai_status: ['moved', 'move'],
+  board_ai_duplicate: ['closed as a duplicate', 'close as a duplicate'],
+  board_ai_criteria: ['wrote the criteria of', 'write the criteria of'],
+  board_ai_answer: ['answered the team on', 'answer the team on'],
+  board_ai_restart: ['restarted the team on', 'restart the team on'],
+  board_ai_start: ['started a team on', 'start a team on'],
+};
+
 /** What Board AI did, or wanted to do, to a ticket. */
 function boardVerbs(entry: LogEntry, key: string): { past: string; wish: string } {
+  if (entry.emptiedAt) {
+    const [past, wish] = EMPTIED_VERBS[entry.action] ?? ['changed', 'change'];
+    return { past: `${past} ${key}`, wish: `${wish} ${key}` };
+  }
   const change = changeOf(entry);
   const link = change.link as { ticketId?: string } | undefined;
   const oldWord = text(change.old);
@@ -129,7 +149,64 @@ const team = (c: Ctx, did: string): Words => ({ who: c.team, did, face: 'team' }
 const by = (c: Ctx, did: string): Words => ({ who: c.by, did, face: 'person' });
 const board = (did: string): Words => ({ who: BOARD, did, face: 'board' });
 
+/** The parts of a ticket a tool writes, as the sentence names them. */
+const ITEMS: Record<string, string> = {
+  comment: 'the comments',
+  work_log: 'the work log',
+  criterion: 'the criteria',
+  sub_task: 'the sub-tasks',
+  test_case: 'the test cases',
+  attachment: 'the attachments',
+  finding: 'the findings',
+  goal: 'the goal',
+};
+
+/** The names a tool gives a field where a person says another word. */
+const FIELD_NAMES: Record<string, string> = {
+  description: 'text',
+  markdown: 'text',
+  body: 'comment',
+  acceptance_criteria: 'criteria',
+};
+
+/** "a", "a and b", "a, b and c". */
+function listed(words: string[]): string {
+  const last = words[words.length - 1];
+  return words.length < 2 ? (last ?? '') : `${words.slice(0, -1).join(', ')} and ${last}`;
+}
+
+/** What a writing call of a tool did to a ticket or a page: which parts, never what was written. */
+function changed(entry: LogEntry, key: string): string {
+  const item = text(entry.detail.item);
+  const action = text(entry.detail.action);
+  if (action === 'comment' || action === 'reply' || (item === 'comment' && action === 'add')) {
+    return `commented on ${key}`;
+  }
+  if (ITEMS[item]) return `changed ${ITEMS[item]} of ${key}`;
+  const fields = Array.isArray(entry.detail.fields) ? entry.detail.fields.filter((f) => typeof f === 'string') : [];
+  const names = [...new Set(fields.map((f) => FIELD_NAMES[f] ?? f.split('_').join(' ')))];
+  return names.length ? `changed the ${listed(names)} of ${key}` : `changed ${key}`;
+}
+
+const pageName = (entry: LogEntry) => (entry.pageTitle ? `the page “${entry.pageTitle}”` : 'a Docs page');
+const ticketKey = (entry: LogEntry) => entry.target ?? 'a ticket';
+
+/** The nightly job: how many texts it emptied, and after how many days. */
+function emptied(entry: LogEntry): Words {
+  const { count, days } = entry.detail;
+  const what = count === 1 ? '1 entry' : `${String(count)} entries`;
+  return board(`emptied the text of ${what} older than ${String(days)} days`);
+}
+
 const SENTENCES: Record<string, (c: Ctx) => Words> = {
+  log_emptied: (c) => emptied(c.entry),
+  ticket_created: (c) => team(c, `created ${ticketKey(c.entry)}`),
+  ticket_changed: (c) => team(c, changed(c.entry, ticketKey(c.entry))),
+  ticket_deleted: (c) => team(c, `deleted ${ticketKey(c.entry)}`),
+  page_created: (c) => team(c, `created ${pageName(c.entry)}`),
+  page_changed: (c) => team(c, changed(c.entry, pageName(c.entry))),
+  page_deleted: (c) => team(c, `deleted ${pageName(c.entry)}`),
+  guard_refused: (c) => team(c, `was not allowed to use ${text(c.entry.detail.tool) || 'a tool'}${c.on}`),
   team_created: (c) => by(c, `created ${c.team}`),
   team_updated: (c) => by(c, `changed the settings of ${c.team}`),
   team_paused: (c) => by(c, `paused ${c.team}`),
@@ -171,6 +248,19 @@ const SENTENCES: Record<string, (c: Ctx) => Words> = {
   board_ai_restart: (c) => boardWords(c.entry, c.you),
 };
 
+/** The sentences that name a value the entry no longer has, once its text is emptied. */
+const EMPTIED_SENTENCES: Record<string, (c: Ctx) => Words> = {
+  team_health: (c) => board(`found a change in the health of ${c.team}`),
+  account_signin: (c) => by(c, 'signed in to an AI account'),
+  ticket_edited_during_run: (c) => by(c, `made a change${c.on} while ${c.team} worked on it`),
+  log_emptied: () => board('emptied the text of older entries'),
+};
+
+function sentenceFor({ action, emptiedAt }: LogEntry) {
+  if (emptiedAt && Object.prototype.hasOwnProperty.call(EMPTIED_SENTENCES, action)) return EMPTIED_SENTENCES[action];
+  return Object.prototype.hasOwnProperty.call(SENTENCES, action) ? SENTENCES[action] : null;
+}
+
 /** The sentence of one entry, for the person `you`. */
 export function sentenceOf(entry: LogEntry, you: string): Words {
   const name = entry.memberName || 'A team';
@@ -181,7 +271,7 @@ export function sentenceOf(entry: LogEntry, you: string): Words {
     by: person(entry.onBehalfOf, you),
     on: entry.target ? ` on ${entry.target}` : '',
   };
-  const make = Object.prototype.hasOwnProperty.call(SENTENCES, entry.action) ? SENTENCES[entry.action] : null;
+  const make = sentenceFor(entry);
   if (make) return make(c);
   const about = entry.target ? `, ${entry.target}` : '';
   return { who: name, did: `: ${entry.action}${about}`, face: 'team' };

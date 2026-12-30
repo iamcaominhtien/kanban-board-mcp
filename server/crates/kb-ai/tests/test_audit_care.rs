@@ -8,14 +8,18 @@ use std::process::{Command, Stdio};
 use chrono::{Duration, Utc};
 use kb_ai::audit::{self, Entry};
 use kb_ai::audit_care::{self, Choice, Fault, From, Job};
-use kb_db::database;
 use kb_db::entities::{ai_audit, ai_audit_state, ai_project_settings};
 use kb_db::sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::{database, targets};
 use serde_json::{Map, Value, json};
 
 /// Set in the child processes of the two-writer test: the project they write into.
 const WRITER: &str = "KB_TEST_AUDIT_WRITER";
 const EACH: usize = 1000;
+const PREPARE: &str = "prepare";
+const VERIFY: &str = "verify";
+/// The project of the entries on a server database; the log asks for none to exist.
+const SERVER_PROJECT: &str = "p_audit_chain";
 
 async fn fresh() -> String {
     common::clear::<ai_audit::Entity>().await;
@@ -152,6 +156,20 @@ async fn entries_of_an_older_app_are_accepted_and_stay_whole() {
     assert_eq!(check().await, None);
 }
 
+#[tokio::test]
+async fn entries_from_before_the_update_are_emptied_after_the_yes_and_the_check_stays_good() {
+    let _lock = common::init().await;
+    let project = four_entries().await;
+    // what the migration writes down: the check starts after what was there
+    sql("UPDATE ai_audit SET content_hash = NULL").await;
+    sql("UPDATE ai_audit_state SET baseline_seq = 4, good_seq = 4, good_hash = last_hash").await;
+    confirm(&project, 90).await;
+    assert_eq!(audit_care::empty_old_at(Utc::now() + Duration::days(91)).await.expect("empty"), 4);
+    assert_eq!(emptied().await, [1, 2, 3, 4]);
+    write(&project, "team_resumed", "info").await;
+    assert_eq!(check().await, None);
+}
+
 async fn confirm(project: &str, days: i32) {
     let session = database::session();
     let would = audit_care::preview(&session, project, days).await.expect("preview").would_empty;
@@ -185,6 +203,10 @@ async fn nothing_is_emptied_until_the_days_are_confirmed_and_refusals_stay_a_yea
     assert_eq!((said["days"].clone(), said["count"].clone()), (json!(90), json!(1)));
     assert!(said["day"].is_string());
     assert_eq!(check().await, None);
+    let session = database::session();
+    let said = kb_ai::audit_log::describe(&session, &rows[..1]).await.expect("describe");
+    assert_eq!((said[0]["emptied_days"].clone(), said[0]["emptied_by"].clone()), (json!(90), json!("An Nguyen")));
+    drop(session);
 
     assert_eq!(audit_care::empty_old_at(Utc::now() + Duration::days(366)).await.expect("empty"), 2);
     assert_eq!(emptied().await, [1, 2, 3]);
@@ -271,38 +293,46 @@ async fn an_entry_that_cannot_be_written_is_none_and_nothing_else_fails() {
     assert_eq!(write(&project, "team_paused", "info").await.seq, 1);
 }
 
-/// One of the two writing processes of the next test; does nothing when it is run by itself.
+/// One process of the two tests below, told what to do by `WRITER`; does nothing when it is run by itself.
 #[tokio::test]
 async fn a_writer_of_the_two_processes_test() {
-    let Ok(project) = std::env::var(WRITER) else { return };
+    let Ok(task) = std::env::var(WRITER) else { return };
     database::setup().await.expect("database");
-    for _ in 0..EACH {
-        write(&project, "run_finished", "info").await;
+    match task.as_str() {
+        PREPARE => database::init_db().await.expect("schema"),
+        VERIFY => whole_chain(SERVER_PROJECT).await,
+        project => {
+            for _ in 0..EACH {
+                write(project, "run_finished", "info").await;
+            }
+        }
     }
 }
 
-#[tokio::test]
-async fn two_processes_write_at_once_and_the_chain_stays_whole() {
-    let _lock = common::init().await;
-    let project = fresh().await;
-    let writers: Vec<_> = (0..2)
-        .map(|_| {
-            // the child inherits the folders `common::init` set, so it writes into the same database
-            Command::new(std::env::current_exe().expect("this test"))
-                .args(["--exact", "a_writer_of_the_two_processes_test", "--test-threads=1"])
-                .env(WRITER, &project)
-                .stdout(Stdio::null())
-                .spawn()
-                .expect("a writer process")
-        })
-        .collect();
+/// A process of this test that does `task`, on the database of `url` when there is one.
+fn process(task: &str, url: Option<&str>) -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("this test"));
+    command.args(["--exact", "a_writer_of_the_two_processes_test", "--test-threads=1"]);
+    command.env(WRITER, task).stdout(Stdio::null());
+    if let Some(url) = url {
+        command.env("KANBAN_DATABASE_URL", url);
+    }
+    command
+}
+
+async fn ends_well(mut commands: Vec<Command>) {
     let done = tokio::task::spawn_blocking(move || {
-        writers.into_iter().map(|mut w| w.wait().expect("the writer ends").success()).collect::<Vec<_>>()
+        let started: Vec<_> = commands.iter_mut().map(|c| c.spawn().expect("a writer process")).collect();
+        started.into_iter().map(|mut w| w.wait().expect("the writer ends").success()).collect::<Vec<_>>()
     });
-    assert_eq!(done.await.expect("waited"), [true, true]);
+    assert!(done.await.expect("waited").into_iter().all(|ended_well| ended_well));
+}
+
+/// 2,000 entries, no number twice, none left out, and the check agrees.
+async fn whole_chain(project: &str) {
     let session = database::session();
     let seqs: Vec<i32> = ai_audit::Entity::find()
-        .filter(ai_audit::Column::ProjectId.eq(project.as_str()))
+        .filter(ai_audit::Column::ProjectId.eq(project))
         .order_by_asc(ai_audit::Column::Seq)
         .all(&session)
         .await
@@ -313,4 +343,42 @@ async fn two_processes_write_at_once_and_the_chain_stays_whole() {
     let want: Vec<i32> = (1..=2 * EACH as i32).collect();
     assert_eq!(seqs, want, "2,000 entries, no number twice and none left out");
     assert_eq!(check().await, None);
+}
+
+#[tokio::test]
+async fn two_processes_write_at_once_and_the_chain_stays_whole() {
+    let _lock = common::init().await;
+    let project = fresh().await;
+    // the children inherit the folders `common::init` set, so they write into the same database
+    ends_well(vec![process(&project, None), process(&project, None)]).await;
+    whole_chain(&project).await;
+}
+
+/// A database of this test's own, empty, on the server of `url`; the URL to reach it. The name starts like those of
+/// `kb-dbkit`'s tests, which the MariaDB test user may create.
+async fn own_database(url: &str) -> String {
+    const NAME: &str = "kanban_dbkit_audit_chain";
+    let target = targets::from_url(url).expect("a test database URL");
+    let server = targets::make_engine(&target, Some("test")).await.expect("engine");
+    for statement in [format!("DROP DATABASE IF EXISTS {NAME}"), format!("CREATE DATABASE {NAME}")] {
+        server.execute_unprepared(&statement).await.expect("an empty database");
+    }
+    let (address, query) = url.split_once('?').map_or((url, None), |(address, query)| (address, Some(query)));
+    let base = address.rsplit_once('/').map_or(address, |(base, _)| base);
+    query.map_or_else(|| format!("{base}/{NAME}"), |query| format!("{base}/{NAME}?{query}"))
+}
+
+#[tokio::test]
+async fn two_processes_keep_the_chain_whole_on_the_server_databases() {
+    let _lock = common::init().await;
+    for variable in ["KANBAN_TEST_POSTGRES_URL", "KANBAN_TEST_MYSQL_URL"] {
+        let Some(url) = std::env::var(variable).ok().filter(|u| !u.is_empty()) else {
+            println!("SKIPPED {variable} is not set");
+            continue;
+        };
+        let url = own_database(&url).await;
+        ends_well(vec![process(PREPARE, Some(&url))]).await;
+        ends_well(vec![process(SERVER_PROJECT, Some(&url)), process(SERVER_PROJECT, Some(&url))]).await;
+        ends_well(vec![process(VERIFY, Some(&url))]).await;
+    }
 }

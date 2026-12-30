@@ -23,6 +23,8 @@ use crate::store;
 pub const DAYS: [i32; 4] = [30, 90, 180, 365];
 /// Refusals keep their text at least this long.
 pub const PROTECTED_DAYS: i64 = 365;
+/// The `state` of `ai_audit_state` once a check found a wrong entry.
+pub const BROKEN: &str = "broken";
 const PROTECTED_RESULTS: [&str; 2] = ["blocked", "denied"];
 const INJECTION: &str = "injection_detected";
 /// The text of an emptied entry.
@@ -386,7 +388,7 @@ pub async fn finish_check(from: From) -> Result<Checked, DbErr> {
     row.checked_at = Set(Some(time::now_iso()));
     let out = match verdict {
         Ok(verdict) => {
-            row.state = Set(if verdict.broken.is_some() { "broken" } else { "ok" }.to_string());
+            row.state = Set(if verdict.broken.is_some() { BROKEN } else { "ok" }.to_string());
             row.checked_entries = Set(Some(i32::try_from(verdict.entries).unwrap_or(i32::MAX)));
             row.broken = Set(verdict.broken.as_ref().map(|b| pyjson::dumps(&json!(b))));
             row.good_seq = Set(verdict.good.0);
@@ -555,6 +557,24 @@ pub async fn preview(session: &Session, project_id: &str, days: i32) -> Result<P
     Ok(Preview { would_empty, first_at: Some(time::iso(&(written + Duration::days(i64::from(days))))) })
 }
 
+/// Since when a project's oldest texts are gone, or `None` while none was emptied.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn first_emptied_at(session: &Session, project_id: &str) -> Result<Option<String>, DbErr> {
+    let at: Option<Option<String>> = ai_audit::Entity::find()
+        .filter(ai_audit::Column::ProjectId.eq(project_id))
+        .filter(ai_audit::Column::EmptiedAt.is_not_null())
+        .order_by_asc(ai_audit::Column::EmptiedAt)
+        .select_only()
+        .column(ai_audit::Column::EmptiedAt)
+        .into_tuple()
+        .one(session)
+        .await?;
+    Ok(at.flatten())
+}
+
 /// The answer to a choice of days.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
@@ -621,12 +641,20 @@ pub async fn empty_old_at(now: DateTime<Utc>) -> Result<u64, DbErr> {
     let mut emptied = HashMap::new();
     for project in settings {
         let Some(days) = confirmed_days(&project).filter(|d| *d > 0) else { continue };
-        emptied.insert(project.project_id.clone(), empty_project(&project.project_id, days, baseline, now).await?);
+        let by = confirmed_by(&project).and_then(|said| said.get("by").cloned()).unwrap_or(Value::Null);
+        let count = empty_project(&project.project_id, days, by, baseline, now).await?;
+        emptied.insert(project.project_id.clone(), count);
     }
     Ok(emptied.values().sum())
 }
 
-async fn empty_project(project_id: &str, days: i32, baseline: i32, now: DateTime<Utc>) -> Result<u64, DbErr> {
+async fn empty_project(
+    project_id: &str,
+    days: i32,
+    by: Value,
+    baseline: i32,
+    now: DateTime<Utc>,
+) -> Result<u64, DbErr> {
     let session = database::session();
     let cut = cutoffs(now, days);
     let ids: Vec<String> = ai_audit::Entity::find()
@@ -643,6 +671,7 @@ async fn empty_project(project_id: &str, days: i32, baseline: i32, now: DateTime
     let stamp = time::iso(&now);
     let detail = [
         ("days", json!(days)),
+        ("by", by),
         ("day", json!(time::local_now().date_naive().to_string())),
         ("count", json!(ids.len())),
         ("before", json!(cut.before)),

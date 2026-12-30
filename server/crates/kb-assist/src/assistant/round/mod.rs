@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, SecondsFormat, TimeZone, Utc};
+use kb_ai::audit_care;
 use kb_ai::store::{get_settings, loads, now_iso, parse_iso};
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
@@ -460,7 +461,11 @@ async fn write_digest(project_id: &str, facts: &Facts, found: i32, answer: Optio
         in_progress.len(),
         blocked.len()
     );
-    let text = answer.map(|a| a.summary.clone()).filter(|s| !s.is_empty()).unwrap_or(numbers);
+    let mut text = answer.map(|a| a.summary.clone()).filter(|s| !s.is_empty()).unwrap_or(numbers);
+    // said only when something is wrong
+    if audit_care::state(&session).await?.state == audit_care::BROKEN {
+        text.push_str(" The log of the AIs is not in order.");
+    }
     let mut row = ai_digest::new();
     row.project_id = Set(project_id.to_string());
     row.day = Set(now.date_naive().to_string());

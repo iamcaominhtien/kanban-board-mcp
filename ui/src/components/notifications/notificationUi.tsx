@@ -168,6 +168,7 @@ const VISUALS: Record<string, Visual> = {
   run_stuck: { icon: 'clock', ...AMBER },
   board_fault: { icon: 'triangle', ...RED },
   merge_conflict: { icon: 'triangle', ...RED },
+  log_broken: { icon: 'triangle', ...RED },
   arbitration: { icon: 'bubble', ...AMBER },
   workflow_blocked: { icon: 'clock', ...AMBER },
   window_urgent: { icon: 'bolt', ...AMBER },

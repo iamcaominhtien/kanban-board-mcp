@@ -50,6 +50,7 @@ interface Server {
 function serve(state: Server) {
   http.get.mockImplementation((url: string, opts?: { params?: { before?: number } }) => {
     if (url === '/projects/p1/ai/teams') return Promise.resolve({ data: [{ id: 't1', name: 'Backend team' }] });
+    if (url === '/projects/p1/ai/log/check') return Promise.resolve({ data: CARE });
     if (url === '/projects/p1/ai/log') {
       const older = opts?.params?.before;
       return Promise.resolve({
@@ -66,6 +67,26 @@ function serve(state: Server) {
     });
   });
 }
+
+/** A log that was checked, with nobody's yes yet. */
+const CARE = {
+  state: 'ok',
+  checkedAt: '2026-10-13T08:00:00Z',
+  entries: 5,
+  nextAt: '2026-10-14T08:00:00Z',
+  broken: null,
+  keep: {
+    days: null,
+    suggested: 90,
+    confirmedBy: null,
+    confirmedAt: null,
+    wouldEmpty: 0,
+    firstAt: null,
+    emptiedAt: null,
+  },
+  canChange: true,
+  you: 'user',
+};
 
 const openTicket = vi.fn();
 /** `CONFIRM_STOP` of the server (kb-assist, api/board_ai.rs). */

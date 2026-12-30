@@ -1,10 +1,23 @@
 /** AI Team › Log: what every AI did, newest first, in plain words (design/detail/log.md, `log.page`, `log.entry`). */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useAiTeams } from '../../api/ai';
-import { useLogEntry, useLogHead, useLogPages, type LogCounts, type LogEntry, type LogFilters } from '../../api/aiLog';
+import {
+  useLogCare,
+  useLogCareActions,
+  useLogEntry,
+  useLogHead,
+  useLogPages,
+  type Broken,
+  type LogCounts,
+  type LogEntry,
+  type LogFilters,
+} from '../../api/aiLog';
 import { useOnline } from '../../hooks/useOnline';
 import { FocusButton } from './FocusButton';
+import { LogCheck, LogGap } from './LogCheck';
+import { shownFacts } from './logCareWords';
 import { LogEntryCard, type Said } from './LogEntryCard';
+import { LogKeep } from './LogKeep';
 import { openRun } from './runLink';
 import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
 import { DAYS, WHOLE_KEY, dayValue, daysOf, rangeOf, readLogState, syncLogAddress, type Days } from './logAddress';
@@ -17,8 +30,7 @@ interface Props {
 }
 
 const NOT_HERE =
-  'What the teams and your own Claude Code change on tickets and Docs pages. What Board AI changes from its chat. ' +
-  'What the board refused. What an AI only read. What people changed on tickets by hand.';
+  'What an AI only read. What people changed on tickets by hand. Secrets are hidden before an entry is written.';
 
 const OFFLINE = 'Not connected';
 
@@ -318,22 +330,81 @@ interface DaysProps {
   open: string | null;
   onOpen: (id: string) => void;
   card: (entry: LogEntry) => React.ReactNode;
+  /** The number that is not there, and what stands in its place. */
+  gapAt?: { seq: number; node: React.ReactNode };
 }
 
 /** The entries under the names of their days; the open one as its card. */
-function DayList({ entries, you, open, onOpen, card }: DaysProps) {
+function DayList({ entries, you, open, onOpen, card, gapAt }: DaysProps) {
+  // newest first: the gap stands above the first entry with a smaller number
+  const below = gapAt && entries.find((e) => e.seq < gapAt.seq)?.id;
   return byDay(entries).map(([name, list]) => (
     <section key={name}>
       <h2 className="lg-h2">{name}</h2>
       <ul className="lg-lines">
         {list.map((entry) => (
-          <li key={entry.id}>
-            {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
-          </li>
+          <Fragment key={entry.id}>
+            {entry.id === below ? <li>{gapAt?.node}</li> : null}
+            <li>
+              {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
+            </li>
+          </Fragment>
         ))}
       </ul>
     </section>
   ));
+}
+
+/**
+ * The wrong place "Show it" opened: the list goes to its day, and it stays so while the check still names it.
+ */
+function useShown(found: Broken | null | undefined) {
+  const [seq, setSeq] = useState<number | null>(null);
+  return { shown: found && found.seq === seq ? found : null, setShown: setSeq };
+}
+
+/** The right column: the check, how long texts are kept, and what the log does not hold. */
+function Side(props: {
+  projectId: string;
+  care: ReturnType<typeof useLogCare>;
+  /** The log itself is on the screen: only then does the check say on its own that it could not be loaded. */
+  logShown: boolean;
+  offline: boolean;
+  empty: boolean;
+  shown: boolean;
+  onShow: (broken: Broken) => void;
+}) {
+  const { projectId, care, offline, empty } = props;
+  const actions = useLogCareActions(projectId);
+  // nothing to keep or to empty while the log has no entry
+  const keeps = care.data && !(empty && care.data.keep.days === null);
+  return (
+    <aside className="lg-side">
+      {care.data ? (
+        <LogCheck
+          care={care.data}
+          empty={empty}
+          offline={offline}
+          shown={props.shown}
+          onShow={props.onShow}
+          onCheck={actions.check}
+        />
+      ) : null}
+      {care.isError && !care.data && props.logShown ? (
+        <p className="lg-line lg-bad" role="alert">
+          Couldn’t load the check of the log.{' '}
+          <button type="button" className="lg-link" onClick={() => void care.refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {keeps ? <LogKeep care={care.data} offline={offline} actions={actions} /> : null}
+      <section className="lg-care">
+        <h2 className="lg-h2">What is not here</h2>
+        <p>{NOT_HERE}</p>
+      </section>
+    </aside>
+  );
 }
 
 /** How many of `latest` came after the newest of the first page shown; none before there is one. */
@@ -365,6 +436,8 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   const online = useOnline();
   const pages = useLogPages(projectId, filters);
   const head = useLogHead(projectId, filters);
+  const care = useLogCare(projectId);
+  const { shown, setShown } = useShown(care.data?.broken);
   // how a line ended follows the newest answer; nothing on the screen moves for it
   const ends = new Map(head.data?.entries.map((e) => [e.id, e.ending]));
   const entries = (pages.data?.pages.flatMap((p) => p.entries) ?? []).map((e) => ({
@@ -401,6 +474,18 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     setFrom(entries.length);
     void pages.fetchNextPage();
   };
+  const showIt = (broken: Broken) => {
+    setFilters(broken.at ? rangeOf('one', dayValue(broken.at)) : {});
+    setOpen(broken.entryId);
+    setShown(broken.seq);
+  };
+  const closeShown = () => {
+    setShown(null);
+    setFilters({});
+    setOpen(null);
+  };
+  const gapAt =
+    shown?.fault === 'missing' ? { seq: shown.seq, node: <LogGap broken={shown} onClose={closeShown} /> } : undefined;
   const card = (entry: LogEntry) => (
     <LogEntryCard
       entry={entry}
@@ -408,7 +493,9 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       offline={!online}
       said={said[entry.id]}
       onSaid={(answer) => setSaid((before) => ({ ...before, [entry.id]: answer }))}
+      wrong={entry.id === shown?.entryId ? shownFacts(shown) : undefined}
       onClose={() => {
+        if (entry.id === shown?.entryId) return closeShown();
         closed.current = entry.id;
         setOpen(null);
       }}
@@ -428,6 +515,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
         onFilters={(next) => {
           setFilters(next);
           setOpen(null);
+          setShown(null);
         }}
         counts={counts}
         loading={pages.isLoading}
@@ -464,19 +552,30 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
           {pages.isError && !pages.data ? (
             <p className="lg-line lg-bad" role="alert">
               Couldn’t load the log.{' '}
-              <FocusButton className="lg-link" onClick={() => void pages.refetch()}>
+              <FocusButton
+                className="lg-link"
+                onClick={() => {
+                  void pages.refetch();
+                  void care.refetch();
+                }}
+              >
                 Try again
               </FocusButton>
             </p>
           ) : null}
           {pages.data && entries.length === 0 ? <Empty filtered={filtered} onClear={() => setFilters({})} /> : null}
-          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} />
+          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} gapAt={gapAt} />
           {entries.length > 0 ? <Older pages={pages} filtered={filtered} off={!online} onOlder={older} /> : null}
         </div>
-        <aside className="lg-side">
-          <h2 className="lg-h2">What is not here yet</h2>
-          <p>{NOT_HERE}</p>
-        </aside>
+        <Side
+          projectId={projectId}
+          care={care}
+          logShown={!!pages.data}
+          offline={!online}
+          empty={!filtered && counts?.total === 0}
+          shown={!!shown}
+          onShow={showIt}
+        />
       </div>
     </div>
   );

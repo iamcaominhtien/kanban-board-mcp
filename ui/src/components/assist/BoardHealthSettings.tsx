@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LogSettings } from '../aiteam/LogSettings';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { BoardActionKind, HealthConfig, MayChoice, MayKey } from '../../types/assist';
@@ -490,6 +491,7 @@ export function RoundSettings({
           />
         </ul>
       </section>
+      <LogSettings projectId={projectId} />
     </>
   );
 }

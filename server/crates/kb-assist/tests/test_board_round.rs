@@ -230,6 +230,17 @@ async fn without_ai_the_round_still_counts() {
     let panel = health::panel(&session, &pid).await.expect("panel");
     assert_eq!(panel["digest"]["by_ai"], false);
     assert_eq!(panel["digest"]["text"], "0 done yesterday, 0 in progress, 0 blocked. 1 thing needs your attention.");
+
+    // the log of the AIs is said only once a check found it wrong
+    let mut state = kb_db::edit(kb_ai::audit::lock_state(&session).await.expect("state"));
+    state.state = kb_db::sea_orm::ActiveValue::Set("broken".to_string());
+    state.update(&session).await.expect("broken");
+    session.commit().await.expect("commit");
+    drop(session);
+    round::check_now(&pid, BY).await.expect("the next round");
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    let text = panel["digest"]["text"].as_str().expect("text");
+    assert!(text.ends_with(" The log of the AIs is not in order."), "{text}");
 }
 
 /// Step 5: the small model at low effort unless another was chosen; asked only when something is new.

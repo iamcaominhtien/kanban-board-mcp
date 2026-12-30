@@ -419,7 +419,8 @@
         "reverted_at": null,
         "reverted_by": null,
         "prev_hash": "",
-        "hash": "<hash>"
+        "hash": "<hash>",
+        "content_hash": "<hash>"
       }
     ],
     "ai_account_state": [],
