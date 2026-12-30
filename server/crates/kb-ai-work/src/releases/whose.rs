@@ -24,7 +24,13 @@ use crate::worktrees::{git_try, git_with};
 /// The most a look at `origin` may take, in seconds.
 const FETCH_TIMEOUT_S: f64 = 20.0;
 /// How far back a squash merge is looked for on the base branch.
-const SQUASH_LOOK: &str = "--max-count=200";
+const SQUASH_LOOK: &str = "--max-count=50";
+/// How many ends of what was found are compared with the base branch by their files.
+const MOST_HEADS: usize = 10;
+/// The words of git for a branch that a rebase of another branch moved.
+const MOVED_ALONG: &str = "rewritten during rebase";
+/// How many commits or files one git command is given.
+const AT_ONCE: usize = 200;
 
 /// The ticket's key in the name of a branch the board made.
 static KEY_IN_NAME: LazyLock<Regex> =
@@ -57,6 +63,8 @@ enum How {
 /// The branch that is looked at.
 struct Look<'a> {
     repo: &'a str,
+    /// The worktree of the branch.
+    folder: &'a str,
     /// The ticket, or the release, whose branch it is.
     key: &'a str,
     branch: &'a str,
@@ -83,6 +91,9 @@ impl Others {
         self.tickets.is_empty() && self.unknown.is_empty()
     }
 }
+
+/// The entries of a reflog, newest first: where the ref was, and the words of git for how it got there.
+type Log = Vec<(String, String)>;
 
 /// Every branch of the repository, and which of them belong to a ticket.
 struct Refs {
@@ -138,18 +149,21 @@ fn key_in(text: &str) -> Option<String> {
 
 /// The commits reachable from `from` that are not in `without`, each with its parents.
 async fn graph(repo: &str, from: &[String], without: &[String]) -> Result<HashMap<String, Commit>, Error> {
-    let mut args = vec!["log", "--ignore-missing", "--format=%H%x00%P%x00%ae%x00%at%x00%s"];
-    args.extend(from.iter().map(String::as_str));
-    args.push("--not");
-    args.extend(without.iter().map(String::as_str));
     let mut found = HashMap::new();
-    for line in lines(repo, &args).await? {
-        let mut parts = line.splitn(5, '\0');
-        let mut next = || parts.next().unwrap_or_default().to_string();
-        let (id, parents) = (next(), next());
-        let kept = (next(), next(), next());
-        let parents = parents.split_whitespace().map(str::to_string).collect();
-        found.insert(id, Commit { parents, kept });
+    // in pieces: a command line holds only so much, on Windows 32 thousand characters
+    for some in from.chunks(AT_ONCE) {
+        let mut args = vec!["log", "--ignore-missing", "--format=%H%x00%P%x00%ae%x00%at%x00%s"];
+        args.extend(some.iter().map(String::as_str));
+        args.push("--not");
+        args.extend(without.iter().map(String::as_str));
+        for line in lines(repo, &args).await? {
+            let mut parts = line.splitn(5, '\0');
+            let mut next = || parts.next().unwrap_or_default().to_string();
+            let (id, parents) = (next(), next());
+            let kept = (next(), next(), next());
+            let parents = parents.split_whitespace().map(str::to_string).collect();
+            found.insert(id, Commit { parents, kept });
+        }
     }
     Ok(found)
 }
@@ -186,7 +200,7 @@ fn story(graph: &HashMap<String, Commit>, log: &[(String, String)]) -> HashMap<S
             let entry = match made {
                 Some(entry) => Some(entry),
                 None if cut_off => None,
-                None if said.contains("(finish): ") => rewritten(graph, &how, said, id),
+                None if said.contains("(finish): ") || said.contains(MOVED_ALONG) => rewritten(graph, &how, said, id),
                 None => Some(How::Arrived(arrived.clone())),
             };
             if let Some(entry) = entry {
@@ -220,17 +234,26 @@ fn said_of(graph: &HashMap<String, Commit>, tip: &str, said: &str) -> String {
     }
 }
 
-/// A commit a rebase left: one of what it was put on, or a new copy of one the branch had.
+/// A commit a rebase left: one of what it was put on, or a new copy of one the branch had. A copy keeps its author and
+/// the date; the message too, unless somebody changed it on the way.
 fn rewritten(graph: &HashMap<String, Commit>, how: &HashMap<String, How>, said: &str, id: &str) -> Option<How> {
-    let onto = said.rsplit(' ').next().unwrap_or_default();
-    if reach(graph, onto, &HashSet::new()).iter().any(|under| under == id) {
+    // a branch that a rebase of another one moved along says neither where it was put nor anything else
+    let onto = said.contains("(finish): ").then(|| said.rsplit(' ').next().unwrap_or_default());
+    if onto.is_some_and(|onto| reach(graph, onto, &HashSet::new()).iter().any(|under| under == id)) {
         return Some(How::Arrived(said.to_string()));
     }
     let kept = &graph.get(id)?.kept;
-    let mut was = how.iter().filter(|(old, _)| graph.get(*old).is_some_and(|old| old.kept == *kept)).map(|(_, h)| h);
-    let first = was.next();
-    let arrived = first.into_iter().chain(was).find(|h| matches!(h, How::Arrived(_)));
-    Some(arrived.or(first).cloned().unwrap_or(How::Own))
+    let alike = |same: &dyn Fn(&Commit) -> bool| {
+        let old = how.iter().filter(|(old, _)| *old != id && graph.get(*old).is_some_and(same));
+        old.map(|(_, how)| how).collect::<Vec<_>>()
+    };
+    let mut was = alike(&|old| old.kept == *kept);
+    if was.is_empty() {
+        was = alike(&|old| old.kept.0 == kept.0 && old.kept.1 == kept.1);
+    }
+    let arrived = was.iter().find(|how| matches!(how, How::Arrived(_)));
+    let found = arrived.or(was.first()).map(|how| (*how).clone());
+    Some(found.unwrap_or_else(|| if onto.is_some() { How::Own } else { How::Arrived(said.to_string()) }))
 }
 
 /// Where a ref was, newest first, each with the words of git for how it got there.
@@ -239,26 +262,34 @@ async fn reflog_of(repo: &str, full: &str) -> Result<Vec<(String, String)>, Erro
     Ok(found.iter().filter_map(|line| line.split_once('\0')).map(|(a, b)| (a.to_string(), b.to_string())).collect())
 }
 
-/// The commits each of the other ticket branches made itself, by their reflogs.
-async fn made_by(repo: &str, refs: &Refs) -> Result<HashMap<String, String>, Error> {
-    let keys: HashMap<&str, &str> = refs.tickets.iter().map(|(key, full, _)| (full.as_str(), key.as_str())).collect();
-    let mine: Vec<&str> = keys.keys().copied().filter(|full| full.starts_with("refs/heads/")).collect();
-    let mut found = HashMap::new();
-    if mine.is_empty() {
-        return Ok(found);
-    }
-    let mut args = vec!["log", "-g", "--format=%gD%x00%H%x00%gs"];
-    args.extend(mine);
-    args.push("--");
-    for line in lines(repo, &args).await? {
-        let mut parts = line.splitn(3, '\0');
-        let (Some(name), Some(id), Some(said)) = (parts.next(), parts.next(), parts.next()) else { continue };
-        let full = name.split("@{").next().unwrap_or_default();
-        if let (Some(key), Some(How::Own | How::Copy)) = (keys.get(full), made_here(said, None)) {
-            found.insert(id.to_string(), (*key).to_string());
+/// The reflogs of the other ticket branches here, by their full names.
+async fn their_logs(repo: &str, refs: &Refs) -> Result<HashMap<String, Log>, Error> {
+    let mine = refs.tickets.iter().map(|(_, full, _)| full.as_str()).filter(|full| full.starts_with("refs/heads/"));
+    let mine: Vec<&str> = mine.collect();
+    let mut found: HashMap<String, Log> = HashMap::new();
+    for some in mine.chunks(AT_ONCE) {
+        let mut args = vec!["log", "-g", "--format=%gD%x00%H%x00%gs"];
+        args.extend(some);
+        args.push("--");
+        for line in lines(repo, &args).await? {
+            let mut parts = line.splitn(3, '\0');
+            let (Some(name), Some(id), Some(said)) = (parts.next(), parts.next(), parts.next()) else { continue };
+            let full = name.split("@{").next().unwrap_or_default().to_string();
+            found.entry(full).or_default().push((id.to_string(), said.to_string()));
         }
     }
     Ok(found)
+}
+
+/// The commits each of the other ticket branches made itself, also those a rebase made again.
+fn made_by(graph: &HashMap<String, Commit>, refs: &Refs, logs: &HashMap<String, Log>) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for (key, full, _) in &refs.tickets {
+        let Some(log) = logs.get(full) else { continue };
+        let made = story(graph, log).into_iter().filter(|(_, how)| matches!(how, How::Own | How::Copy));
+        found.extend(made.map(|(id, _)| (id, key.clone())));
+    }
+    found
 }
 
 /// The commits on the first-parent line of `tip`.
@@ -282,6 +313,10 @@ struct Known<'a> {
     noted: HashMap<String, String>,
     /// What the ordinary branches hold.
     ordinary: HashSet<String>,
+    /// What `origin` got from somebody else: it came with a fetch or a pull, not with a push from here.
+    fetched: HashSet<String>,
+    /// The commits made in the folder of the branch, also off it: with a detached HEAD, on a branch for a moment.
+    in_folder: HashSet<String>,
     /// What each other ticket's branches hold, and the first-parent line of them.
     held: BTreeMap<String, (HashSet<String>, HashSet<String>)>,
     /// The first-parent line of the branch that is looked at.
@@ -301,6 +336,15 @@ fn whose(known: &Known<'_>, id: &str) -> Whose {
     let said = match known.how.get(id) {
         Some(How::Own) => return Whose::Nobody,
         Some(How::Copy) => {
+            let mine = |(other, how): (&String, &How)| {
+                matches!(how, How::Own)
+                    && other != id
+                    && known.graph.get(other).is_some_and(|other| other.kept == commit.kept)
+            };
+            // what this branch made first and copies again stays its own
+            if known.how.iter().any(mine) {
+                return Whose::Nobody;
+            }
             let original = known.made.iter().find(|(other, _)| {
                 other.as_str() != id && known.graph.get(*other).is_some_and(|other| other.kept == commit.kept)
             });
@@ -327,14 +371,14 @@ fn whose(known: &Known<'_>, id: &str) -> Whose {
         return Whose::Ticket(key.clone());
     }
     // with no word of how it came, only what a merge brought in is somebody else's
-    if said.is_none() && !known.sides.contains(id) { Whose::Nobody } else { Whose::Unknown }
+    let nobody_else = (said.is_none() && !known.sides.contains(id)) || known.in_folder.contains(id);
+    if nobody_else { Whose::Nobody } else { Whose::Unknown }
 }
 
 /// Whether the commit came from the branch itself at `origin`, or from a branch that is no ticket's.
 fn harmless(known: &Known<'_>, said: &str, id: &str) -> bool {
-    let at_origin = known.refs.own_origin.as_deref();
-    let own = at_origin.is_some_and(|tip| reach(&known.graph, tip, &HashSet::new()).iter().any(|held| held == id));
-    if own && (said.starts_with("pull") || said.contains(&format!("origin/{}", known.look.branch))) {
+    let onto = said.starts_with("pull") || said.contains("(finish): ");
+    if known.fetched.contains(id) && (onto || said.contains(&format!("origin/{}", known.look.branch))) {
         return true;
     }
     let Some(name) = SOURCE.captures(said).map(|found| found[1].to_string()) else { return false };
@@ -361,6 +405,21 @@ async fn bases(repo: &str, base: &str) -> Result<Vec<String>, Error> {
     Ok(found)
 }
 
+/// `base`, or when that branch is gone (a stacked start whose first ticket is done) the main branch of the repository.
+async fn base_there(repo: &str, base: &str) -> Result<String, Error> {
+    if !bases(repo, base).await?.is_empty() {
+        return Ok(base.to_string());
+    }
+    let head = git_try(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).await?;
+    let head = pytext::strip(&head.stdout).strip_prefix("refs/remotes/origin/").map(str::to_string);
+    for name in head.into_iter().chain(["main".to_string(), "master".to_string()]) {
+        if !bases(repo, &name).await?.is_empty() {
+            return Ok(name);
+        }
+    }
+    Err(Error::Refused(format!("the base branch {base} is not there")))
+}
+
 async fn noted(session: &Session, key: &str) -> Result<HashMap<String, String>, Error> {
     let rows = board_commit::Entity::find().filter(board_commit::Column::TicketId.ne(key)).all(session).await?;
     Ok(rows.into_iter().map(|row| (row.sha, row.ticket_id)).collect())
@@ -368,6 +427,10 @@ async fn noted(session: &Session, key: &str) -> Result<HashMap<String, String>, 
 
 async fn others(session: &Session, look: &Look<'_>) -> Result<Others, Error> {
     let bases = bases(look.repo, look.base).await?;
+    if bases.is_empty() {
+        // without it the whole history would be walked
+        return Err(Error::Refused(format!("the base branch {} is not there", look.base)));
+    }
     let mut without = bases.clone();
     without.extend(look.had.iter().cloned());
     if graph(look.repo, &look.tips, &without).await?.is_empty() {
@@ -387,11 +450,13 @@ async fn others(session: &Session, look: &Look<'_>) -> Result<Others, Error> {
     from.extend(refs.tickets.iter().map(|(_, _, id)| id.clone()));
     from.extend(refs.ordinary.iter().cloned());
     from.extend(had_by_base.iter().cloned());
+    let logs = their_logs(look.repo, &refs).await?;
+    from.extend(logs.values().flatten().map(|(id, _)| id.clone()));
     from.extend(refs.own_origin.iter().cloned());
     from.sort();
     from.dedup();
     let graph = graph(look.repo, &from, &without).await?;
-    let mut known = known(session, look, refs, graph, &log).await?;
+    let mut known = known(session, look, refs, graph, &log, &logs).await?;
     for id in &had_by_base {
         let had = reach(&known.graph, id, &known.ordinary);
         known.ordinary.extend(had);
@@ -407,7 +472,8 @@ async fn others(session: &Session, look: &Look<'_>) -> Result<Others, Error> {
             Whose::Unknown => found.unknown.push(id.clone()),
         }
     }
-    leave_out_what_is_in(session, &known.graph, look.repo, &bases, &mut found).await?;
+    squashed_in(&known, &new, &mut found).await?;
+    leave_out_what_is_in(session, &known, &bases, &mut found).await?;
     let own = |id: &&String| matches!(known.how.get(*id), Some(How::Own));
     found.both_ways = found
         .tickets
@@ -423,11 +489,16 @@ async fn known<'a>(
     refs: Refs,
     graph: HashMap<String, Commit>,
     log: &[(String, String)],
+    logs: &HashMap<String, Log>,
 ) -> Result<Known<'a>, Error> {
     let how = story(&graph, log);
-    let made = made_by(look.repo, &refs).await?;
+    let made = made_by(&graph, &refs, logs);
+    let mut ordinary = HashSet::new();
+    for tip in &refs.ordinary {
+        let new = reach(&graph, tip, &ordinary);
+        ordinary.extend(new);
+    }
     let all = HashSet::new();
-    let ordinary = refs.ordinary.iter().flat_map(|tip| reach(&graph, tip, &all)).collect();
     let mut held: BTreeMap<String, (HashSet<String>, HashSet<String>)> = BTreeMap::new();
     for (key, _, tip) in &refs.tickets {
         let entry = held.entry(key.clone()).or_default();
@@ -435,23 +506,67 @@ async fn known<'a>(
         entry.1.extend(main_line(&graph, tip));
     }
     let own_line = look.tips.iter().flat_map(|tip| main_line(&graph, tip)).collect();
-    let sides = graph
-        .values()
-        .flat_map(|commit| commit.parents.iter().skip(1))
-        .flat_map(|side| reach(&graph, side, &all))
-        .collect();
+    let mut sides = HashSet::new();
+    for side in graph.values().flat_map(|commit| commit.parents.iter().skip(1)) {
+        let new = reach(&graph, side, &sides);
+        sides.extend(new);
+    }
     let noted = noted(session, look.key).await?;
-    Ok(Known { look, refs, graph, how, made, noted, ordinary, held, own_line, sides })
+    let fetched = fetched(look, &graph).await?;
+    let in_folder = in_folder(look.folder).await;
+    Ok(Known { look, refs, graph, how, made, noted, ordinary, fetched, in_folder, held, own_line, sides })
+}
+
+/// What the branch at `origin` got with a fetch or a pull.
+async fn fetched(look: &Look<'_>, graph: &HashMap<String, Commit>) -> Result<HashSet<String>, Error> {
+    let name = format!("refs/remotes/origin/{}", look.branch);
+    let mut found = HashSet::new();
+    if git::commit(look.repo, &name).await?.is_none() {
+        return Ok(found);
+    }
+    let mut seen = HashSet::new();
+    for (tip, said) in reflog_of(look.repo, &name).await?.iter().rev() {
+        let new = reach(graph, tip, &seen);
+        if said.starts_with("fetch") || said.starts_with("pull") {
+            found.extend(new.iter().cloned());
+        }
+        seen.extend(new);
+    }
+    Ok(found)
+}
+
+/// The commits the HEAD of the folder made. A folder that is gone tells nothing.
+async fn in_folder(folder: &str) -> HashSet<String> {
+    let log = reflog_of(folder, "HEAD").await.unwrap_or_default();
+    let made = log.into_iter().filter(|(_, said)| said.starts_with("commit") && !said.starts_with("commit (amend)"));
+    made.map(|(id, _)| id).collect()
+}
+
+/// A `git merge --squash` of another branch leaves one commit of this one, whose message lists what went into it.
+async fn squashed_in(known: &Known<'_>, new: &HashSet<String>, found: &mut Others) -> Result<(), Error> {
+    for id in new {
+        let squash = known.graph.get(id).is_some_and(|commit| commit.kept.2.starts_with("Squashed commit of"));
+        if !squash {
+            continue;
+        }
+        for line in lines(known.look.repo, &["log", "-1", "--format=%B", id]).await? {
+            let Some(taken) = line.strip_prefix("commit ") else { continue };
+            if let Some(key) = known.made.get(taken).filter(|_| known.graph.contains_key(taken)) {
+                found.tickets.entry(key.clone()).or_default().push(taken.to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Takes out what got to the base branch in another way than by its commits: with a squash merge, or with a release.
 async fn leave_out_what_is_in(
     session: &Session,
-    graph: &HashMap<String, Commit>,
-    repo: &str,
+    known: &Known<'_>,
     bases: &[String],
     found: &mut Others,
 ) -> Result<(), Error> {
+    let (graph, repo) = (&known.graph, known.look.repo);
     for (key, ids) in &mut found.tickets {
         for joined in released_with(session, key).await? {
             let mut left = Vec::new();
@@ -462,10 +577,28 @@ async fn leave_out_what_is_in(
             }
             *ids = left;
         }
+        // the whole of the other ticket's work may be in, though an earlier state of it never was
+        for (_, _, tip) in known.refs.tickets.iter().filter(|(other, _, _)| other == key) {
+            if !ids.is_empty() && got_in(repo, bases, tip).await? {
+                let under: HashSet<String> = reach(graph, tip, &HashSet::new()).into_iter().collect();
+                ids.retain(|id| !under.contains(id));
+            }
+        }
         squashed(graph, repo, bases, ids).await?;
     }
     found.tickets.retain(|_, ids| !ids.is_empty());
     squashed(graph, repo, bases, &mut found.unknown).await
+}
+
+/// Whether the base branch has what a branch at `tip` changed. A branch that took its own work back changed nothing.
+async fn got_in(repo: &str, bases: &[String], tip: &str) -> Result<bool, Error> {
+    for base in bases {
+        let shared = git_try(repo, &["merge-base", base, tip]).await?;
+        if git::same_tree(repo, pytext::strip(&shared.stdout), tip).await? {
+            return Ok(false);
+        }
+    }
+    in_files(repo, bases, tip).await
 }
 
 /// The commits with which the ticket joined releases that are released.
@@ -496,7 +629,8 @@ async fn squashed(
         ids.iter().filter_map(|id| graph.get(id)).flat_map(|commit| &commit.parents).collect();
     let heads: Vec<String> = ids.iter().filter(|id| !below.contains(id)).cloned().collect();
     let mut gone = HashSet::new();
-    for head in heads {
+    // more than a few and the board holds back rather than ask git about each
+    for head in heads.into_iter().take(MOST_HEADS) {
         if in_files(repo, bases, &head).await? {
             gone.extend(reach(graph, &head, &HashSet::new()));
         }
@@ -526,8 +660,13 @@ async fn in_files(repo: &str, bases: &[String], head: &str) -> Result<bool, Erro
             None => {}
         }
         let shared = git_try(repo, &["merge-base", base, head]).await?;
-        let range = format!("{}..{base}", pytext::strip(&shared.stdout));
-        for then in lines(repo, &["rev-list", "--first-parent", SQUASH_LOOK, &range]).await? {
+        let shared = pytext::strip(&shared.stdout);
+        let changed = lines(repo, &["diff", "--no-renames", "--name-only", shared, head]).await?;
+        let range = format!("{shared}..{base}");
+        // only a commit of the base that touched the same files can have taken them in
+        let mut args = vec!["rev-list", "--first-parent", SQUASH_LOOK, &range, "--"];
+        args.extend(changed.iter().take(AT_ONCE).map(String::as_str));
+        for then in lines(repo, &args).await? {
             if adds_nothing(repo, &then, head).await? == Some(true) {
                 return Ok(true);
             }
@@ -573,7 +712,8 @@ async fn say(session: &Session, key: &str, base: &str, release: Option<&str>, fo
     let others = names(found);
     let mut there = !found.both_ways;
     for other in found.tickets.keys() {
-        there &= ticket::Entity::find_by_id(other.as_str()).one(session).await?.is_some();
+        let other = ticket::Entity::find_by_id(other.as_str()).one(session).await?;
+        there &= other.is_some_and(|other| other.status != "done");
     }
     let missing = match release {
         Some(version) => format!("neither in {base} nor in release {version}"),
@@ -614,20 +754,35 @@ pub(super) async fn why_ticket(session: &Session, ticket_id: &str, fetch: bool) 
     if !git::readable(&tree.repo).await {
         return Ok(None);
     }
-    let base = goes_to(session, &tree).await?;
+    let wanted = goes_to(session, &tree).await?;
     let looked = async {
+        let base = base_there(&tree.repo, &wanted).await?;
         let Some(tip) = git::tip(&tree.repo, &tree.branch).await? else { return Ok(None) };
         let mut tips = vec![tip];
         // a pull request is what origin has
         if tree.pr_number.is_some() {
             tips.extend(git::commit(&tree.repo, &format!("refs/remotes/origin/{}", tree.branch)).await?);
         }
-        let look = Look { repo: &tree.repo, key: ticket_id, branch: &tree.branch, base: &base, tips, had: Vec::new() };
+        let mut look = Look {
+            repo: &tree.repo,
+            folder: &tree.path,
+            key: ticket_id,
+            branch: &tree.branch,
+            base: &base,
+            tips,
+            had: Vec::new(),
+        };
         let found = others_fresh(session, &look, fetch).await?;
         if found.is_empty() {
             return Ok(None);
         }
-        say(session, ticket_id, &base, None, &found).await.map(Some)
+        let mut said = say(session, ticket_id, &base, None, &found).await?;
+        // the branch was made new here, and origin still has the old one
+        look.tips.truncate(1);
+        if tree.pr_number.is_some() && others(session, &look).await?.is_empty() {
+            said.push_str(" The new branch is not at origin yet: push it with git push --force-with-lease.");
+        }
+        Ok(Some(said))
     };
     let looked: Result<Option<String>, Error> = looked.await;
     Ok(looked.unwrap_or_else(|err| Some(cannot_look(ticket_id, &err))))
@@ -648,6 +803,7 @@ pub(super) async fn why_join(
     let (key, base) = (tree.ticket_id.as_str(), release.base_branch.as_str());
     let look = Look {
         repo: &tree.repo,
+        folder: &tree.path,
         key,
         branch: &tree.branch,
         base,
@@ -663,7 +819,13 @@ pub(super) async fn why_join(
 
 /// Why `release`, whose branch is at `head` in `repo`, gets no Go: it holds code of a ticket that did not join it.
 /// What a ticket brought when it joined was looked at then.
-pub(super) async fn why_go(session: &Session, release: &release::Model, repo: &str, head: &str) -> Option<String> {
+pub(super) async fn why_go(
+    session: &Session,
+    release: &release::Model,
+    folder: &str,
+    repo: &str,
+    head: &str,
+) -> Option<String> {
     let looked = async {
         let joined = rows::tickets_of(session, &release.ticket_id).await?;
         let joined: Vec<_> = joined.into_iter().filter(|row| row.state == TicketState::In.name()).collect();
@@ -675,6 +837,7 @@ pub(super) async fn why_go(session: &Session, release: &release::Model, repo: &s
         had.retain(|id| !id.is_empty());
         let look = Look {
             repo,
+            folder,
             key: &release.ticket_id,
             branch: &release.branch,
             base: &release.base_branch,

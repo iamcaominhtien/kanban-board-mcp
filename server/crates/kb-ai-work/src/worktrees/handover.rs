@@ -286,6 +286,9 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         }));
     }
     commit_leftovers(&row, &format!("{ticket_id}: done"), None).await?;
+    // the commit that is looked at is the one that is merged, whatever comes onto the branch meanwhile
+    let tip = git(&row.repo, &["rev-parse", &format!("refs/heads/{}", row.branch)]).await?;
+    let tip = pytext::strip(&tip.stdout).to_string();
     if let Some(why) = joins_a_release(ticket_id).await? {
         return Ok(json!({"merged": false, "refused": why, "release": true}));
     }
@@ -297,8 +300,7 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         }));
     }
     let message = format!("Merge {ticket_id}: {}", row.branch);
-    let out =
-        git_with(&row.repo, &["merge", "--no-ff", "--no-edit", &row.branch, "-m", &message], 300.0, false).await?;
+    let out = git_with(&row.repo, &["merge", "--no-ff", "--no-edit", &tip, "-m", &message], 300.0, false).await?;
     if out.returncode != 0 {
         let diff = git_try(&row.repo, &["diff", "--name-only", "--diff-filter=U"]).await?;
         let files: Vec<String> = pytext::split(&diff.stdout).into_iter().map(str::to_string).collect();

@@ -1259,8 +1259,8 @@ async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
     // the last pass runs all the same: it is Go that waits
     let all_in = tickets.ok;
     if all_in
-        && let Some((_, repo, head)) = &seen.standing
-        && let Some(why) = super::whose::why_go(session, &seen.release, repo, head).await
+        && let Some((folder, repo, head)) = &seen.standing
+        && let Some(why) = super::whose::why_go(session, &seen.release, folder, repo, head).await
     {
         tickets = Line::with("tickets", "open", why);
     }
