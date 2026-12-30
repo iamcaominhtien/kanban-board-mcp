@@ -18,98 +18,119 @@
    "cap": "Chuẩn bị một lần: chỉ thư mục dự án và lập một đội AI",
    "say": "Chuẩn bị một lần: chỉ cho bảng thư mục dự án, rồi lập một đội AI.",
    "shots": [
-    {"from": 33, "to": 42, "in": 2.5, "cam": {"box": [356, 130, 860, 340], "scale": 1.3}},
-    {"from": 72, "to": 77, "in": 2.0, "cam": {"box": [356, 130, 860, 340], "scale": 1.3}},
-    {"from": 106, "to": 115.5, "in": 3.5}
+    {"from": 25, "to": 30, "in": 2.0, "cam": {"box": [195, 70, 910, 300], "scale": 1.3}},
+    {"from": 66, "to": 69, "in": 1.8, "cam": {"box": [195, 70, 910, 300], "scale": 1.3}},
+    {"from": 87.5, "to": 98, "in": 3.8}
    ]
   },
   {
-   "cap": "Bạn tạo một bản phát hành và viết mục tiêu bằng một câu",
+   "cap": "Ứng dụng mẫu là một danh sách sách. Mục tiêu viết bằng một câu",
    "say": "Ứng dụng mẫu là một danh sách sách. Bạn tạo bản phát hành, viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại.",
    "shots": [
-    {"from": 147, "to": 165, "in": 3.0},
-    {"from": 171.7, "to": 185.3, "in": 7.0, "cam": {"box": "note:goalbox", "scale": 1.2}}
+    {"from": 313, "to": 316.5, "in": 2.0},
+    {"from": 324.3, "to": 337.2, "in": 7.0, "cam": {"box": "note:goalbox", "scale": 1.2}}
    ]
   },
   {
    "cap": "PM (một AI) viết lại mục tiêu và hỏi một điều chỉ bạn quyết",
    "say": "PM đọc mục tiêu, viết lại cho rõ, rồi hỏi một điều chỉ bạn quyết được. Một cú bấm là xong.",
    "shots": [
-    {"from": 186, "to": 204, "in": 3.0},
-    {"from": 204, "to": 222, "in": 8.0, "cam": {"box": "note:point", "scale": 1.3}}
+    {"from": 338, "to": 362, "in": 2.6},
+    {"from": 362.5, "to": 371.4, "in": 8.0, "cam": {"box": "note:point", "scale": 1.3}}
    ]
   },
   {
-   "cap": "Đội chia thành ba ticket và kiểm từng cái",
-   "say": "Bấm Plan it. Đội chia thành ba ticket, và một người đọc kiểm từng cái: làm được mà không phải hỏi thêm.",
+   "cap": "Bấm Plan it: đội AI chia mục tiêu thành ticket và kiểm từng cái",
+   "say": "Bấm Plan it. Đội chia mục tiêu thành ba ticket, và một người đọc kiểm từng cái: làm được mà không phải hỏi thêm.",
    "shots": [
-    {"from": 227, "to": 234, "in": 3.5},
-    {"from": 240, "to": 270, "in": 2.5},
-    {"from": 376, "to": 378.8, "in": 4.0, "cam": {"box": [175, 210, 560, 240], "scale": 1.3}}
+    {"from": 378.3, "to": 381, "in": 2.5},
+    {"from": 398, "to": 416, "in": 2.5},
+    {"from": 418.6, "to": 421.6, "in": 4.0, "cam": {"box": [76, 180, 690, 300], "scale": 1.25}}
    ]
   },
   {
-   "cap": "Bạn duyệt một lần, rồi đi làm việc khác",
-   "say": "Bạn duyệt một lần. Từ đây không cần ngồi canh, bảng sẽ hỏi khi cần bạn.",
+   "cap": "Trước khi chạy, bảng nhắc: mỗi ticket cần một thư mục riêng",
+   "say": "Trước khi cho đội chạy, bảng nhắc hai việc. Một: thư mục riêng cho mỗi ticket, bật bằng một cú bấm.",
    "shots": [
-    {"from": 436.5, "to": 442, "in": 4.5}
+    {"from": 421.9, "to": 428.5, "in": 6.0, "cam": {"box": [760, 240, 500, 250], "scale": 1.55}}
+   ]
+  },
+  {
+   "cap": "Và lệnh kiểm thử: gõ npm test, bấm Run là được lưu",
+   "say": "Hai: lệnh kiểm thử. Bạn gõ lệnh, bấm Run, bảng chạy thử rồi lưu lại.",
+   "shots": [
+    {"from": 431, "to": 439, "in": 3.0, "cam": {"box": [400, 32, 480, 172], "scale": 1.6}},
+    {"from": 445, "to": 454, "in": 5.0, "cam": {"box": [376, 276, 650, 364], "scale": 1.45}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Bạn duyệt kế hoạch, rồi đi làm việc khác",
+   "say": "Rồi bạn duyệt. Từ đây không cần ngồi canh, bảng sẽ hỏi khi cần bạn.",
+   "shots": [
+    {"from": 463, "to": 469, "in": 4.0, "jump": true}
    ]
   },
   {
    "cap": "Từng ticket được làm, soát, thử rồi gộp vào nhánh phát hành",
-   "say": "Đội làm lần lượt từng ticket: viết, soát và thử, rồi gộp vào nhánh phát hành. Tám phút làm việc, ở đây chỉ vài giây.",
+   "say": "Đội làm lần lượt từng ticket: viết, soát và thử, rồi gộp vào nhánh phát hành. Mười một phút làm việc, ở đây chỉ vài giây.",
    "shots": [
-    {"from": 468, "to": 470.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
-    {"from": 698, "to": 700.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
-    {"from": 898, "to": 900.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
-    {"from": 945, "to": 947.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}}
+    {"from": 471, "to": 473.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.65}, "jump": true},
+    {"from": 806, "to": 808.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.65}, "jump": true},
+    {"from": 956, "to": 958.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.65}, "jump": true},
+    {"from": 1168.5, "to": 1171, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.65}, "jump": true}
    ]
   },
   {
-   "cap": "QA và người dùng thử thấy ba vấn đề, bảng tự mở ba ticket sửa",
-   "say": "Rồi QA và một người dùng thử soát cả ứng dụng. Họ thấy ba vấn đề. Bảng tự mở ticket, đội sửa xong rồi soát lại.",
+   "cap": "Đủ ba ticket, QA và một AI đóng vai người dùng soát cả ứng dụng",
+   "say": "Đủ ba ticket, QA và một AI đóng vai người dùng soát lại cả ứng dụng.",
    "shots": [
-    {"from": 1100, "to": 1103, "in": 3.0},
-    {"from": 1299, "to": 1302, "in": 5.0, "cam": {"box": [150, 430, 1100, 210], "scale": 1.35}},
-    {"from": 1497, "to": 1500, "in": 3.0}
+    {"from": 1176, "to": 1181, "in": 5.0, "cam": {"box": [764, 380, 500, 260], "scale": 1.55}, "jump": true}
    ]
   },
   {
-   "cap": "Còn hai lỗi nhỏ: sửa luôn hay để lần sau? Bạn quyết",
-   "say": "Lần soát sau còn hai lỗi nhỏ. Bảng hỏi bạn: sửa luôn, hay để lần sau? Bạn chọn để lần sau.",
+   "cap": "Họ thấy lỗi: bảng tự mở thêm hai ticket, đội sửa luôn",
+   "say": "Họ thấy lỗi. Bảng tự mở thêm hai ticket, đội sửa xong rồi soát lại lần nữa.",
    "shots": [
-    {"from": 1612, "to": 1624.2, "in": 6.5, "cam": {"box": [798, 140, 423, 200], "scale": 2.0}},
-    {"from": 1624.6, "to": 1626, "in": 2.0}
+    {"from": 1405, "to": 1410, "in": 5.0, "cam": {"box": [76, 390, 1180, 250], "scale": 1.12}, "jump": true},
+    {"from": 1750, "to": 1753, "in": 2.5, "cam": {"box": [76, 390, 1180, 250], "scale": 1.12}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Còn ba lỗi: sửa luôn hay để lần sau? Bạn quyết",
+   "say": "Lần soát sau còn ba lỗi. Bảng hỏi bạn: sửa luôn, hay để lần sau? Bạn chọn để lần sau.",
+   "shots": [
+    {"from": 2094.4, "to": 2102, "in": 7.5, "cam": {"box": [798, 140, 423, 240], "scale": 1.85}, "jump": true},
+    {"from": 2102.2, "to": 2104, "in": 1.8, "cam": {"box": [798, 80, 423, 300], "scale": 1.4}}
    ]
   },
   {
    "cap": "Đội chụp ảnh từng phần để bạn xem trước khi quyết",
    "say": "Đội còn chụp ảnh từng phần cho bạn. Bạn mở xem từng tấm trước khi quyết.",
    "shots": [
-    {"from": 1626, "to": 1645, "in": 8.0, "cam": {"box": [400, 32, 480, 392], "scale": 1.5}}
+    {"from": 2122.3, "to": 2147, "in": 8.5, "cam": {"box": [400, 32, 480, 504], "scale": 1.18}, "jump": true}
    ]
   },
   {
-   "cap": "Đủ sáu trên sáu: bạn bấm Go để phát hành",
+   "cap": "Đủ sáu trên sáu: bạn bấm Go, rồi xác nhận",
    "say": "Đủ sáu trên sáu, bạn bấm Go, rồi xác nhận.",
    "shots": [
-    {"from": 1666, "to": 1671.5, "in": 3.0},
-    {"from": 1686, "to": 1690, "in": 3.0, "cam": {"box": [400, 32, 480, 158], "scale": 1.7}}
+    {"from": 2167.6, "to": 2172.2, "in": 3.2, "cam": {"box": [760, 220, 500, 240], "scale": 1.55}, "jump": true},
+    {"from": 2178, "to": 2183.2, "in": 3.2, "cam": {"box": [400, 32, 480, 158], "scale": 1.7}}
    ]
   },
   {
-   "cap": "Nhánh đã đẩy lên. Chưa nối GitHub nên chưa mở được pull request",
-   "say": "Nhánh phát hành đã được đẩy lên. Main chỉ đổi khi pull request được gộp. Lần này không nối GitHub, nên pull request chưa mở được.",
+   "cap": "Nhánh đã đẩy lên. Chưa đăng nhập GitHub nên chưa mở được pull request",
+   "say": "Nhánh phát hành đã được đẩy lên, còn main chưa đổi. Máy này chưa đăng nhập GitHub, nên pull request chưa mở được. Bảng nói rõ ngay cạnh nút.",
    "shots": [
-    {"from": 1710.5, "to": 1714.5, "in": 6.0, "cam": {"box": [798, 395, 423, 110], "scale": 1.45}, "spot": {"box": [798, 400, 423, 80], "pad": 8}}
+    {"from": 2184.5, "to": 2190, "in": 7.0, "cam": {"box": [780, 300, 470, 220], "scale": 1.6}, "spot": {"box": [798, 312, 423, 105], "pad": 8}}
    ]
   },
   {
-   "cap": "Kết quả: lọc theo thể loại và sách chưa đọc, tải lại vẫn giữ",
-   "say": "Và đây là kết quả: lọc theo thể loại, chỉ xem sách chưa đọc, tải lại trang vẫn giữ nguyên.",
+   "cap": "Mở thử bản vừa phát hành: lọc được, tải lại trang vẫn giữ",
+   "say": "Và đây là bản vừa phát hành: lọc theo thể loại, chỉ xem sách chưa đọc, tải lại trang vẫn giữ nguyên.",
    "shots": [
-    {"from": 1934.5, "to": 1944, "in": 7.0, "badge": "Bản release/1.1", "jump": true, "cam": {"box": [260, 20, 760, 380], "scale": 1.4}},
-    {"from": 1944.6, "to": 1952, "in": 3.0, "badge": "↻ Đã tải lại trang", "cam": {"box": [260, 20, 760, 380], "scale": 1.4}}
+    {"from": 2209, "to": 2220.5, "in": 7.5, "badge": "Bản release/1.1", "jump": true, "cam": {"box": [260, 20, 760, 380], "scale": 1.4}},
+    {"from": 2222.3, "to": 2227.2, "in": 3.2, "badge": "↻ Đã tải lại trang", "cam": {"box": [260, 20, 760, 380], "scale": 1.4}}
    ]
   }
  ],

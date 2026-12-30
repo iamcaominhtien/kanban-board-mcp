@@ -109,7 +109,7 @@ def says_what_was_shortened(folder: Path):
         except SystemExit: pass
         else: raise AssertionError(f"{outside} is past the end of the film and was taken")
     shots = [{"from": 10, "to": 16}, {"from": 40, "to": 46}, {"from": 200, "to": 224, "in": 8, "badge": "v1.1"},
-             {"from": 224, "to": 230, "in": 4}]
+             {"from": 224, "to": 230, "in": 4}, {"from": 230, "to": 236, "in": 5}]
     sc = {"intro": {"title": "t", "say": ""}, "outro": {"say": ""}, "scenes": [{"cap": "c", "say": "", "shots": shots}]}
     edit = cut.Edit(sc, raw, [1.0, 1.0, 1.0])
     at = lambda shot, after: edit.state(edit.shots[shot].start + after)
@@ -119,6 +119,7 @@ def says_what_was_shortened(folder: Path):
     assert at(2, 2.5)["fast"] == "Tua nhanh ×3", at(2, 2.5)["fast"]
     assert at(2, 6.5)["fast"] == "v1.1", at(2, 6.5)["fast"]
     assert at(3, 2.5)["fast"] == "Tua nhanh ×1,5", at(3, 2.5)["fast"]
+    assert at(4, 2.5)["fast"] == "Tua nhanh ×1,2", at(4, 2.5)["fast"]   # never "×1"
     assert at(0, 0.5)["clock"] == "Giờ thật 05:13", at(0, 0.5)["clock"]
     assert at(0, 3.0)["cursor"], "no hand at the click"
 

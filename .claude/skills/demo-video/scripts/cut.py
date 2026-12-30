@@ -111,6 +111,7 @@ def corner(shot: "Shot", since: float, skipped: float) -> str:
     if skipped >= 10: skip = f"Bỏ qua {round(skipped / 60)} phút" if skipped >= 60 else f"Bỏ qua {round(skipped)} giây"
     if shot.speed >= 1.2 and since < shot.length:
         times = round(shot.speed) if shot.speed >= 3 else round(shot.speed * 2) / 2
+        if times < 1.5: times = round(shot.speed, 1)   # a 1.2× shot is never "×1"
         speed = f"Tua nhanh ×{times:g}".replace(".", ",")
     first = min(2.0, shot.length / 3 if shot.badge and speed else shot.length / 2) if speed or shot.badge else 2.0
     if skip and since < first: return skip
