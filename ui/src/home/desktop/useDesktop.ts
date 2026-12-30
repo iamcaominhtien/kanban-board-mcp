@@ -10,12 +10,12 @@ import {
   type SystemState,
 } from './view';
 
-const ROLES: readonly DesktopRole[] = ['main', 'painting', 'window'];
+const ROLES: ReadonlySet<DesktopRole> = new Set<DesktopRole>(['main', 'painting', 'window']);
 
 /** The role this window was opened with (`?desktop=`); `null` for Home as an ordinary window. */
 export function desktopRole(search: string = window.location.search): DesktopRole | null {
   const asked = new URLSearchParams(search).get('desktop') as DesktopRole | null;
-  return asked && ROLES.includes(asked) ? asked : null;
+  return asked && ROLES.has(asked) ? asked : null;
 }
 
 /** The switch and the layer; `null` in a browser, and until the app has answered. */

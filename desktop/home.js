@@ -20,6 +20,8 @@ const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 /** How long a page has to draw "Home is paused." before its last picture is taken, and that one to arrive. */
 const SETTLE_MS = 1000;
 const LAST_MS = 300;
+/** How long Home has not been seen before its caches are let go; a window that passes over it costs nothing. */
+const RELEASE_MS = 5000;
 /** How long after painting starts again the page's style is touched, and how long the touch lasts: a few pictures. */
 const TOUCH_MS = 100;
 const TOUCHED_MS = 200;
@@ -64,6 +66,50 @@ const PICTURE_METRICS = ['bounds', 'scaleFactor', 'rotation'];
 
 const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
+/** Says something to a page, when it is still there. */
+function send(win, channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// the pages told that they have the focus
+const focused = new WeakSet();
+
+/** The page's debugger, attached the first time; `null` while developer tools hold the page. */
+function debuggerOf(contents) {
+  if (!contents.debugger.isAttached()) {
+    try {
+      contents.debugger.attach();
+    } catch {
+      return null;
+    }
+  }
+  return contents.debugger;
+}
+
+/**
+ * Tells an offscreen page it has the focus: it never gets the system's, and without it nothing shows where Tab is.
+ * With developer tools on the page the keys still arrive, without the outline.
+ */
+function emulateFocus(contents) {
+  // developer tools may have taken the debugger away since: then it is told again
+  if (focused.has(contents) && contents.debugger.isAttached()) return;
+  const tools = debuggerOf(contents);
+  if (!tools) return;
+  focused.add(contents);
+  tools.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+}
+
+/**
+ * Has a page that nobody sees give back what it can make again: decoded pictures and caches, as when the system
+ * runs short of memory. The page itself stays, so nothing in it is lost.
+ */
+function release(entry) {
+  if (entry.win.isDestroyed()) return;
+  debuggerOf(entry.win.webContents)
+    ?.sendCommand('Memory.simulatePressureNotification', { level: 'critical' })
+    .catch(() => {});
+}
+
 /**
  * @param {object} deps
  * @param {Function} deps.BrowserWindow
@@ -73,7 +119,7 @@ const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width &
  * @param {(set: (change: object) => void) => {start: Function, stop: Function}} deps.createSignals
  * @param {(actions: object) => {show: Function, hide: Function}} deps.createTray
  * @param {() => object} deps.read - the preferences
- * @param {(change: object) => void} deps.save
+ * @param {(change: object) => boolean | void} deps.save - `false` when the preferences could not be written
  * @param {() => object} deps.windowOptions - the web preferences every page of the app has (preload, sandbox)
  * @param {() => string} deps.indexFile
  * @param {(win: object) => void} deps.wire - what every second window of the app gets (links, navigation)
@@ -146,10 +192,6 @@ function createDesktopHome(deps) {
     deps.changed?.();
   }
 
-  function send(win, channel, payload) {
-    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
-  }
-
   /** What the windows hide, as the layer last reported it; nothing with "Show Desktop". */
   function cover(entry) {
     if (entry.hides) entry.state.set(desktopShown ? { covered: false, fullscreen: false } : entry.hides);
@@ -189,6 +231,12 @@ function createDesktopHome(deps) {
     timers.clearTimeout(entry.settle);
     const state = entry.state.get();
     const seen = !screenOff && draws(state);
+    if (seen) {
+      timers.clearTimeout(entry.release);
+      entry.release = null;
+    } else {
+      entry.release ??= timers.setTimeout(() => release(entry), RELEASE_MS);
+    }
     if (seen && !win.webContents.isPainting()) {
       win.webContents.startPainting();
       win.webContents.invalidate();
@@ -199,19 +247,6 @@ function createDesktopHome(deps) {
     } else if (!seen) {
       win.webContents.stopPainting();
     }
-  }
-
-  /**
-   * Tells an offscreen page it has the focus: it never gets the system's, and without it nothing shows where Tab is.
-   */
-  function emulateFocus(contents) {
-    if (contents.debugger.isAttached()) return;
-    try {
-      contents.debugger.attach();
-    } catch {
-      return; // developer tools hold the page: the keys still arrive, without the outline
-    }
-    contents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
   }
 
   /** A Home window that shows the board was made: later ones keep the project the person has since chosen. */
@@ -236,7 +271,7 @@ function createDesktopHome(deps) {
         backgroundThrottling: false,
       },
     });
-    const entry = { win, display, painting, key: null, image: null, settle: null };
+    const entry = { win, display, painting, key: null, image: null, settle: null, release: null };
     entry.state = createHomeState((state) => {
       send(win, 'home-state', state);
       pace(entry);
@@ -269,6 +304,7 @@ function createDesktopHome(deps) {
     if (!entry) return;
     windows.delete(id);
     timers.clearTimeout(entry.settle);
+    timers.clearTimeout(entry.release);
     if (!entry.win.isDestroyed()) entry.win.destroy();
   }
 
@@ -276,7 +312,7 @@ function createDesktopHome(deps) {
   function syncWindows() {
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay().id;
-    for (const [id, entry] of [...windows]) {
+    for (const [id, entry] of windows) {
       const display = displays.find((d) => d.id === id);
       const painting = id !== primary && settings().displays !== 'all';
       const stale = !display || painting !== entry.painting || display.scaleFactor !== entry.display.scaleFactor;
@@ -373,14 +409,13 @@ function createDesktopHome(deps) {
    * Gives up quietly after `TRIES`, or when `wanted` says it is no longer needed.
    */
   async function persist(call, wanted, what) {
-    for (let attempt = 1; wanted(); attempt += 1) {
+    for (let attempt = 1; attempt <= TRIES && wanted(); attempt += 1) {
       try {
         await call();
         return;
       } catch (error) {
         console.error(`[home] ${what}:`, error.message);
-        if (attempt >= TRIES) return;
-        await wait(RETRY_MS);
+        if (attempt < TRIES) await wait(RETRY_MS);
       }
     }
   }
@@ -414,7 +449,7 @@ function createDesktopHome(deps) {
     timers.clearTimeout(askTimer);
     timers.clearTimeout(activityTimer);
     for (const [event, listener] of DISPLAY_EVENTS) screen.removeListener(event, listener);
-    for (const id of [...windows.keys()]) closeWindow(id);
+    for (const id of windows.keys()) closeWindow(id);
     bridge?.close();
     bridge = null;
   }
@@ -646,6 +681,8 @@ function createDesktopHome(deps) {
     acknowledge,
     refreshOtherWallpaper,
     shutdown,
+    /** Has the layer bring the app's window up, which the app alone may not after a click the layer heard. */
+    raise: () => bridge?.raise(process.pid),
     /** The web contents of the windows behind the icons, which may ask for what Home asks for. */
     owns: (sender) => [...windows.values()].some(({ win }) => !win.isDestroyed() && sender === win.webContents),
     windows: () => [...windows.values()].map((entry) => entry.win),
@@ -663,6 +700,7 @@ module.exports = {
   ASK_TIMEOUT_MS,
   ACTIVITY_MS,
   RETRY_MS,
+  RELEASE_MS,
   TRIES,
   FAILURE_WINDOW_MS,
 };

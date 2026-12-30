@@ -7,6 +7,8 @@ const crypto = require('node:crypto');
 
 /** How long a question for the next picture waits before it is answered with the last one. */
 const WAIT_MS = 25_000;
+/** A layer that has not asked within this long is not told to bring a window up any more: that click is long ago. */
+const RAISE_MS = 5_000;
 /** A report of windows is short; more than this is not one. */
 const MAX_BODY = 64 * 1024;
 const SCREEN = /^-?\d+,-?\d+,\d+,\d+$/;
@@ -19,20 +21,23 @@ const NAMED_KEYS = new Set(
 const isKey = (key) =>
   typeof key === 'string' && (NAMED_KEYS.has(key) || ([...key].length === 1 && !/\p{Cc}/u.test(key)));
 
-/** A 32-bit top-down BMP of `pixels` (blue, green, red, alpha), which needs no encoding work. */
-function bmp(pixels, width, height) {
+/** The head of a 32-bit top-down BMP of `length` bytes of pixels (blue, green, red, alpha). */
+function bmpHead(width, height, length) {
   const head = Buffer.alloc(54);
   head.write('BM');
-  head.writeUInt32LE(54 + pixels.length, 2);
+  head.writeUInt32LE(54 + length, 2);
   head.writeUInt32LE(54, 10);
   head.writeUInt32LE(40, 14);
   head.writeInt32LE(width, 18);
   head.writeInt32LE(-height, 22);
   head.writeUInt16LE(1, 26);
   head.writeUInt16LE(32, 28);
-  head.writeUInt32LE(pixels.length, 34);
-  return Buffer.concat([head, pixels]);
+  head.writeUInt32LE(length, 34);
+  return head;
 }
+
+/** A 32-bit top-down BMP of `pixels`, which needs no encoding work. */
+const bmp = (pixels, width, height) => Buffer.concat([bmpHead(width, height, pixels.length), pixels]);
 
 const isNumber = (value) => Number.isFinite(value);
 const isRect = (r) => Boolean(r) && [r.x, r.y, r.width, r.height].every(isNumber);
@@ -70,6 +75,35 @@ async function isOwnUser(socket) {
   return uidOfPeer(tables.join('\n'), socket) === process.getuid();
 }
 
+/** Whether a screen still has a window to bring up. */
+const isRaiseDue = (screen) => Boolean(screen.raise) && Date.now() - screen.raise.at < RAISE_MS;
+
+/**
+ * Answers a question for the next picture with the number of the one there is, and, once, with the process whose window
+ * the layer is to bring up.
+ */
+function answer(res, screen) {
+  const raise = isRaiseDue(screen) ? screen.raise.pid : undefined;
+  screen.raise = null;
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ frame: screen.number, raise }));
+}
+
+/** Sends the picture of a screen; 404 before its first one. */
+function picture(res, screen) {
+  if (!screen.image) {
+    res.writeHead(404).end();
+    return;
+  }
+  const { width, height } = screen.image.getSize();
+  // the head and the pixels are written one after the other: joined, each picture would be copied once more
+  const pixels = screen.image.toBitmap();
+  const head = bmpHead(width, height, pixels.length);
+  res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': head.length + pixels.length });
+  res.write(head);
+  res.end(pixels);
+}
+
 /**
  * @param {object} on
  * @param {(screen: string) => void} on.screen - a screen asks for pictures for the first time
@@ -85,45 +119,37 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
   function screenOf(key) {
     let screen = screens.get(key);
     if (!screen) {
-      screen = { number: 0, image: null, waiting: new Set() };
+      screen = { number: 0, image: null, raise: null, waiting: new Set() };
       screens.set(key, screen);
       on.screen(key);
     }
     return screen;
   }
 
-  function answer(wait, number) {
-    clearTimeout(wait.timer);
-    wait.res.writeHead(200, { 'content-type': 'application/json' });
-    wait.res.end(JSON.stringify({ frame: number }));
+  /** Answers every question a screen has waiting. */
+  function wake(screen) {
+    for (const wait of screen.waiting) {
+      clearTimeout(wait.timer);
+      answer(wait.res, screen);
+    }
+    screen.waiting.clear();
   }
 
   function next(res, screen, after) {
-    if (screen.number > after) {
-      answer({ res }, screen.number);
+    if (screen.number > after || isRaiseDue(screen)) {
+      answer(res, screen);
       return;
     }
-    const wait = { res, after };
+    const wait = { res };
     wait.timer = setTimeout(() => {
       screen.waiting.delete(wait);
-      answer(wait, screen.number);
+      answer(res, screen);
     }, waitMs);
     screen.waiting.add(wait);
     res.on('close', () => {
       clearTimeout(wait.timer);
       screen.waiting.delete(wait);
     });
-  }
-
-  function picture(res, screen) {
-    if (!screen.image) {
-      res.writeHead(404).end();
-      return;
-    }
-    const { width, height } = screen.image.getSize();
-    const body = bmp(screen.image.toBitmap(), width, height);
-    res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': body.length });
-    res.end(body);
   }
 
   function get(res, path, query) {
@@ -214,8 +240,17 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
       const screen = screenOf(key);
       screen.image = image;
       screen.number += 1;
-      for (const wait of screen.waiting) answer(wait, screen.number);
-      screen.waiting.clear();
+      wake(screen);
+    },
+    /**
+     * Asks every screen's layer to bring up the window of the process `pid`: under Wayland an app may not raise its own
+     * window after a click that another program heard.
+     */
+    raise(pid) {
+      for (const screen of screens.values()) {
+        screen.raise = { pid, at: Date.now() };
+        wake(screen);
+      }
     },
     /** The keys of the screens that asked for pictures. */
     screens: () => [...screens.keys()],

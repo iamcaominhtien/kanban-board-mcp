@@ -6,18 +6,13 @@ import { DiagramsProvider } from './components/diagrams/DiagramsProvider';
 import { SketchProvider } from './components/sketch/SketchProvider';
 import { CanvasProvider } from './components/canvas/CanvasProvider';
 import { PreviewProvider } from './components/preview/PreviewContext';
-import App from './App.tsx';
-import { DocsWindowApp } from './components/docs/DocsWindowApp';
-import { WorkspaceWindowApp } from './components/workspace/WorkspaceWindowApp';
-import { isWorkspaceWindow } from './components/workspace/workspaceWindow';
-import { DatabaseDown } from './components/settings/database/DatabaseDown';
-import { isDocsWindow } from './components/docs/docsWindow';
-import { PublicPageApp } from './components/docs/PublicPageApp';
 import { publicTokenOf } from './components/docs/publicView';
 import './index.css';
 import { installClientLogging } from './utils/clientLog';
 
-// Home (View › Home) is a screen of its own, in a file of its own: the app does not load it
+// The board and Home (View › Home) are screens of their own, each in a file of its own: neither loads the other.
+// Home stays in memory behind the desktop icons all day, so it must not bring the board's code and styles with it.
+const BoardScreen = lazy(() => import('./BoardScreen'));
 const HomeApp = lazy(() => import('./home/HomeApp'));
 // `?home=1&cast=1`: every character and every state of them, on sample data
 const CastPage = lazy(() => import('./home/characters/CastPage'));
@@ -31,12 +26,6 @@ if (!publicToken) installClientLogging();
 const queryClient = new QueryClient();
 const isHome = !publicToken && new URLSearchParams(window.location.search).get('home') === '1';
 
-/** The app, or one of its second windows. */
-function AppWindow() {
-  if (isWorkspaceWindow()) return <WorkspaceWindowApp />;
-  return isDocsWindow() ? <DocsWindowApp /> : <App />;
-}
-
 /** Home, or one of its two pages of states. */
 function homeScreen(params: URLSearchParams) {
   if (params.get('cast') === '1') return <CastPage state={params.get('state')} />;
@@ -46,17 +35,8 @@ function homeScreen(params: URLSearchParams) {
 
 /** What this address shows. */
 function Screen() {
-  if (publicToken) return <PublicPageApp token={publicToken} />;
-  if (isHome) {
-    const params = new URLSearchParams(window.location.search);
-    return <Suspense fallback={null}>{homeScreen(params)}</Suspense>;
-  }
-  return (
-    <>
-      <AppWindow />
-      <DatabaseDown />
-    </>
-  );
+  if (isHome) return homeScreen(new URLSearchParams(window.location.search));
+  return <BoardScreen publicToken={publicToken} />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -67,7 +47,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <SketchProvider>
             <CanvasProvider>
               <PreviewProvider>
-                <Screen />
+                <Suspense fallback={null}>
+                  <Screen />
+                </Suspense>
               </PreviewProvider>
             </CanvasProvider>
           </SketchProvider>
