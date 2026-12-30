@@ -680,7 +680,10 @@ function createDesktopHome(deps) {
     const point = screen.getCursorScreenPoint?.();
     const under = point && screen.getDisplayNearestPoint?.(point);
     const entry = windows.get(under?.id) ?? windowOf(book.mainKey()) ?? windows.values().next().value;
-    if (!entry || paused) return void deps.openFallback({ home: '1', settings: '1' });
+    if (!entry || paused) {
+      deps.openFallback({ home: '1', settings: '1' });
+      return;
+    }
     deps.showDesktop?.();
     send(entry.win, 'home-screens-open');
   }
@@ -690,9 +693,7 @@ function createDesktopHome(deps) {
     settings: () => openSettings(),
     pause: () => setPaused(true),
     resume: () => setPaused(false),
-    off: () => {
-      turnOff();
-    },
+    off: () => void turnOff(),
     quit: () => deps.quit(),
   };
 
