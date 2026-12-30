@@ -1,5 +1,6 @@
 /** One ticket on the board, half or whole (`design/detail/desk.js`, `BoardRules`). */
 import { Fragment } from 'react';
+import { Tile } from './Tile';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
@@ -52,7 +53,7 @@ function Whole({ card, now }: { card: CardView; now: number }) {
   );
 }
 
-function Half({ card }: { card: CardView }) {
+function Half({ card, locked }: { card: CardView; locked: boolean }) {
   let second = secondLine(card, false);
   // a face says who runs; what is asked of the person stays
   if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
@@ -60,11 +61,11 @@ function Half({ card }: { card: CardView }) {
   return (
     <>
       <span className="tk-words">
-        <span className={second ? 'tt' : 'tt tt-two'}>{card.title}</span>
+        <span className={second ? 'tt' : 'tt tt-two'}>{card.halfTitle ?? card.title}</span>
         {second && <span className="ts">{second}</span>}
       </span>
       {card.who && !card.cast && (
-        <span className={`dc dc-${card.who}`} title={card.whoName} aria-hidden="true">
+        <span className={`dc dc-${card.who}`} title={locked ? undefined : card.whoName} aria-hidden="true">
           {card.who === 'CC' ? '>_' : card.who}
         </span>
       )}
@@ -90,10 +91,12 @@ export interface CardProps {
   onOpen: (key: string) => void;
   /** No room on the right: the words on pointing open to the left. */
   tipLeft?: boolean;
+  /** The lock screen: the card is a picture, nothing opens and nothing is said on pointing. */
+  locked?: boolean;
 }
 
 /** A card at `x`, `y`; a click opens its ticket in the app. */
-export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
+export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false, locked = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
   const { cast } = card;
   const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
@@ -104,8 +107,8 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   if (cast && tipLeft) shape += ' tip-left';
   return (
-    <button
-      type="button"
+    <Tile
+      locked={locked}
       className={`tk${tone}${shape}`}
       style={{ left: x, top: y }}
       data-key={card.key}
@@ -116,7 +119,7 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
-      {whole ? <Whole card={card} now={now} /> : <Half card={card} />}
+      {whole ? <Whole card={card} now={now} /> : <Half card={card} locked={locked} />}
       {cast && (
         <Character
           role={cast.role}
@@ -126,11 +129,11 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
           subject={`ticket:${card.key}`}
         />
       )}
-      {who && (
+      {who && !locked && (
         <span className="cast-tip" aria-hidden="true">
           {who}
         </span>
       )}
-    </button>
+    </Tile>
   );
 }

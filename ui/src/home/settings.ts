@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Place, Ratio, WidgetSize } from './layout';
+import type { LockPrefs } from './lock/prefs';
 import type { Period } from './types';
 
 /**
@@ -44,6 +45,8 @@ export interface HomeSettings {
   suggest?: boolean;
   /** `false` turns the wish to AI off. */
   askAi?: boolean;
+  /** The lock screen; read it with `readLock`, which leaves out what this version does not know. */
+  lock?: LockPrefs;
   /** Missing until a widget was arranged: the ratio without an entry has the default places. */
   own?: Own;
   /** The project Home shows; `null` lets the server pick. */
@@ -103,6 +106,7 @@ function isSettings(value: unknown): value is HomeSettings {
     isLayout(v.layout) &&
     isLayout(v.start) &&
     isText(v.startProject) &&
+    (v.lock === undefined || isObject(v.lock)) &&
     [v.backlog, v.suggest, v.askAi].every((on) => on === undefined || typeof on === 'boolean')
   );
 }

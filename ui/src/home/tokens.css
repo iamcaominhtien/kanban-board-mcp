@@ -217,4 +217,19 @@
   --curve-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --curve-in: cubic-bezier(0.4, 0, 1, 1);
   --curve-settle: cubic-bezier(0.2, 0.9, 0.3, 1);
+  /* the lock screen (B11) */
+  --lock-line: #c9d4f2;
+  --radius-16: 16px;
+  --scale-mini: 0.45;
+  --shadow-clock: 0 2px 16px rgba(4, 10, 30, 0.9);
+  --shadow-pop: 0 12px 32px rgba(30, 42, 34, 0.16);
+  --size-1000: 1000px;
+  --size-340: 340px;
+  --size-56: 56px;
+  --size-756: 756px;
+  --size-board: 1600px;
+  --space-204: 204px;
+  --text-104: 104px;
+  --text-116: 116px;
+  --text-136: 136px;
 }

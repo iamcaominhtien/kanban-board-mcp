@@ -14,6 +14,8 @@ import { installClientLogging } from './utils/clientLog';
 // Home stays in memory behind the desktop icons all day, so it must not bring the board's code and styles with it.
 const BoardScreen = lazy(() => import('./BoardScreen'));
 const HomeApp = lazy(() => import('./home/HomeApp'));
+// `?lock=1`: the lock screen, to look at
+const LockPage = lazy(() => import('./home/lock/LockPage'));
 // `?home=1&cast=1`: every character and every state of them, on sample data
 const CastPage = lazy(() => import('./home/characters/CastPage'));
 // `?home=1&kit=1`: every widget and state with sample data, for development; a build leaves it out
@@ -25,6 +27,7 @@ if (!publicToken) installClientLogging();
 
 const queryClient = new QueryClient();
 const isHome = !publicToken && new URLSearchParams(window.location.search).get('home') === '1';
+const isLock = !publicToken && new URLSearchParams(window.location.search).get('lock') === '1';
 
 /** Home, or one of its two pages of states. */
 function homeScreen(params: URLSearchParams) {
@@ -35,6 +38,7 @@ function homeScreen(params: URLSearchParams) {
 
 /** What this address shows. */
 function Screen() {
+  if (isLock) return <LockPage />;
   if (isHome) return homeScreen(new URLSearchParams(window.location.search));
   return <BoardScreen publicToken={publicToken} />;
 }

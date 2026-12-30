@@ -10,6 +10,8 @@ export type Tone = 'waits' | 'running' | 'own' | 'failed' | 'idle' | 'review' | 
 export interface CardView {
   key: string;
   title: string;
+  /** Set where a half card says something else than a whole one: the lock screen with titles hidden. */
+  halfTitle?: string;
   tone: Tone;
   /** `FE`, `BE`, `CC` or a person's initials. */
   who: string;

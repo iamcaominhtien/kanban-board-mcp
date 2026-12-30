@@ -1,14 +1,5 @@
 /** Home: the painting, the grid, the board and its widgets (`index.html?home=1`). */
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { client } from '../api/client';
 import './arrange/arrange.css';
 import { ArrangeLayer } from './arrange/ArrangeLayer';
@@ -32,13 +23,14 @@ import './assets/fonts/fonts.css';
 import { Board, type BoardProps } from './Board';
 import { RestingTeams } from './characters/RestingTeams';
 import { CastContext, useCastLog } from './characters/stage';
+import { deskStyle, useNoSplash } from './desk';
 import { DesktopLine } from './desktop/DesktopLine';
 import { useDeskHome } from './desktop/useDesktop';
 import type { DesktopScene } from './desktop/view';
 import './home.css';
 import { Header } from './Header';
 import { designCols, floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, type Box } from './layout';
-import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
+import { OPENING_MS, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
 import { placesAsked } from './places';
@@ -222,14 +214,6 @@ function useFocusBoard(showNow: () => void) {
     showNow();
     setAsked(true);
   }, [showNow]);
-}
-
-/** The boot splash of index.html goes: the painting is what Home shows while it starts. */
-export function useNoSplash() {
-  useEffect(() => {
-    document.getElementById('kb-splash')?.remove();
-    document.title = 'Home';
-  }, []);
 }
 
 /** What the board draws: its answer, the words that it failed, or heads without cards. */
@@ -501,22 +485,6 @@ function Proposed({ box, layouts, arranging }: Pick<MenuProps, 'box' | 'layouts'
 /** What the gallery covers and what arranging leaves out of reach. */
 const outOfReach = (covered: boolean) => (covered ? { inert: '' } : {}) as object;
 
-/** The design box as CSS: its size, how much it is scaled, and the one beat of the stars. */
-const deskStyle = (box: Box) =>
-  ({
-    width: box.width,
-    height: box.height,
-    zoom: box.zoom,
-    '--desk-z': box.zoom,
-    '--star-ms': `${STAR_LOOP.ms}ms`,
-    '--star-frames': STAR_LOOP.frames,
-    // the moves of a widget, as the styles read their times
-    '--fade-ms': `${MOVE.fadeIn.ms}ms`,
-    '--arrive-ms': `${MOVE.enter.ms}ms`,
-    '--tint-ms': `${MOVE.tint.ms}ms`,
-    '--ease-out': MOVE.fadeIn.easing,
-  }) as CSSProperties;
-
 interface HomeAppProps {
   movement?: Movement;
   sample?: boolean;
@@ -757,6 +725,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
             unreadable={layout.layout === 'failed'}
             onRead={layout.read}
             onDone={() => layouts.close('gear')}
+            lock={{ box, snapshot: data, now, off }}
           />
         )}
       </main>

@@ -1,0 +1,305 @@
+/* The lock screen and its settings (design/detail/cast.css, the `.lock-` rules; names from tokens.css). */
+.lock-time {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--size-340);
+  color: var(--cream);
+  text-shadow: var(--shadow-clock);
+  z-index: var(--layer-widget);
+}
+.lock-clock {
+  font-size: var(--text-104);
+  font-weight: var(--weight-700);
+  letter-spacing: var(--tracking-num);
+  line-height: var(--leading-tight);
+}
+.is-wide > .lock-clock {
+  font-size: var(--text-116);
+}
+.is-wide > .lock-date,
+.is-upright > .lock-date {
+  margin-top: calc(var(--space-7) * -1);
+}
+.is-upright > .lock-clock {
+  font-size: var(--text-136);
+}
+.lock-date {
+  margin-top: calc(var(--space-4) * -1);
+  font-size: var(--text-20);
+  font-weight: var(--weight-700);
+}
+.lock-board {
+  position: absolute;
+  top: var(--space-0);
+}
+.lock-board .tk,
+.lock-board .col-head {
+  cursor: default;
+}
+.lock-row {
+  position: absolute;
+  left: var(--space-0);
+  top: var(--space-0);
+}
+.lock-pass {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--size-324);
+  height: var(--size-56);
+  border-radius: var(--radius-round);
+  border: var(--space-2) dashed var(--lock-line);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  z-index: var(--layer-widget);
+}
+.lock-asks {
+  position: absolute;
+  width: var(--size-756);
+  height: var(--size-140);
+  padding: var(--space-14) var(--space-18) var(--space-14) var(--space-204);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-24);
+  background-color: var(--orange);
+  color: var(--night);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.lock-asks > .cast {
+  position: absolute;
+  left: calc(var(--space-22) * -1);
+  bottom: var(--space-0);
+}
+.lock-asks-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+}
+.lock-asks-text {
+  margin-top: var(--space-8);
+  font-size: var(--text-20);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.lock-asks-foot {
+  margin-top: auto;
+  font-size: var(--text-13);
+  font-weight: var(--weight-700);
+}
+.lock-face {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--size-140);
+  height: var(--size-140);
+  padding-bottom: var(--space-12);
+  border-radius: var(--radius-24);
+  background-color: var(--orange);
+  color: var(--night);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.lock-face > .cast {
+  position: absolute;
+  top: calc(var(--space-12) * -1);
+}
+.lock-face.is-news {
+  background-color: var(--yellow);
+}
+.lock-line {
+  position: absolute;
+  text-align: center;
+  padding: var(--space-8) var(--space-18);
+  border-radius: var(--radius-round);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.lock-seg {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-16);
+  background-color: var(--sand);
+}
+.desk .lock-seg button {
+  flex: 1;
+  min-height: var(--size-touch);
+  padding: var(--space-0) var(--space-14);
+  border-radius: var(--radius-12);
+  text-align: center;
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+}
+.desk .lock-seg button[aria-checked='true'] {
+  background-color: var(--navy);
+  color: var(--cream);
+}
+.desk .lock-seg button:hover,
+.desk .lock-seg button.is-hover {
+  box-shadow: var(--shadow-hit);
+}
+.desk .lock-seg button:active,
+.desk .lock-seg button.is-pressed {
+  box-shadow: var(--shadow-hit-pressed);
+}
+.lock-help {
+  margin-top: var(--space-6);
+  font-size: var(--text-14);
+  line-height: var(--leading-note);
+  color: var(--quiet);
+}
+.lock-scroll {
+  overflow: auto;
+  min-height: var(--space-0);
+}
+.lock-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  margin-top: var(--space-12);
+}
+.lock-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: var(--size-340);
+}
+.lock-side .set-name {
+  margin-bottom: var(--space-8);
+}
+.lock-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-0) var(--space-16);
+  margin-top: var(--space-16);
+}
+.lock-preview {
+  position: relative;
+  flex-shrink: 0;
+  width: calc(var(--size-board) * var(--scale-mini));
+  height: calc(var(--size-1000) * var(--scale-mini));
+  border-radius: var(--radius-18);
+  overflow: hidden;
+  background-color: var(--night);
+}
+.lock-mini {
+  position: absolute;
+  width: var(--size-board);
+  height: var(--size-1000);
+  transform: scale(var(--scale-mini));
+  transform-origin: top left;
+}
+.lock-mini > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lock-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-10);
+  margin-top: var(--space-8);
+}
+.desk button.lock-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-8);
+  border-radius: var(--radius-14);
+  border: var(--space-3) solid var(--sand);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+}
+.desk button.lock-pick[aria-pressed='true'] {
+  border-color: var(--orange);
+  background-color: var(--butter-soft);
+}
+.desk button.lock-pick:hover,
+.desk button.lock-pick.is-hover {
+  border-color: var(--line-field);
+}
+.desk button.lock-pick:active,
+.desk button.lock-pick.is-pressed {
+  background-color: var(--sand);
+}
+.desk button.lock-pick[aria-disabled='true'] {
+  border-color: var(--line-paper);
+}
+.lock-pick small {
+  font-size: var(--text-13);
+  font-weight: var(--weight-500);
+  color: var(--quiet);
+}
+.lock-thumb {
+  display: block;
+  position: relative;
+  width: calc(var(--size-140) * var(--scale-mini));
+  height: calc(var(--size-140) * var(--scale-mini));
+  overflow: hidden;
+  pointer-events: none;
+}
+.lock-thumb.sz-2x1 {
+  width: calc(var(--size-294) * var(--scale-mini));
+}
+.lock-thumb.sz-4x1 {
+  width: calc(var(--size-602) * var(--scale-mini));
+}
+.lock-thumb > span {
+  position: absolute;
+  left: var(--space-0);
+  top: var(--space-0);
+  transform: scale(var(--scale-mini));
+  transform-origin: top left;
+}
+.desk .w-150 {
+  max-width: var(--size-150);
+}
+/* the page is only looked at: nothing shows that it could be pressed */
+.desk.lock {
+  user-select: none;
+  cursor: default;
+}
+.desk .lock-line {
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - var(--size-30) - var(--space-10));
+}
+.desk.lock.is-saved * {
+  animation: none !important;
+  transition: none !important;
+}
+.desk .panel.panel-lock {
+  /* its size is set where it is drawn; Home's other panels stop short of the dock */
+  max-height: none;
+  padding: var(--space-22);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+}
+.desk .lock-asks-text {
+  padding-top: var(--mark-room);
+  clip-path: inset(0 0 0.09em);
+}

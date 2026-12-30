@@ -12,6 +12,7 @@ import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
 import { DesktopScene } from './DesktopScene';
 import { GalleryScene } from './GalleryScene';
+import { LockScene } from './LockScene';
 import { LayoutScene } from './LayoutScene';
 import './kit.css';
 import { ANSWERS, NOW, question, STATES, UNFINISHED, type KitState } from './states';
@@ -117,6 +118,7 @@ const BOARD_SAMPLES: readonly KitState[] = (['open_board', 'new_ticket'] as cons
 
 /** The page: a state of the gallery, of arranging or of the desktop is Home itself, the rest the widgets alone. */
 export default function Kit({ only }: { only: string | null }) {
+  if (only?.startsWith('lock.')) return <LockScene id={only} />;
   if (only?.startsWith('gallery.')) return <GalleryScene id={only} />;
   if (only?.startsWith('layouts.')) return <LayoutScene id={only} />;
   return only?.startsWith('desktop.') ? <DesktopScene id={only} /> : <Widgets only={only} />;

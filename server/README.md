@@ -168,7 +168,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 57 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 58 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -207,6 +207,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 55 | The characters on Home: six of twenty move, "Movement" Calm and Still, battery, a resting team on the shelf |
 | 56 | Widgets on Home: added, sized, moved, taken back and kept after a reload, by mouse and by keyboard |
 | 57 | The ready layouts of Home: chosen, changed, kept apart and reset; a wish to AI kept, put back and refused; settings that Home follows |
+| 59 | The lock screen of Home: the board on the locked page, its saved picture, and titles hidden in both |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

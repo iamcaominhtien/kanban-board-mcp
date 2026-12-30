@@ -1,0 +1,178 @@
+/** The lock screen page: the clock, the board to look at, who waits, and room for the system's password field. */
+import { useMemo, type CSSProperties } from 'react';
+import '../assets/fonts/fonts.css';
+import { Board } from '../Board';
+import type { CardView } from '../cards';
+import { deskStyle } from '../desk';
+import '../home.css';
+import { shownColumns, type Box } from '../layout';
+import { Painting } from '../Painting';
+import '../tokens.css';
+import type { HomeSnapshot, HomeTicket } from '../types';
+import type { Reading } from '../useSnapshot';
+import { Asks, liftOver } from './Asks';
+import './lock.css';
+import { NUMBER_WIDGETS, widgetsOf, type LockPrefs, type LockShow, type LockTitles } from './prefs';
+import { withoutTitles } from './redact';
+import { nobodyWorks, waitersOf, type Waiter } from './waiting';
+import { Rest, WidgetRow } from './Widgets';
+import { dateOf, lockCard, timeOf } from './words';
+
+/** The clock of each ratio: its look and where its box starts. */
+const CLOCKS = {
+  '16x10': ['', 40],
+  '16x9': [' is-wide', 44],
+  '21x9': [' is-wide', 44],
+  '9x16': [' is-upright', 166],
+} as const;
+
+const NO_REVIEWS: ReadonlySet<string> = new Set();
+
+export interface LockViewProps {
+  box: Box;
+  data: HomeSnapshot | null;
+  state: Reading['state'];
+  /** When the last good answer was, for "as of". */
+  since: number | null;
+  now: number;
+  prefs: LockPrefs & { show: LockShow; titles: LockTitles };
+  /** The reviews there were when the screen was locked: those that came later are news. */
+  seen?: ReadonlySet<string>;
+  /** Leaves Backlog out, as Home does. */
+  backlog?: boolean;
+  /** The characters move. */
+  lively?: boolean;
+  /** A picture that stays: no clock, no running time, no password field. */
+  saved?: boolean;
+  /** The small one in Settings: unscaled, and not the page's main content. */
+  preview?: boolean;
+}
+
+/** Where the column heads stand: higher while a question stands under the board. */
+function headOf(box: Box, asks: boolean): number {
+  if (box.ratio === '9x16') return asks ? box.head : Math.max(box.head, box.height - 1184);
+  return Math.max(200, box.height - (asks ? 778 : 722));
+}
+
+function Clock({ box, now, asOf, head }: { box: Box; now: number; asOf: number | null; head: number }) {
+  const [look, top] = CLOCKS[box.ratio];
+  const style: CSSProperties = {
+    left: Math.round(box.width / 2) - 170,
+    top: box.ratio === '9x16' ? Math.min(top, head - 240) : top,
+  };
+  return (
+    <div className={`lock-time${look}`} style={style}>
+      <span className="lock-clock">{timeOf(now)}</span>
+      <span className="lock-date">
+        {dateOf(now)}
+        {asOf !== null && ` · as of ${timeOf(asOf)}`}
+      </span>
+    </div>
+  );
+}
+
+interface LockBoardProps {
+  box: Box;
+  data: HomeSnapshot;
+  now: number;
+  asks: boolean;
+  hidden: boolean;
+  backlog: boolean;
+}
+
+/** The columns of Home's project in the middle of the screen, with the words of a locked screen. */
+function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
+  const columns = backlog ? data.columns : data.columns.filter((c) => c.status !== 'backlog');
+  const count = shownColumns(box, columns).length;
+  const upright = box.ratio === '9x16';
+  const dx = upright ? 0 : Math.round((box.width - (count * 308 - 14)) / 2) - box.left;
+  const reviews = useMemo(() => new Set(data.reviews.map((r) => r.key)), [data.reviews]);
+  const words = (card: CardView, ticket: HomeTicket) => lockCard(card, ticket, { now, asks, hidden });
+  return (
+    <div className="lock-board" style={{ left: dx }}>
+      <Board
+        locked
+        box={{ ...box, head: headOf(box, asks) }}
+        columns={columns}
+        reviews={reviews}
+        rows={1}
+        state="ready"
+        now={now}
+        off={false}
+        question={`${data.project?.id}/${data.days}`}
+        words={words}
+        onOpenTicket={() => undefined}
+        onOpenColumn={() => undefined}
+      />
+    </div>
+  );
+}
+
+/** What stands on the painting when there is no board to show; `''` when there is one. */
+function noteOf(data: HomeSnapshot | null, state: Reading['state']): string {
+  if (!data) return state === 'failed' ? "Couldn't read the board." : 'Reading the board…';
+  if (!data.project || data.columns.every((c) => c.total === 0)) return 'This project has no tickets.';
+  return '';
+}
+
+interface BodyProps {
+  props: LockViewProps;
+  data: HomeSnapshot;
+  waiters: Waiter[];
+}
+
+/** What the look chosen puts between the clock and the password field. */
+function Body({ props, data, waiters }: BodyProps) {
+  const { box, now, prefs, backlog = true } = props;
+  const asks = waiters.length > 0;
+  if (prefs.show === 'picture') return null;
+  if (!asks && nobodyWorks(data)) return <Rest box={box} snapshot={data} now={now} />;
+  if (prefs.show === 'numbers') {
+    const lift = asks ? liftOver(box, waiters) : 0;
+    return <WidgetRow box={box} picks={NUMBER_WIDGETS} snapshot={data} now={now} lift={lift} />;
+  }
+  const hidden = prefs.titles === 'hidden';
+  return (
+    <>
+      <LockBoard box={box} data={data} now={now} asks={asks} hidden={hidden} backlog={backlog} />
+      {!asks && <WidgetRow box={box} picks={widgetsOf(prefs, box.width)} snapshot={data} now={now} />}
+    </>
+  );
+}
+
+/** The lock screen drawn from one reading of the board: the page, the saved picture and the preview in Settings. */
+export function LockView(props: LockViewProps) {
+  const { box, state, since, now, prefs, seen = NO_REVIEWS, lively = false, saved = false, preview = false } = props;
+  const hidden = prefs.titles === 'hidden';
+  // before anything is drawn from it: what has no title cannot show one
+  const data = useMemo(() => (props.data && hidden ? withoutTitles(props.data) : props.data), [props.data, hidden]);
+  // the preview calls nobody, and its counts still have who waits
+  const waiters = data?.project && !preview ? waitersOf(data, seen, now) : [];
+  const note = noteOf(data, state);
+  const asks = waiters.length > 0;
+  // a saved picture is drawn unscaled and scaled as a picture
+  const style = saved || preview ? { ...deskStyle(box), zoom: 1 } : deskStyle(box);
+  const Root = preview ? 'div' : 'main';
+  const classes = ['desk lock', lively && 'is-live', saved && 'is-saved'].filter(Boolean).join(' ');
+  return (
+    <Root className={classes} style={style}>
+      <Painting box={box} />
+      {!saved && <Clock box={box} now={now} asOf={state === 'offline' ? since : null} head={headOf(box, asks)} />}
+      {saved && state === 'offline' && since !== null && (
+        <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
+      )}
+      {data && !note && <Body props={props} data={data} waiters={waiters} />}
+      {asks && !note && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
+      {note && (
+        <div className="lock-line" style={{ top: box.height - 160 }}>
+          {note}
+        </div>
+      )}
+      {!saved && (
+        <div className="lock-pass" style={{ left: Math.round(box.width / 2) - 162, top: box.height - 88 }}>
+          Password, drawn by the system
+        </div>
+      )}
+    </Root>
+  );
+}
