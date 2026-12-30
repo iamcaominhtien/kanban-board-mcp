@@ -81,9 +81,10 @@ describe('the chosen painting', () => {
 });
 
 describe('the drawings', () => {
-  it('are there for every painting that is offered, and draw all six', () => {
-    for (const painting of offered().filter((id) => id !== 'starry')) {
-      const d = DRAWINGS[painting]!;
+  it('are there for every painting but The Starry Night, and draw all six', () => {
+    expect(offered().filter((id) => id !== 'starry' && !DRAWINGS[id])).toEqual([]);
+    expect(Object.keys(DRAWINGS)).toEqual(['sunrise', 'lilies', 'magpie', 'flowers', 'city', 'garden']);
+    for (const d of Object.values(DRAWINGS)) {
       const { container, unmount } = render(
         createElement(
           'svg',
@@ -104,6 +105,5 @@ describe('the drawings', () => {
       expect(container.innerHTML).not.toContain('NaN');
       unmount();
     }
-    expect(offered()).toContain('sunrise');
   });
 });

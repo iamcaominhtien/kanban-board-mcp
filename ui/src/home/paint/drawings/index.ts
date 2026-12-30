@@ -2,6 +2,9 @@
 import type { ReactNode } from 'react';
 import { usePainting } from '../context';
 import type { PaintingId } from '../paintings';
+import { city } from './city';
+import { flowers } from './flowers';
+import { garden } from './garden';
 import { lilies } from './lilies';
 import { magpie } from './magpie';
 import { sunrise } from './sunrise';
@@ -9,7 +12,7 @@ import type { Drawings } from './types';
 
 export type { Drawings } from './types';
 
-export const DRAWINGS: Partial<Record<PaintingId, Drawings>> = { sunrise, lilies, magpie };
+export const DRAWINGS: Partial<Record<PaintingId, Drawings>> = { sunrise, lilies, magpie, flowers, city, garden };
 
 /** The drawings of the painting on screen; `undefined` on The Starry Night. */
 export const useDrawings = (): Drawings | undefined => DRAWINGS[usePainting()];
