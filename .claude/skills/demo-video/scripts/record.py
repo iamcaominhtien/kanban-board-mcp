@@ -3,21 +3,23 @@ video from that film. For what a scenario file cannot replay: a real AI run, whi
 
   python3 record.py --url http://127.0.0.1:PORT/ --out <new folder> [--port 8765] [--zone Asia/Ho_Chi_Minh]
   curl -s 127.0.0.1:8765 -d '{"do": "click", "target": "text:Board"}'
+  curl -s 127.0.0.1:8765 -d '{"do": "stop"}'     # then wait for the recorder to exit: it writes raw.mp4 last
 
 The browser is the app's part of the video (1280x640 at 1.5, so frames of 1920x960). A frame is kept when the screen
 changes: up to 30 a second around your commands, one a second while you wait. The folder gets `frames/`, `frames.jsonl`
-(the time of each frame), `events.jsonl` (each command: its time, where the pointer went, how long the typing took) and,
-at `stop`, `raw.mp4`, the whole film at its real pace.
+(the time of each frame), `events.jsonl` (each command: its time, where the pointer went, how long the typing took;
+never the typed text), `film.json` (the time zone) and, at `stop`, `raw.mp4`, the whole film at its real pace. When
+the page or the browser dies, every later command fails and says so; `stop` still writes raw.mp4 and exits 1.
 
 Commands (`do`), with targets as in a scenario (testid:, text:, exact:, re:, css:, and role:<role>=<name>):
   click, hover (target, settle s)   type (target, text, delay ms)   key (key)   select (target, value)
-  scroll (dy px, target)            wait_for (target, state, timeout s)         goto (url)   size (width, height)
+  scroll (dy px, target)            wait_for (target, state, timeout s)         goto (url)
   note (name, target): keeps the place of a thing on screen, for the camera and the spotlight of cut.py
   mark (name): a moment the edit can name
   look (target): the screen as an accessibility tree, to choose the next target   shot (path): a screenshot
   stop: ends the film
 """
-import argparse, asyncio, base64, json, os, re, subprocess, sys, time
+import argparse, asyncio, base64, json, re, shutil, subprocess, sys, time
 from pathlib import Path
 import common
 common.ensure_deps()
@@ -25,6 +27,8 @@ from playwright.async_api import async_playwright
 
 W, H, SCALE = 1280, 640, 1.5
 BUSY_GAP, IDLE_GAP = 1 / 30, 1.0   # the least time between two kept frames
+# the screencast ignores the context's device_scale_factor: only the browser's own flag gives 1920x960 frames
+SHARP = f"--force-device-scale-factor={SCALE}"
 
 def locate(page, spec: str):
     """The first element a target names."""
@@ -47,6 +51,7 @@ class Film:
         self.index = open(out / "frames.jsonl", "a", buffering=1)
         self.log = open(out / "events.jsonl", "a", buffering=1)
         self.count, self.kept_at, self.waiting, self.busy_until = 0, 0.0, None, 0.0
+        self.dead = None   # why nothing more can be filmed
 
     def busy(self, seconds: float = 2.0):
         self.busy_until = max(self.busy_until, time.monotonic() + seconds)
@@ -89,7 +94,11 @@ async def pointer_step(page, film: Film, cmd: dict) -> dict:
     if cmd["do"] == "hover":
         film.event(do="hover", x=x, y=y, box=box, target=cmd["target"])
         return {"box": box}
+    element = locate(page, cmd["target"])
+    if not await element.is_enabled(): raise ValueError(f"{cmd['target']} is disabled: a click would do nothing")
     await page.wait_for_timeout(500)
+    if (now := await element.bounding_box()) and abs(now["x"] - box[0]) + abs(now["y"] - box[1]) > 2:
+        x, y, box = await point_at(page, film, cmd["target"])   # the page moved it while the hand travelled
     film.event(do="click", x=x, y=y, box=box, target=cmd["target"])
     await page.mouse.down()
     await page.wait_for_timeout(90)
@@ -107,7 +116,7 @@ async def run(page, film: Film, cmd: dict) -> dict:
         start = time.time()
         film.busy(len(cmd["text"]) * cmd.get("delay", 55) / 1000 + 3)
         await page.keyboard.type(cmd["text"], delay=cmd.get("delay", 55))
-        film.event(do="type", start=round(start, 3), text=cmd["text"])
+        film.event(do="type", start=round(start, 3), chars=len(cmd["text"]))
     elif do == "key":
         await page.keyboard.press(cmd["key"])
         film.event(do="key", key=cmd["key"])
@@ -130,7 +139,6 @@ async def run(page, film: Film, cmd: dict) -> dict:
         await locate(page, cmd["target"]).wait_for(state=cmd.get("state", "visible"), timeout=cmd.get("timeout", 60) * 1000)
         film.busy()
     elif do == "goto": await page.goto(cmd["url"])
-    elif do == "size": await page.set_viewport_size({"width": cmd["width"], "height": cmd["height"]})
     elif do == "note":
         element = locate(page, cmd["target"])
         await element.wait_for(state="visible", timeout=15000)
@@ -160,10 +168,12 @@ def raw_film(folder: Path):
 async def main(a):
     out = Path(a.out).resolve()
     if out.exists() and any(out.iterdir()): sys.exit(f"{out} is not empty: a film is never written over")
+    made = not out.exists()
     film = Film(out)
+    (out / "film.json").write_text(json.dumps({"zone": a.zone}))
     stop = asyncio.Event()
     async with async_playwright() as p:
-        browser = await p.chromium.launch(executable_path=common.chromium_exe())
+        browser = await p.chromium.launch(executable_path=common.chromium_exe(), args=[SHARP])
         context = await browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE,
                                             **({"timezone_id": a.zone} if a.zone else {}))
         page = await context.new_page()
@@ -174,19 +184,26 @@ async def main(a):
             ack = asyncio.ensure_future(cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]}))
             ack.add_done_callback(lambda done: done.exception())   # one sent as the browser closes has nobody to reach
         cdp.on("Page.screencastFrame", on_frame)
-        await page.goto("about:blank")
-        await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": int(W * SCALE),
-                                                "maxHeight": int(H * SCALE), "everyNthFrame": 1})
-        await page.goto(a.url)
+
+        def died(why: str):
+            if stop.is_set() or film.dead: return
+            film.dead = why
+            print(f"{why}: nothing more is filmed; send stop to keep what there is", flush=True)
+        page.on("crash", lambda _: died("the page crashed"))
+        page.on("close", lambda _: died("the page was closed"))
+        browser.on("disconnected", lambda _: died("the browser is gone"))
 
         async def serve(reader, writer):
             try:
                 head = await reader.readuntil(b"\r\n\r\n")
+                # a web page open on this machine must not drive the browser: a browser names its origin, curl does not
+                if re.search(rb"(?im)^origin:", head): raise ValueError("commands are not taken from a web page")
                 length = int(re.search(rb"(?i)content-length:\s*(\d+)", head).group(1))
                 cmd = json.loads(await reader.readexactly(length))
                 if cmd["do"] == "stop":
                     stop.set()
                     answer = {"ok": True}
+                elif film.dead: raise RuntimeError(film.dead)
                 else: answer = {"ok": True, **await run(page, film, cmd)}
             except Exception as error:
                 answer = {"ok": False, "error": str(error)[:800]}
@@ -196,7 +213,23 @@ async def main(a):
             await writer.drain()
             writer.close()
 
-        server = await asyncio.start_server(serve, "127.0.0.1", a.port)
+        try:
+            server = await asyncio.start_server(serve, "127.0.0.1", a.port)
+            await page.goto("about:blank")
+            await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": int(W * SCALE),
+                                                    "maxHeight": int(H * SCALE), "everyNthFrame": 1})
+            await page.goto(a.url)
+            for _ in range(100):   # so that no command is older than the first frame
+                if film.count: break
+                await asyncio.sleep(0.05)
+        except Exception as error:
+            # nothing was filmed yet: leave no folder that would block the next try
+            film.index.close(); film.log.close()
+            if made: shutil.rmtree(out)
+            else:
+                for name in ("frames.jsonl", "events.jsonl", "film.json"): (out / name).unlink()
+                shutil.rmtree(out / "frames")
+            sys.exit(f"nothing was filmed: {str(error).splitlines()[0]}")
         print(f"filming {a.url} into {out}; commands on 127.0.0.1:{a.port}", flush=True)
         while not stop.is_set():
             film.flush()
@@ -204,10 +237,14 @@ async def main(a):
             except asyncio.TimeoutError: pass
         film.flush(last=True)
         server.close()
-        await cdp.send("Page.stopScreencast")
-        await browser.close()
+        try:
+            await asyncio.wait_for(cdp.send("Page.stopScreencast"), 5)
+            await asyncio.wait_for(browser.close(), 15)
+        except Exception as error:
+            print(f"the browser did not close cleanly: {str(error).splitlines()[0] if str(error) else type(error).__name__}", flush=True)
     raw_film(out)
     print(f"stopped: {film.count} frames, {out / 'raw.mp4'}", flush=True)
+    if film.dead: sys.exit(f"the film ends early: {film.dead}")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

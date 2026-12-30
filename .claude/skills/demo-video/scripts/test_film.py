@@ -39,6 +39,25 @@ def film(folder: Path, url: str, port: int = 8797):
         assert recorder.wait(timeout=60) == 0
     finally: recorder.kill()
 
+def dies(folder: Path, url: str, port: int = 8798):
+    """A browser that crashed is said at once, and what was filmed is still made into raw.mp4."""
+    recorder = subprocess.Popen([sys.executable, str(SCRIPTS / "record.py"), "--url", url, "--out", str(folder), "--port", str(port)],
+                                stdout=subprocess.PIPE, text=True)
+    def answer(**command):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}", data=json.dumps(command).encode())
+        with urllib.request.urlopen(request, timeout=60) as reply: return reply.read().decode()
+    try:
+        assert "filming" in recorder.stdout.readline()
+        time.sleep(1)
+        answer(do="goto", url="chrome://crash")
+        time.sleep(1)   # the browser says it crashed a moment after the goto fails
+        said = answer(do="mark", name="after")
+        assert '"ok": false' in said, f"the page crashed and a command still answered {said}"
+        answer(do="stop")
+        assert recorder.wait(timeout=60) != 0, "the film ended as if nothing happened"
+        assert (folder / "raw.mp4").exists(), "no raw film of what was filmed before the crash"
+    finally: recorder.kill()
+
 def last_picture_kept(folder: Path):
     """A screen that changes twice at once and then stays still: the second picture must reach the film too."""
     import record
@@ -70,20 +89,62 @@ def fade_stays_on_the_app(folder: Path):
         browser.close()
     assert app == old, f"the new picture is at {app}, the old one at {old}"
 
+def fake_film(folder: Path, events: list, seconds: int = 400):
+    """A film folder with one frame a second and the given log, for what needs no browser."""
+    folder.mkdir()
+    start = 1_700_000_000.0   # 2023-11-14 22:13:20 UTC
+    (folder / "frames.jsonl").write_text("".join(json.dumps({"n": n, "t": start + n}) + "\n" for n in range(seconds)))
+    (folder / "events.jsonl").write_text("".join(json.dumps({**e, "t": start + e["t"]}) + "\n" for e in events))
+    (folder / "film.json").write_text(json.dumps({"zone": "Asia/Ho_Chi_Minh"}))
+
+def says_what_was_shortened(folder: Path):
+    """The band says what was skipped and what runs faster, shows the film's own time, and the hand reaches a click."""
+    import cut
+    fake_film(folder, [{"t": -0.05, "do": "mark", "name": "early"}, {"t": 12, "do": "mark", "name": "goal-set"}, {"t": 13, "do": "click", "x": 100, "y": 50}])
+    raw = cut.Raw(folder)
+    assert raw.time("mark:early") == 0, "a mark set just before the first frame arrived is the film's start"
+    assert raw.time("mark:goal-set") == 12 and raw.time("mark:goal-set+2.5") == 14.5
+    for outside in (500, "mark:goal-set+900"):
+        try: raw.time(outside)
+        except SystemExit: pass
+        else: raise AssertionError(f"{outside} is past the end of the film and was taken")
+    shots = [{"from": 10, "to": 16}, {"from": 40, "to": 46}, {"from": 200, "to": 224, "in": 8, "badge": "v1.1"},
+             {"from": 224, "to": 230, "in": 4}]
+    sc = {"intro": {"title": "t", "say": ""}, "outro": {"say": ""}, "scenes": [{"cap": "c", "say": "", "shots": shots}]}
+    edit = cut.Edit(sc, raw, [1.0, 1.0, 1.0])
+    at = lambda shot, after: edit.state(edit.shots[shot].start + after)
+    assert at(0, 0.5)["fast"] is None
+    assert at(1, 0.5)["fast"] == "Bỏ qua 24 giây", at(1, 0.5)["fast"]
+    assert at(2, 0.5)["fast"] == "Bỏ qua 3 phút", at(2, 0.5)["fast"]
+    assert at(2, 2.5)["fast"] == "Tua nhanh ×3", at(2, 2.5)["fast"]
+    assert at(2, 6.5)["fast"] == "v1.1", at(2, 6.5)["fast"]
+    assert at(3, 2.5)["fast"] == "Tua nhanh ×1,5", at(3, 2.5)["fast"]
+    assert at(0, 0.5)["clock"] == "🕒 05:13", at(0, 0.5)["clock"]
+    assert at(0, 3.0)["cursor"], "no hand at the click"
+
 def main():
     common.ensure_deps()
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         last_picture_kept(tmp / "still")
         fade_stays_on_the_app(tmp / "fade")
+        says_what_was_shortened(tmp / "said")
         (tmp / "site").mkdir(); (tmp / "site/index.html").write_text(PAGE)
         site = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(tmp / "site")))
         threading.Thread(target=site.serve_forever, daemon=True).start()
+        nobody = subprocess.run([sys.executable, str(SCRIPTS / "record.py"), "--url", "http://127.0.0.1:1/", "--out",
+                                 str(tmp / "raw"), "--port", "8797"], capture_output=True, text=True, timeout=90)
+        assert nobody.returncode and not (tmp / "raw").exists(), "a start that failed left its folder behind"
         film(tmp / "raw", f"http://127.0.0.1:{site.server_port}/")
+        dies(tmp / "dies", f"http://127.0.0.1:{site.server_port}/")
         site.shutdown()
         assert (tmp / "raw/raw.mp4").stat().st_size > 1000, "no raw film"
         events = [json.loads(line)["do"] for line in (tmp / "raw/events.jsonl").read_text().splitlines()]
         assert events.count("click") == 2 and "type" in events, events
+        assert "milk and bread" not in (tmp / "raw/events.jsonl").read_text(), "what was typed is in the log"
+        first = next((tmp / "raw/frames").glob("*.jpg"))
+        from PIL import Image
+        assert Image.open(first).size == (1920, 960), f"frames of {Image.open(first).size}"
         subprocess.run([sys.executable, str(SCRIPTS / "cut.py"), str(SCRIPTS.parent / "scenarios/smoke-film.json"),
                         "--raw", str(tmp / "raw"), "--out", str(tmp / "out")], check=True)
         video = tmp / "out/smoke-film.mp4"

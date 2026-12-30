@@ -65,24 +65,29 @@ stop it and start a new one.
 ## A real run: film it once, cut it afterwards
 
 For what a scenario cannot replay (a real AI run takes its own time and never goes the same way twice), film the run and
-edit the film. Nothing in the video is staged: every app picture is a frame of the film.
+edit the film. Every app picture is a frame of the film. A real run costs money or usage: ask the person which account
+pays, and give it a throwaway board of its own (step 2 above: `--run --account-folder`), never the person's real board.
 
 1. **Record** from the first click: `python3 "${CLAUDE_SKILL_DIR}/scripts/record.py" --url <the app's URL> --out <new folder>
    --port 8765 --zone <time zone>`, in the background (it films until `stop`). Drive it one command at a time:
    `curl -s 127.0.0.1:8765 -d '{"do": "click", "target": "role:button=Approve"}'`. The commands are in the top of
    `record.py`; `mark` names a moment and `note` keeps the place of a thing, both for the edit. It keeps a frame when the
-   screen changes (one a second at most while you wait), so an hour of waiting stays small.
+   screen changes (one a second at most while you wait), so an hour of waiting stays small. End with
+   `{"do": "stop"}` and wait for the recorder to exit. Keep the film's folder: it is not in the repository, and without
+   it the video cannot be cut again.
 2. **Cut**: `python3 "${CLAUDE_SKILL_DIR}/scripts/cut.py" <cut.json> --raw <the film's folder> --out <output folder>`
    (`--plan` only speaks the scenes and prints their times). A scene has `cap`, `say` and `shots`; a shot takes the film
    from `from` to `to` (seconds from the first frame, or `mark:<name>+2.5`), fitted into `in` seconds, with an optional
    `cam` and `spot` (a box in the app's 1280x640 pixels, or `note:<name>`), `badge` (text in the corner) and `jump`
-   (no camera travel into it). The band
-   shows the time of day of the film, and says "faster" or "skipped" (in Vietnamese) by itself.
-   `scenarios/team-drives-itself.json` is the cut of one real release, from one sentence to "Go".
+   (no camera travel into it). The band shows the time of day (the scenario's `zone`, else the recorder's `--zone`) and
+   says in Vietnamese what was skipped before a shot (from 10 s) and how much faster it runs (from 1.2).
+   `scenarios/team-drives-itself.json` (the cut of one real release, from one sentence to "Go") and
+   `scenarios/smoke-film.json` are for `cut.py`, not for `build.py`.
 3. After changing `record.py` or `cut.py`, run `python3 "${CLAUDE_SKILL_DIR}/scripts/test_film.py"` (a minute, no board
    and no AI).
 
-The end card of such a video says the AI in it is real; of one made on `--fake`, that it is staged.
+The tool cannot tell a real AI from a played one: write on the end card that the AI is real only when it was, and of a
+film made on `--fake`, that it is staged.
 
 ## The scenario file
 

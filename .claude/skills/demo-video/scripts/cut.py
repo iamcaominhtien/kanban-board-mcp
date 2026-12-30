@@ -7,9 +7,10 @@ and the music. Every app picture comes from the film; the edit only chooses, tim
 A scene has `cap`, `say` and `shots`. A shot is `{"from": t, "to": t}`, with `t` seconds from the film's first frame or
 "mark:<name>", "mark:<name>+2.5". `in` gives the shot that many seconds of video (the film then runs faster, and the
 picture says how much); `cam` is `{"box": [x,y,w,h] or "note:<name>", "scale": 1.3}` and `spot` `{"box": ..., "pad": 10}`,
-in the app's pixels (1280x640). A scene lasts as long as its shots or its voice, whichever is longer. The picture drifts
+in the app's pixels (1280x640). The band's clock is in the scenario's `zone`, else the film's. A scene lasts as long as its shots or its voice, whichever is longer. The picture drifts
 in slowly all the time, so a screen that does not change never stands still; the band shows the time of day of the film.
-`badge` on a shot puts that text in the corner in place of "faster" or "skipped"; `jump` makes the camera start at the
+The corner says how long was skipped before a shot (from 10 s) and how much faster it runs (from 1.2); a `badge` puts
+its text there once those were shown. `jump` makes the camera start at the
 shot's framing instead of travelling there, for a shot of another page.
 """
 import argparse, asyncio, base64, bisect, datetime, json, re, subprocess, zoneinfo
@@ -70,13 +71,21 @@ class Raw:
         self.events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
         for e in self.events: e["at"] = e["t"] - self.start
         self.marks = {e["name"]: e["at"] for e in self.events if e["do"] == "mark"}
+        self.end = max([self.times[-1], *(e["at"] for e in self.events)]) + 1
         self.notes = {e["name"]: e["box"] for e in self.events if e["do"] == "note"}
 
     def time(self, spec) -> float:
-        if isinstance(spec, (int, float)): return float(spec)
-        m = re.fullmatch(r"mark:([^+\-]+?)([+-][0-9.]+)?", spec)
-        if not m or m.group(1) not in self.marks: raise SystemExit(f"the film has no {spec!r} (marks: {', '.join(self.marks)})")
-        return self.marks[m.group(1)] + float(m.group(2) or 0)
+        """Seconds from the first frame for a number, "mark:<name>" or "mark:<name>+2.5"; exits when the film has no such time."""
+        at = spec
+        if not isinstance(spec, (int, float)):
+            name, shift = spec.removeprefix("mark:"), 0.0
+            if name not in self.marks and (m := re.fullmatch(r"(.+?)([+-][0-9.]+)", name)): name, shift = m.group(1), float(m.group(2))
+            if not spec.startswith("mark:") or name not in self.marks:
+                raise SystemExit(f"the film has no {spec!r} (marks: {', '.join(self.marks)})")
+            at = self.marks[name] + shift
+        # a command sent right as the filming began can be a moment older than the first frame
+        if not -1 <= at <= self.end: raise SystemExit(f"{spec!r} is outside the film, which is {self.end:.0f} s long")
+        return max(float(at), 0.0)
 
     def box(self, spec):
         if isinstance(spec, list): return spec
@@ -94,6 +103,19 @@ def camera(raw: Raw, cam) -> tuple:
     x, y, w, h = raw.box(cam["box"])
     s = cam.get("scale", 1.3)
     return (min(0.0, max(W - W * s, W / 2 - (x + w / 2) * s)), min(0.0, max(VH - VH * s, VH / 2 - (y + h / 2) * s)), s)
+
+def corner(shot: "Shot", since: float, skipped: float) -> str:
+    """What the corner of the band says `since` seconds into a shot: what was skipped before it, then how much
+    faster it runs, then its badge; None when the shot is shown as it happened."""
+    skip = speed = None
+    if skipped >= 10: skip = f"Bỏ qua {round(skipped / 60)} phút" if skipped >= 60 else f"Bỏ qua {round(skipped)} giây"
+    if shot.speed >= 1.2 and since < shot.length:
+        times = round(shot.speed) if shot.speed >= 3 else round(shot.speed * 2) / 2
+        speed = f"Tua nhanh ×{times:g}".replace(".", ",")
+    first = min(2.0, shot.length / 3 if shot.badge and speed else shot.length / 2) if speed or shot.badge else 2.0
+    if skip and since < first: return skip
+    if speed and (not shot.badge or since < (2 * first if skip else first)): return speed
+    return shot.badge
 
 def drifted(cam: tuple, seconds: float) -> tuple:
     """The camera `seconds` into its shot: a little closer each second, around the middle of the picture."""
@@ -131,7 +153,9 @@ class Edit:
     """The whole video as a function of time."""
     def __init__(self, sc: dict, raw: Raw, voice: list):
         self.sc, self.raw = sc, raw
-        self.zone = zoneinfo.ZoneInfo(sc.get("zone", "UTC"))
+        filmed = raw.folder / "film.json"
+        zone = sc.get("zone") or (json.loads(filmed.read_text()).get("zone") if filmed.exists() else None)
+        self.zone = zoneinfo.ZoneInfo(zone or "UTC")
         self.intro_end = voice[0] + 1.6
         self.scenes, t = [], self.intro_end
         for spec, seconds in zip(sc["scenes"], voice[1:-1]):
@@ -188,11 +212,7 @@ class Edit:
             spot = (cam[0] + x * cam[2] - pad, cam[1] + y * cam[2] - pad, w * cam[2] + 2 * pad, h * cam[2] + 2 * pad,
                     round(ease((t - shot.start - 0.7) / 0.5), 3))
         clock = datetime.datetime.fromtimestamp(self.raw.start + at, self.zone).strftime("%H:%M")
-        skipped = shot.a - self.shots[i - 1].b if i else 0
-        fast = None
-        if shot.badge: fast = shot.badge
-        elif shot.speed >= 1.8 and t < shot.start + shot.length: fast = f"Tua nhanh ×{round(shot.speed)}"
-        elif skipped >= 45 and t - shot.start < 2.0: fast = f"Bỏ qua {max(1, round(skipped / 60))} phút"
+        fast = corner(shot, t - shot.start, shot.a - self.shots[i - 1].b if i else 0)
         fade = None
         if i and t - shot.start < 0.3:
             old = self.shots[i - 1]
@@ -244,7 +264,7 @@ async def render(edit: Edit, sc: dict, work: Path, ff: str) -> Path:
                                 "-c:v", "libx264", "-crf", "14", "-preset", "medium", "-colorspace", "bt709",
                                 "-color_primaries", "bt709", "-color_trc", "bt709", str(silent)], stdin=subprocess.PIPE)
     async with async_playwright() as p:
-        browser = await p.chromium.launch(executable_path=common.chromium_exe(), args=["--allow-file-access-from-files"])
+        browser = await p.chromium.launch(executable_path=common.chromium_exe(), args=["--allow-file-access-from-files", "--force-device-scale-factor=1.5"])
         context = await browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.5)
         page = await context.new_page()
         await page.goto(stage.as_uri())
@@ -286,6 +306,7 @@ async def main(a):
     common.finish_video(silent, wav, final, edit.total, sc.get("max_mb"))
     spoken = "no voice, captions only: the voice service was not reached" if audio.TTS_OFF else "with narration"
     print("wrote", final, f"({edit.total:.1f} s, {final.stat().st_size / 1e6:.1f} MB, {spoken})", flush=True)
+    if sc.get("max_mb") and final.stat().st_size > sc["max_mb"] * 1e6: print(f"WARNING: larger than max_mb = {sc['max_mb']}", flush=True)
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
