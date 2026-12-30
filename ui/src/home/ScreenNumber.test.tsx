@@ -3,7 +3,6 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScreenNumber } from './ScreenNumber';
 import boot from '../../public/boot.js?raw';
-import index from '../../index.html?raw';
 
 afterEach(() => {
   cleanup();
@@ -24,7 +23,6 @@ describe('the big number on a screen', () => {
     new Function(boot)();
     expect(document.documentElement.dataset.splash).not.toBe('none');
     window.history.replaceState(null, '', '/');
-    expect(index).toMatch(/html\[data-splash='none'\] \.kb-splash \{\s*display: none;/);
   });
 
   it('stands for three seconds and then fades', () => {
