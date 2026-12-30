@@ -327,12 +327,12 @@ export default {
       // the server takes the first create; its answer never reaches the page
       let lost = false;
       const creates = /\/projects\/[^/]+\/tickets$/;
-      const drop = async (route) => {
+      const drop = s.guard(async (route) => {
         if (lost || route.request().method() !== 'POST') return route.continue();
         lost = true;
         await route.fetch();
         return route.abort('connectionfailed');
-      };
+      });
       await p.route(creates, drop);
       await p.getByRole('button', { name: 'New Ticket' }).click();
       await p.getByPlaceholder('Ticket title…').fill('Answer lost');

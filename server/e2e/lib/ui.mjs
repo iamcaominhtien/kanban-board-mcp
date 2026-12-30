@@ -1,4 +1,8 @@
 // Helpers that work through the UI the way a person does.
+
+/** The tables of a board's database: what the screens of a move and of Settings > Database count. */
+export const TABLES = 90;
+
 export async function openBoard(s, page = s.page) {
   await page.goto(s.server.base);
   await page.waitForFunction(() => {

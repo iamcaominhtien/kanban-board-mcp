@@ -124,6 +124,11 @@ impl Out {
         self.b.repo.with_file_name(format!("{name}.worktrees")).join("release-5.12")
     }
 
+    /// How many merges were taken back in the release's folder: git notes each as a reset of `HEAD`.
+    fn taken_back(&self) -> usize {
+        git(&self.folder(), &["reflog"]).lines().filter(|line| line.ends_with("reset: moving to HEAD")).count()
+    }
+
     /// The folder of the ticket whose run committed `.env`.
     fn ticket_folder(&self) -> PathBuf {
         let release = self.folder();
@@ -670,6 +675,7 @@ async fn test_a_base_branch_that_moved_is_brought_in_and_a_conflict_is_one_ticke
     assert_eq!(o.passes().await, 1, "no ticket joined, so no new pass");
 
     // a commit that clashes with what the ticket wrote
+    let tried = o.taken_back();
     std::fs::write(b.repo.join(format!("{t}.txt")), "other words").expect("write");
     git(&b.repo, &["add", "-A"]);
     git(&b.repo, &["commit", "-qm", "clash"]);
@@ -677,6 +683,8 @@ async fn test_a_base_branch_that_moved_is_brought_in_and_a_conflict_is_one_ticke
     until(40, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2, "one ticket for it");
+    // the board looks every second here: it does not try the same two commits again, so no merge is met half done
+    assert_eq!(o.taken_back(), tried + 1, "one try for the two commits");
     assert_eq!((b.tip("main"), b.tip("release/5.12")), (main, release));
     assert_eq!(git(&o.folder(), &["status", "--porcelain"]), "");
     let line = o.line("checks").await;
@@ -687,6 +695,20 @@ async fn test_a_base_branch_that_moved_is_brought_in_and_a_conflict_is_one_ticke
 
     // that ticket joins without bringing the two sides together: the line offers one more, and it is another one
     until(60, async || o.line("checks").await["fix"] == true).await;
+    // a file in the way is said while it is there, and not after it is gone
+    let mine = o.folder().join("mine.txt");
+    std::fs::write(&mine, "mine").expect("write");
+    until(40, async || o.line("checks").await["text"].as_str().is_some_and(|text| text.contains("mine.txt"))).await;
+    std::fs::remove_file(&mine).expect("removed");
+    until(40, async || o.line("checks").await["text"] == "main has 1 new commit").await;
+    assert_eq!(o.taken_back(), tried + 1, "neither side moved");
+    // the base branch moves on: the two are tried again, once
+    std::fs::write(b.repo.join("later.txt"), "x").expect("write");
+    git(&b.repo, &["add", "-A"]);
+    git(&b.repo, &["commit", "-qm", "later on main"]);
+    until(40, async || o.taken_back() == tried + 2).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(o.taken_back(), tried + 2, "one try for the new pair");
     // a merge somebody left open in the release's folder: no ticket can be made, and the press says why
     let folder = o.folder();
     let merge = std::process::Command::new("git")
