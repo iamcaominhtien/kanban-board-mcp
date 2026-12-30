@@ -8,6 +8,7 @@ description: Make a polished demo video (MP4, 1080p, as long as the story needs)
 A demo is built with code, not recorded by hand: a throwaway board holds real demo data, a scenario file says what to show
 and say, and `scripts/build.py` plays it in a browser, films it, adds the voice and the sounds, and writes one MP4.
 The same scenario always gives the same video, so changing a sentence or a step means editing JSON and running it again.
+A run that cannot be replayed, such as an hour of a real AI, is filmed live and cut afterwards instead: see **A real run**.
 
 ## What you get
 
@@ -35,7 +36,7 @@ The same scenario always gives the same video, so changing a sentence or a step 
    There is **no paid AI run by default**, so the AI scenes of `tour` have nothing in them. `--run --account-folder
    ~/.kanban-board/ai-accounts/<board account>` lets the team fix a small bug (KAN-7) with Haiku for real (it costs a little: ask which account).
    For AI scenes with no paid run use `--fake` (below).
-3. **Write or adapt the scenario** (below). Start from `scenarios/kanban-tour.json` (its AI scenes need the board started with `--run`, otherwise they time out on an empty screen), `scenarios/team-drives-itself.json` (a release from one sentence to "Go", on a `--fake --clock` board) or, for a short check of the pipeline, `scenarios/smoke.json` (on a `--fake --clock` board it also plays a scene with the fake AI).
+3. **Write or adapt the scenario** (below). Start from `scenarios/kanban-tour.json` (its AI scenes need the board started with `--run`, otherwise they time out on an empty screen), or, for a short check of the pipeline, `scenarios/smoke.json` (on a `--fake --clock` board it also plays a scene with the fake AI).
 4. **Build**: `python3 "${CLAUDE_SKILL_DIR}/scripts/build.py" "${CLAUDE_SKILL_DIR}/scenarios/<scenario>.json" --url <the board's URL> --out <output folder>`.
    A few minutes. The video is `<out>/<name>.mp4`. The build finds the board's clock and time zone from the URL
    (`start_board.py` records each running board under `~/.cache/kanban-demo-video/boards`); `--clock <file>` only overrides it.
@@ -60,6 +61,34 @@ morning note and "Go". The answers are staged, so a video made on it must say so
 `--hour 0-23` (default 16) is the time of day on the board when it starts (with `--clock`, on the hour). From 18:00 the app shows its card for the day over
 the board, so start earlier. `--clock` needs a debug build of the server. A scenario is for one fresh board: after a build,
 stop it and start a new one.
+
+## A real run: film it once, cut it afterwards
+
+For what a scenario cannot replay (a real AI run takes its own time and never goes the same way twice), film the run and
+edit the film. Every app picture is a frame of the film. A real run costs money or usage: ask the person which account
+pays, and give it a throwaway board of its own (step 2 above: `--run --account-folder`), never the person's real board.
+
+1. **Record** from the first click: `python3 "${CLAUDE_SKILL_DIR}/scripts/record.py" --url <the app's URL> --out <new folder>
+   --port 8765 --zone <time zone>`, in the background (it films until `stop`). Drive it one command at a time:
+   `curl -s 127.0.0.1:8765 -d '{"do": "click", "target": "role:button=Approve"}'`. The commands are in the top of
+   `record.py`; `mark` names a moment and `note` keeps the place of a thing, both for the edit. A click on a disabled or
+   covered target is refused, so close the dialog (or name the button inside it) and send it again. It keeps a frame when the
+   screen changes (one a second at most while you wait), so an hour of waiting stays small. End with
+   `{"do": "stop"}` and wait for the recorder to exit. Keep the film's folder: it is not in the repository, and without
+   it the video cannot be cut again.
+2. **Cut**: `python3 "${CLAUDE_SKILL_DIR}/scripts/cut.py" <cut.json> --raw <the film's folder> --out <output folder>`
+   (`--plan` only speaks the scenes and prints their times). A scene has `cap`, `say` and `shots`; a shot takes the film
+   from `from` to `to` (seconds from the first frame, or `mark:<name>+2.5`), fitted into `in` seconds, with an optional
+   `cam` and `spot` (a box in the app's 1280x640 pixels, or `note:<name>`), `badge` (text in the corner) and `jump`
+   (no camera travel into it). The band shows the time of day (the scenario's `zone`, else the recorder's `--zone`) and
+   says in Vietnamese what was skipped before a shot (from 10 s) and how much faster it runs (from 1.2).
+   `scenarios/team-drives-itself.json` (the cut of one real release, from one sentence to "Go") and
+   `scenarios/smoke-film.json` are for `cut.py`, not for `build.py`.
+3. After changing `record.py` or `cut.py`, run `python3 "${CLAUDE_SKILL_DIR}/scripts/test_film.py"` (a minute, no board
+   and no AI).
+
+The tool cannot tell a real AI from a played one: write on the end card that the AI is real only when it was, and of a
+film made on `--fake`, that it is staged.
 
 ## The scenario file
 

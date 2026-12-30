@@ -72,3 +72,20 @@ def ffmpeg_exe() -> str:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError:
         return shutil.which("ffmpeg") or sys.exit("No ffmpeg: run scripts/setup.py")
+
+def finish_video(silent: Path, sound: Path, final: Path, total: float, max_mb=None):
+    """Puts picture and sound into `final`. With `max_mb` (1 MB = 1,000,000 bytes) the picture is encoded again, in two
+    passes, at the bit rate that fills 95% of the limit."""
+    ff = ffmpeg_exe()
+    video, rate = ["-c:v", "copy"], "192k"
+    if max_mb:
+        rate = "96k"
+        bits = int(max_mb * 8_000_000 * 0.95 / total) - 96_000
+        if bits < 100_000: sys.exit(f"max_mb {max_mb} is too small for {round(total)} s of video; the frames are in {silent.parent}")
+        video = ["-t", f"{total:.3f}", "-c:v", "libx264", "-b:v", str(bits), "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
+                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+        log = str(silent.parent / "pass")
+        subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(silent), *video, "-pass", "1", "-passlogfile", log, "-an", "-f", "null", os.devnull], check=True)
+        video += ["-pass", "2", "-passlogfile", log]
+    subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(silent), "-i", str(sound), "-map", "0:v", "-map", "1:a", *video, "-c:a", "aac",
+                    "-b:a", rate, "-movflags", "+faststart", "-shortest", str(final)], check=True)
