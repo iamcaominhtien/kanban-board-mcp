@@ -30,11 +30,11 @@ const FRAME = 320;
  * The tallest a frame is drawn on this screen, in its own pixels: behind the icons the sheets are made that small.
  * `undefined` where they keep the size of their files.
  */
-export function frameHeight(): number | undefined {
+export function frameHeight(largest: number = LARGEST): number | undefined {
   if (!sizes()) return undefined;
   const zoom = window.electronAPI?.getZoomFactor?.() ?? 1;
   const board = boxOf(window.innerWidth, window.innerHeight, zoom).zoom;
-  return Math.min(FRAME, Math.ceil(LARGEST * board * (window.devicePixelRatio || 1)));
+  return Math.min(FRAME, Math.ceil(largest * board * (window.devicePixelRatio || 1)));
 }
 
 interface Entry {
@@ -72,7 +72,13 @@ function drawn(sheet: Sheet, state: CastState, color: string, frame?: number): P
   return frame ? compose(art, mask, color, frame) : compose(art, mask, color);
 }
 
-function take(sheet: Sheet, state: CastState, color: string, frame?: number): [Entry, () => void] {
+function take(
+  sheet: Sheet,
+  state: CastState,
+  color: string,
+  frame: number | undefined,
+  letGo: boolean,
+): [Entry, () => void] {
   const key = `${sheet}_${state}_${color}_${frame ?? FRAME}`;
   let entry = kept.get(key);
   if (entry) kept.delete(key);
@@ -84,11 +90,12 @@ function take(sheet: Sheet, state: CastState, color: string, frame?: number): [E
   // a failure is not kept: the next reading tries again
   held.url.catch(() => kept.get(key) === held && kept.delete(key));
   trim();
-  return [held, () => release(held)];
+  return [held, () => release(key, held, letGo)];
 }
 
-function release(entry: Entry) {
+function release(key: string, entry: Entry, letGo: boolean) {
   entry.users -= 1;
+  if (letGo && entry.users === 0 && kept.get(key) === entry) drop(key, entry);
   trim();
 }
 
@@ -115,6 +122,8 @@ export interface Loaded {
  * @param wanted - `false` draws nothing and loads nothing.
  * @param reading - Changes with each new answer of the board: a sheet that failed is tried again then, and at each
  *   answer `answers` tells of.
+ * @param largest - Set for a character drawn larger than the others: its side in board pixels. Such a sheet is not kept
+ *   once nothing shows it.
  */
 export function useSheet(
   sheet: Sheet,
@@ -123,8 +132,10 @@ export function useSheet(
   wanted: boolean,
   reading: string,
   answers?: Answers,
+  largest?: number,
 ): Loaded {
-  const frame = frameHeight();
+  const frame = frameHeight(largest);
+  const letGo = largest !== undefined;
   const key = `${sheet}_${state}_${color}`;
   const [found, setFound] = useState<Loaded & { key: string }>({ key, of: key, url: null, failed: false, state });
   const [seen, setSeen] = useState(reading);
@@ -148,7 +159,7 @@ export function useSheet(
     if (!wanted) return undefined;
     let live = true;
     let handedOn = false;
-    const [entry, done] = take(sheet, state, color, frame);
+    const [entry, done] = take(sheet, state, color, frame, letGo);
     const show = (url: string | null) => {
       if (!live) return;
       handedOn = true;
@@ -161,7 +172,7 @@ export function useSheet(
       live = false;
       if (!handedOn) done();
     };
-  }, [sheet, state, color, key, wanted, again, frame]);
+  }, [sheet, state, color, key, wanted, again, frame, letGo]);
   if (found.key === key || found.url) return found;
   return { url: null, failed: false, state, of: key };
 }

@@ -27,6 +27,9 @@ function shouldNotify(row, ctx = {}) {
   return true;
 }
 
+/** Questions that follow one another this closely share one sound. */
+const QUESTION_QUIET_MS = 60_000;
+
 /** The text of one notice for a row (or for a group of rows that waited for the 20 s window). */
 function noticeFor(rows) {
   if (rows.length === 1) {
@@ -37,7 +40,15 @@ function noticeFor(rows) {
       .slice(0, MAX_ACTIONS);
     // a row that stayed unanswered and came back (Settings › Remind me if unanswered) says so
     const title = row.reminded ? `Still waiting: ${row.title || 'Kanban Board'}` : row.title || 'Kanban Board';
-    return { title, body: `${where}${row.body || ''}`.trim(), actions, needs: Boolean(row.needs), open: row };
+    return {
+      title,
+      body: `${where}${row.body || ''}`.trim(),
+      actions,
+      needs: Boolean(row.needs),
+      open: row,
+      // a reminder is no new question: it sounds as it always did
+      ...(row.needs && row.kind === 'question' && !row.reminded && { question: true }),
+    };
   }
   const needs = rows.filter((r) => r.needs).length;
   const title = needs > 0 ? `${rows.length} things need you` : `${rows.length} updates`;
@@ -50,6 +61,7 @@ function noticeFor(rows) {
     actions: [],
     needs: needs > 0,
     open: { group: true, ids: rows.map((r) => r.id), needs: needs > 0, title },
+    ...(needs > 0 && rows.filter((r) => r.needs).every((r) => r.kind === 'question') && { question: true }),
   };
 }
 
@@ -320,6 +332,14 @@ function startNotifier(opts) {
   let overlay = null;
   let soundOn = true; // the person's "Sound" setting, from the feed
   let soundName = 'chime'; // which of the sounds, from the feed
+  let questionSoundAt = 0;
+
+  /** One sound for the questions of one minute, whether a notice or Home asks for it. */
+  function claimQuestionSound(now = Date.now()) {
+    if (now - questionSoundAt < QUESTION_QUIET_MS) return false;
+    questionSoundAt = now;
+    return true;
+  }
   const live = new Set(); // keeps Notification objects referenced so their click handlers survive GC
 
   const headers = () => {
@@ -382,7 +402,7 @@ function startNotifier(opts) {
    * cannot play (no player on this computer), so a Needs you is never both silent and unheard.
    */
   function presentNotice(notice) {
-    const wantsSound = soundOn && notice.needs;
+    const wantsSound = soundOn && notice.needs && (!notice.question || claimQuestionSound());
     const ownSound = wantsSound && soundPlayer.usable();
     const n = makeNotification(notice, { silent: !wantsSound || ownSound });
     if (n && ownSound) soundPlayer.play(soundName);
@@ -564,6 +584,15 @@ function startNotifier(opts) {
       // Electron has no way to read the OS permission: 'granted' means "supported and the last notice or test did not
       // fail". A refused or missing notification service is reported through 'failed' (on macOS too since Electron 42).
       return { supported, permission: !supported || testFailed ? 'denied' : 'granted' };
+    },
+    /**
+     * Home was called by a question: the person's sound, unless sound is off or a question sounded within the last
+     * minute. False when this computer cannot play it, so the page does.
+     */
+    questionSound() {
+      if (!soundPlayer.usable()) return false;
+      if (soundOn && claimQuestionSound()) soundPlayer.play(soundName);
+      return true;
     },
     /** Shows the test notice now, past the 20 s limit and quiet hours. */
     test() {

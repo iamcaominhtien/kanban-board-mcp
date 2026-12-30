@@ -1,0 +1,99 @@
+/** What a call has to respect right now, and the questions and news there are to call with. */
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { HomeSnapshot } from '../types';
+import { calls, newsEntry, newsId, questionEntry, type Entry } from './entries';
+import type { Given } from './model';
+
+const watchPage = (changed: () => void) => {
+  document.addEventListener('visibilitychange', changed);
+  return () => document.removeEventListener('visibilitychange', changed);
+};
+const hiddenPage = () => document.visibilityState === 'hidden';
+
+/** Whether a field that takes words has the focus; the field of a call's own card does not count. */
+function typingNow(): boolean {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el.closest('.call-ask')) return false;
+  if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
+  const plain = ['', 'text', 'search', 'email', 'url', 'number', 'password'];
+  return el instanceof HTMLInputElement && plain.includes(el.getAttribute('type') ?? '');
+}
+
+function useTyping(): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    // after the focus has landed: one field left for another is still typing
+    const read = () => queueMicrotask(() => setTyping(typingNow()));
+    document.addEventListener('focusin', read);
+    document.addEventListener('focusout', read);
+    read();
+    return () => {
+      document.removeEventListener('focusin', read);
+      document.removeEventListener('focusout', read);
+    };
+  }, []);
+  return typing;
+}
+
+/** The news: tickets that ask for review and did not when Home was opened. */
+function useNews(snapshot: HomeSnapshot | null) {
+  const [first, setFirst] = useState<{ project: string; ids: Set<string> } | null>(null);
+  const project = snapshot?.project?.id ?? '';
+  // another project has its own reviews: what it has when it is shown is no news
+  if (snapshot && first?.project !== project) {
+    setFirst({ project, ids: new Set((snapshot.reviews ?? []).map(newsId)) });
+  }
+  return useMemo(
+    () => (snapshot?.reviews ?? []).filter((r) => first?.project === project && !first.ids.has(newsId(r))),
+    [snapshot, first, project],
+  );
+}
+
+export interface Around {
+  snapshot: HomeSnapshot | null;
+  /** Full screen, screen sharing, Focus, a locked or covered screen. */
+  away: boolean;
+  dragging: boolean;
+  /** Open here though the board may not list them: answers on their way, and answers just taken back. */
+  unlisted: ReadonlySet<string>;
+}
+
+/** What a call is made of at this moment: who waits, and whether the screen or the reader can take one now. */
+export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
+  const hidden = useSyncExternalStore(watchPage, hiddenPage);
+  const typing = useTyping();
+  const news = useNews(snapshot);
+  const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
+
+  const fresh = useMemo(() => {
+    if (!snapshot) return [];
+    const asked = (snapshot.questions ?? []).filter(calls).map((q) => ({
+      entry: questionEntry(q, snapshot),
+      dueAt: q.remindAt ? Date.parse(q.remindAt) : null,
+    }));
+    return [...asked, ...news.map((r) => ({ entry: newsEntry(r, snapshot), dueAt: null }))];
+  }, [snapshot, news]);
+
+  // what left the answer is still drawn while it is sent, cheered or said to be over
+  const [seen, setSeen] = useState<typeof fresh | null>(null);
+  if (seen !== fresh) {
+    setSeen(fresh);
+    setEntries((old) => new Map([...old, ...fresh.map(({ entry }) => [entry.id, entry] as const)]));
+  }
+
+  const quiet = hidden || away;
+  const busy = typing || dragging;
+  const given = useMemo<Given>(() => {
+    const open = fresh.map(({ entry, dueAt }) => ({ id: entry.id, dueAt }));
+    const listed = new Set(open.map((q) => q.id));
+    const extra = [...unlisted].filter((id) => !listed.has(id)).map((id) => ({ id, dueAt: null }));
+    return {
+      quiet,
+      busy,
+      open: [...extra, ...open],
+      mine: new Set((snapshot?.answering ?? []).map((q) => q.id)),
+    };
+  }, [fresh, snapshot, quiet, busy, unlisted]);
+
+  return { given, entries, news };
+}

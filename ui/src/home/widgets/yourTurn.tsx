@@ -491,6 +491,27 @@ function ToAnswer(props: WidgetProps) {
   );
 }
 
+/** How many questions wait, while a character asks the first of them beside this widget. */
+function Counted({ open, ...props }: WidgetProps & { open: readonly Question[] }) {
+  const [first] = open;
+  return (
+    <Frame
+      {...props}
+      id="your_turn"
+      name="Your turn"
+      tone="cream"
+      what="your questions"
+      title={first?.text}
+      empty={false}
+      onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
+      openLabel="Open Your turn"
+    >
+      <span className="wg-n">{short(open.length)}</span>
+      <span className="wg-b b-25 low">waiting for your answer</span>
+    </Frame>
+  );
+}
+
 /** The board's questions, with the one just taken back while the snapshot does not list it again. */
 function useListed(snapshot: WidgetProps['snapshot'], restored: Question | null, forget: () => void): Question[] {
   // the snapshot the answer was taken back under is older than "Undo": only a later one is taken at its word
@@ -535,12 +556,16 @@ interface TurnView {
 /** The question with its answers to pick from. */
 function choicesBody(view: TurnView, shown: Question): ReactNode {
   const { props, why, wide, more, sending, send, openTicket } = view;
+  // a question that can wait has no time to run out: it says so, with how many there are
+  const calm = !wide && shown.level === 'can_wait' && !shown.defaultAt;
   // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
-  const under = wide ? null : <Deadline question={shown} now={props.now} />;
+  let under: ReactNode = null;
+  if (calm) under = <span className="wg-s">It can wait. {more + 1} in all.</span>;
+  else if (!wide) under = <Deadline question={shown} now={props.now} />;
   return (
     <QuestionBody
       question={shown}
-      more={more}
+      more={calm ? 0 : more}
       wide={wide}
       right={wide ? headDeadline(shown, props.now) : null}
       why={wide ? why : null}
@@ -638,6 +663,9 @@ function Turn(props: WidgetProps) {
     next: answer.next,
     undo: answer.undo,
   });
+
+  // the question already has its buttons on the card of the one who asks
+  if (props.called && !flow && open.length > 0) return <Counted {...props} open={open} />;
 
   return (
     <>

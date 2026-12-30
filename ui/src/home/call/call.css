@@ -1,0 +1,448 @@
+/* The call on Home: design/detail/cast.css, "the call", with the tokens of tokens.css. */
+.desk .call-dim {
+  position: absolute;
+  inset: var(--space-0);
+  background-color: var(--dim-call);
+  z-index: var(--layer-shade);
+  transition: opacity var(--ms-300) var(--curve-in);
+}
+.desk .call-dim.is-off {
+  opacity: 0;
+  pointer-events: none;
+}
+.desk.is-live .call-dim:not(.is-off) {
+  animation: call-fade var(--ms-300) linear;
+}
+.desk .call-caller {
+  margin: 0;
+  position: absolute;
+  display: block;
+  z-index: var(--layer-panel);
+  pointer-events: none;
+}
+.desk .call-ask {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: var(--size-620);
+  padding: var(--space-26) var(--space-30) var(--space-24);
+  border-radius: var(--radius-30);
+  background-color: var(--paper);
+  color: var(--night);
+  box-shadow: var(--shadow-call);
+  z-index: var(--layer-panel);
+  transform-origin: left center;
+}
+.desk .call-point {
+  position: absolute;
+  left: calc(var(--space-13) * -1);
+  top: var(--space-118);
+  width: var(--size-pop-call);
+  height: var(--size-pop-call);
+  rotate: 45deg;
+  border-radius: var(--radius-5);
+  background-color: var(--paper);
+}
+.desk .call-ask-top .call-point {
+  left: var(--space-96);
+  top: calc(var(--space-13) * -1);
+}
+.desk .call-ask > :not(.call-point) {
+  position: relative;
+}
+.desk .call-ask-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-14);
+  font-size: var(--text-16);
+}
+.desk .call-ask-head b {
+  font-weight: var(--weight-700);
+}
+.desk button.call-later {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch);
+  margin-block: calc(var(--space-10) * -1);
+  padding: var(--space-0);
+  color: var(--blue);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+}
+.desk button.call-later:hover,
+.desk button.call-later.is-hover {
+  text-decoration: underline;
+}
+.desk button.call-later:active,
+.desk button.call-later.is-pressed {
+  color: var(--night);
+}
+.desk button.call-later[aria-disabled='true'] {
+  color: var(--quiet);
+  text-decoration: none;
+}
+.desk .call-sub {
+  margin-top: var(--space-3);
+  font-size: var(--text-15);
+  color: var(--quiet);
+}
+.desk .call-scroll {
+  margin-top: var(--space-16);
+  padding-bottom: var(--space-3);
+  max-height: var(--size-196);
+  overflow: auto;
+}
+.desk .call-scroll[tabindex] {
+  mask-image: var(--mask-fade);
+}
+.desk .call-text {
+  font-size: var(--text-29);
+  font-weight: var(--weight-800);
+  letter-spacing: var(--tracking-head);
+  line-height: var(--leading-question);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.desk .call-note {
+  margin-top: var(--space-12);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  color: var(--night);
+}
+.desk .call-bad {
+  color: var(--red-ink);
+}
+.desk .call-options {
+  display: flex;
+  gap: var(--space-12);
+  margin-top: var(--space-22);
+}
+.desk .call-stack {
+  flex-direction: column;
+  min-height: var(--space-0);
+  overflow: auto;
+}
+.desk button.call-opt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-height: var(--size-56);
+  padding: var(--space-15) var(--space-18) var(--space-16);
+  border-radius: var(--radius-18);
+  color: var(--night);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.desk .call-opt b {
+  font-size: var(--text-19);
+  letter-spacing: var(--tracking-big);
+  line-height: var(--leading-tight);
+}
+.desk .call-opt span {
+  font-size: var(--text-14);
+  font-weight: var(--weight-500);
+  line-height: var(--leading-note);
+}
+.desk button.call-opt-yes {
+  background-color: var(--orange);
+}
+.desk button.call-opt-no {
+  background-color: var(--sand);
+}
+.desk button.call-opt:hover,
+.desk button.call-opt.is-hover {
+  box-shadow: var(--shadow-hit);
+}
+.desk button.call-opt:active,
+.desk button.call-opt.is-pressed {
+  box-shadow: var(--shadow-hit-pressed);
+}
+.desk button.call-opt.is-focus {
+  outline: var(--space-3) solid var(--yellow);
+}
+.desk button.call-opt[aria-disabled='true'] {
+  background-color: var(--line-paper);
+  box-shadow: none;
+}
+.desk .call-field {
+  display: flex;
+  gap: var(--space-10);
+  margin-top: var(--space-22);
+}
+.desk .call-field textarea {
+  flex: 1;
+  min-width: var(--space-0);
+  padding-block: var(--space-12);
+  resize: none;
+  field-sizing: content;
+  max-height: var(--size-140);
+}
+.desk button.call-waiter {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--size-126);
+  padding: var(--space-0);
+  border-radius: var(--radius-18);
+  z-index: var(--layer-panel);
+}
+/* the figure is wider than its button: only the button takes the click, so nobody is chosen for a neighbour */
+.desk .call-waiter > .cast {
+  margin: var(--space-0) var(--space-0) calc(var(--space-10) * -1) calc(var(--space-26) * -1);
+  pointer-events: none;
+}
+.desk .call-tag {
+  position: relative;
+  padding: var(--space-7) var(--space-6);
+  border-radius: var(--radius-12);
+  background-color: var(--paper);
+  color: var(--night);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  text-align: center;
+}
+.desk .call-tag-news {
+  background-color: var(--navy);
+  color: var(--cream);
+}
+.desk .call-waiter:hover .call-tag,
+.desk .call-waiter.is-hover .call-tag {
+  background-color: var(--butter);
+  color: var(--night);
+}
+.desk .call-waiter:active .call-tag,
+.desk .call-waiter.is-pressed .call-tag {
+  background-color: var(--sand);
+  color: var(--night);
+}
+.desk .call-waiter.is-focus {
+  outline: var(--space-3) solid var(--yellow);
+}
+.desk button.call-more {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--size-126);
+  height: var(--size-56);
+  border-radius: var(--radius-18);
+  background-color: var(--paper);
+  color: var(--night);
+  font-size: var(--text-17);
+  font-weight: var(--weight-700);
+  z-index: var(--layer-panel);
+}
+.desk button.call-take {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  height: var(--size-48);
+  padding: var(--space-0) var(--space-20);
+  border-radius: var(--radius-24);
+  background-color: var(--paper);
+  color: var(--night);
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-panel);
+}
+.desk button.call-more:hover,
+.desk button.call-take:hover,
+.desk button.call-take.is-hover {
+  background-color: var(--butter);
+}
+.desk button.call-more:active,
+.desk button.call-take:active,
+.desk button.call-take.is-pressed {
+  background-color: var(--sand);
+}
+.desk button.call-take.is-focus {
+  outline: var(--space-3) solid var(--yellow);
+}
+.desk .call-toast {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-18);
+  padding: var(--space-8) var(--space-10) var(--space-8) var(--space-22);
+  border-radius: var(--radius-26);
+  background-color: var(--paper);
+  color: var(--night);
+  font-size: var(--text-16);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-dialog);
+}
+.desk .call-toast .bt {
+  min-height: var(--size-touch);
+}
+.desk .call-veil {
+  position: absolute;
+  inset: var(--space-0);
+  background-color: var(--veil);
+  z-index: var(--layer-shade);
+}
+.desk .call-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: var(--size-640);
+  padding: var(--space-22);
+  border-radius: var(--radius-26);
+  background-color: var(--paper);
+  color: var(--night);
+  box-shadow: var(--shadow-panel);
+  z-index: var(--layer-panel);
+  overflow: auto;
+}
+.desk .call-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+}
+.desk .call-title {
+  font-size: var(--text-27);
+  font-weight: var(--weight-800);
+  letter-spacing: var(--tracking-head);
+  line-height: var(--leading-tight);
+}
+.desk .call-line {
+  margin-top: var(--space-10);
+  font-size: var(--text-15);
+  color: var(--quiet);
+}
+.desk .call-rows {
+  max-height: var(--size-360);
+  overflow: auto;
+}
+.desk .call-rows-all {
+  max-height: var(--size-640);
+}
+.desk .call-rows-sent {
+  max-height: var(--size-196);
+}
+.desk .call-rows-more {
+  mask-image: var(--mask-fade);
+}
+.desk .call-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  padding: var(--space-12) var(--space-0);
+  border-top: var(--space-1) solid var(--rule-paper);
+}
+.desk .call-item p {
+  flex: 1;
+  min-width: var(--space-0);
+  font-size: var(--text-15);
+  line-height: var(--leading-note);
+}
+.desk .call-item b {
+  display: block;
+  font-size: var(--text-18);
+}
+.desk button.call-pick {
+  width: 100%;
+  flex-shrink: 0;
+  text-align: left;
+  border-radius: var(--radius-12);
+}
+.desk button.call-pick:hover {
+  background-color: var(--sand-soft);
+}
+.desk .call-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+.desk .call-foot {
+  position: absolute;
+  display: flex;
+  gap: var(--space-12);
+  z-index: var(--layer-panel);
+}
+.desk .call-chip {
+  display: flex;
+  align-items: center;
+  height: var(--size-48);
+  padding: var(--space-0) var(--space-20);
+  border-radius: var(--radius-24);
+  background-color: var(--orange);
+  color: var(--night);
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  box-shadow: var(--shadow-widget);
+}
+.desk .call-card-tag {
+  position: absolute;
+  left: var(--size-150);
+  top: calc(var(--space-12) * -1);
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-round);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-13);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-moving);
+}
+
+/* ---- how it moves: only while Home moves ---- */
+.desk.is-live .call-caller.in-run {
+  animation: call-run var(--ms-700) var(--curve-settle);
+  transform-origin: bottom left;
+}
+.desk.is-live .call-caller.in-pop {
+  animation: call-pop var(--ms-320) var(--curve-pop) backwards;
+}
+.desk.is-live .call-ask {
+  animation: call-pop var(--ms-320) var(--curve-pop) backwards;
+}
+.desk.is-live .call-caller.in-run ~ .call-ask {
+  animation-delay: var(--ms-350);
+}
+.desk.is-live .call-toast,
+.desk.is-live .call-panel {
+  animation: call-drop var(--ms-240) var(--curve-out);
+}
+.desk.is-live .call-tag,
+.desk.is-live .call-chip,
+.desk.is-live .call-card-tag {
+  animation: call-fade var(--ms-180) var(--curve-out);
+}
+/* less motion: nothing runs across the screen, it fades in at its place */
+.desk:not(.is-live) .call-caller,
+.desk:not(.is-live) .call-ask,
+.desk:not(.is-live) .call-dim:not(.is-off) {
+  animation: call-fade var(--ms-200) linear;
+}
+.desk:not(.is-live) .call-dim {
+  transition: none;
+}
+@keyframes call-run {
+  from {
+    transform: translate(var(--run-x), var(--run-y)) scale(0.45);
+  }
+}
+@keyframes call-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes call-drop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-24) * -1));
+  }
+}
+@keyframes call-fade {
+  from {
+    opacity: 0;
+  }
+}

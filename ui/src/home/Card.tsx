@@ -2,6 +2,7 @@
 import { Fragment } from 'react';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
+import { useCast } from './characters/stage';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
 
 const STAR = (
@@ -103,6 +104,9 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
   let shape = whole ? ' tk-whole' : '';
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   if (cast && tipLeft) shape += ' tip-left';
+  const call = useCast().calls?.get(card.key);
+  const spoken = said ? `${label}. ${said}` : label;
+  if (call?.tag) shape += ' tk-called';
   return (
     <button
       type="button"
@@ -112,7 +116,7 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
       data-x={x}
       data-y={y}
       data-whole={whole || undefined}
-      aria-label={said ? `${label}. ${said}` : label}
+      aria-label={call?.tag ? `${spoken}. ${call.tag}` : spoken}
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
@@ -124,7 +128,13 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
           state={cast.state}
           size={whole ? 118 : 48}
           subject={`ticket:${card.key}`}
+          once={call?.once}
         />
+      )}
+      {call?.tag && (
+        <span className="call-card-tag" aria-hidden="true">
+          {call.tag}
+        </span>
       )}
       {who && (
         <span className="cast-tip" aria-hidden="true">

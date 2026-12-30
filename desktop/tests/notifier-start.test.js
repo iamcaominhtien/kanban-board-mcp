@@ -654,3 +654,28 @@ test("a notice the OS refuses turns permission to denied, and one it shows turns
   nt.emit("show");
   assert.strictEqual(h.n.status().permission, "granted");
 });
+
+test("a question sounds once a minute, whether a notice or Home asks for it", async (t) => {
+  const h = await setup(t);
+  await ready(h);
+  // Home is called first: it plays, and the notice of the same question stays silent
+  assert.strictEqual(h.n.questionSound(), true);
+  assert.deepStrictEqual(h.sounds, ["chime"]);
+  h.b.items = [row()];
+  h.b.invalidate();
+  await waitFor(() => h.Notification.all.length === 1);
+  assert.strictEqual(h.Notification.all[0].opts.silent, true);
+  assert.strictEqual(h.n.questionSound(), true);
+  assert.deepStrictEqual(h.sounds, ["chime"]);
+  // without a player of its own the page has to play it
+  h.playerUsable = false;
+  assert.strictEqual(h.n.questionSound(), false);
+});
+
+test("a notice says whether all that needs you in it is a question", () => {
+  const { noticeFor } = require("../notifier");
+  assert.strictEqual(noticeFor([row()]).question, true);
+  assert.strictEqual(noticeFor([row({ kind: "run_failed" })]).question, undefined);
+  assert.strictEqual(noticeFor([row(), row({ id: "r2", needs: false, kind: "run_done" })]).question, true);
+  assert.strictEqual(noticeFor([row(), row({ id: "r2", kind: "run_failed" })]).question, undefined);
+});

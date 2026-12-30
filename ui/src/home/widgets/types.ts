@@ -19,6 +19,8 @@ export interface WidgetProps {
   backAt?: number;
   /** No connection: what acts is off. */
   off: boolean;
+  /** A character is asking on Home: "Your turn" only counts, so that one question has one set of buttons. */
+  called?: boolean;
   /** The name of Home's project, when the app shows another one. */
   otherProject: string | null;
   ask: (action: HomeAction) => void;

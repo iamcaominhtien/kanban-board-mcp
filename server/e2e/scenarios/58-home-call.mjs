@@ -1,0 +1,183 @@
+import { createTicket, ensureProject } from '../lib/ui.mjs';
+
+// Home (gh-517): an AI that is stopped by a question steps forward and calls. Four journeys: three answer with three
+// clicks; one is put off and reminded; "Take all" sends the suggestions and one is taken back; a page that is ready to
+// read is told after the questions. The questions are asked over MCP by clients from outside.
+
+export default {
+  name: 'Home: an AI steps forward and calls you',
+  viewport: { width: 1600, height: 1000 },
+  clock: true,
+  async run(s) {
+    const p = s.page;
+    let rpc = 0;
+    let client = 0;
+    const api = async (method, path, data) => {
+      const res = await p.request[method](`${s.server.base}${path}`, { data });
+      if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+      return res.json();
+    };
+    /** A question from a client of its own, so each one is another asker. */
+    const ask = async (ticket, question, yes, no) => {
+      const res = await p.request.post(`${s.server.base}/mcp/`, {
+        headers: {
+          accept: 'application/json, text/event-stream',
+          'x-kanban-client': `call-${++client}`,
+          'x-kanban-client-name': 'claude-code',
+        },
+        data: {
+          jsonrpc: '2.0',
+          id: ++rpc,
+          method: 'tools/call',
+          params: {
+            name: 'ask_person',
+            arguments: {
+              question,
+              ticket_id: ticket,
+              options: [
+                { key: 'yes', label: yes, suggested: true },
+                { key: 'no', label: no },
+              ],
+            },
+          },
+        },
+      });
+      const text = await res.text();
+      if (!res.ok() || text.includes('"isError":true')) throw new Error(`the question was not asked: ${text}`);
+    };
+    const card = p.getByRole('region', { name: / asks$/ });
+    const asks = (words) => card.getByText(words, { exact: true }).waitFor({ timeout: 20000 });
+    /** A card that has just changed takes no click for a moment: a person cannot be that fast, this can. */
+    const press = async (name) => {
+      await p.locator('section.call-ask:not([aria-busy])').waitFor();
+      await card.getByRole('button', { name }).click();
+    };
+    const pick = (label) => press(new RegExp(`^${label}`));
+    const projectId = async () => (await api('get', '/projects'))[0].id;
+    const questions = async (state) => api('get', `/projects/${await projectId()}/questions?state=${state}`);
+    /** Waits until the board has this many answered questions: it holds each answer for 10 s first. */
+    const answered = async (count) => {
+      const until = Date.now() + 25000;
+      let got = [];
+      while (Date.now() < until) {
+        got = await questions('answered');
+        if (got.length === count) return got;
+        await p.waitForTimeout(500);
+      }
+      throw new Error(`${got.length} answered, expected ${count}`);
+    };
+    const home = async () => {
+      await p.goto(`${s.server.base}/?home=1`);
+      await p.getByRole('button', { name: 'Open board' }).waitFor();
+    };
+    const nothingBlocks = async () => {
+      await card.waitFor({ state: 'detached' });
+      // the chip and the other widgets take a click again
+      await p.getByRole('button', { name: /^Alpha last/ }).click({ trial: true });
+    };
+
+    await s.step('a project with three tickets in progress', async () => {
+      await ensureProject(s);
+      for (const [i, title] of ['Guide page for filters', 'Old links still open', 'A link keeps the filters'].entries()) {
+        await createTicket(s, { title });
+        await api('patch', `/tickets/ALP-${i + 1}`, { status: 'in-progress' });
+      }
+    });
+
+    await s.step('journey: three AIs stop, the first calls, three clicks answer them all', async () => {
+      await ask('ALP-1', 'Take the picture from staging?', 'Yes, staging', 'No, wait');
+      await ask('ALP-2', 'Keep only the filters the board knows?', 'Only known ones', 'Keep everything');
+      await ask('ALP-3', 'Use a code in place of the name?', 'Use a code', 'Keep the name');
+      await home();
+      await asks('Take the picture from staging?');
+      const started = Date.now();
+      await p.getByRole('button', { name: 'Take all 3 suggestions' }).waitFor();
+      // the caller stands large, the two others wait at the lower right
+      await p.locator('figure.call-caller .cast-460').waitFor();
+      if ((await p.locator('button.call-waiter').count()) !== 2) throw new Error('two should wait');
+      await p.locator('p[aria-live="polite"]').filter({ hasText: / asks$/ }).waitFor({ state: 'attached' });
+      await s.shot('asking');
+      await pick('Yes, staging');
+      await p.getByText('sent in', { exact: false }).first().waitFor();
+      await asks('Keep only the filters the board knows?');
+      await s.shot('next');
+      await pick('Only known ones');
+      await asks('Use a code in place of the name?');
+      await pick('Use a code');
+      await card.waitFor({ state: 'detached', timeout: 5000 });
+      const seconds = (Date.now() - started) / 1000;
+      if (seconds > 20) throw new Error(`three answers took ${seconds} s`);
+      // said once the last Undo has run out, and only for a moment
+      await p.locator('.call-chip', { hasText: 'Nothing waits for you' }).waitFor({ timeout: 20000 });
+      const got = await answered(3);
+      const keys = got.map((q) => q.answer?.key).join();
+      if (keys !== 'yes,yes,yes') throw new Error(`answered ${keys}`);
+      await nothingBlocks();
+      await s.shot('done');
+    });
+
+    await s.step('journey: put off, it rests on its card; reminded, it only waits; "Show again" brings it', async () => {
+      await ask('ALP-1', 'Keep the old name of the setting?', 'Keep it', 'Rename now');
+      await asks('Keep the old name of the setting?');
+      await press('Later, remind me in 10 min');
+      await p.getByText('1 waits for later', { exact: true }).waitFor();
+      await p.getByRole('button', { name: /^ALP-1, .*Waits for later/ }).waitFor();
+      await nothingBlocks();
+      await s.shot('later');
+      // a reload keeps it put off: nobody calls
+      await home();
+      await p.getByText('1 waits for later', { exact: true }).waitFor({ timeout: 20000 });
+      if (await card.count()) throw new Error('it calls again after a reload');
+      await s.clock.forward(11 / 60);
+      await home();
+      await p.getByRole('button', { name: 'Show again' }).waitFor({ timeout: 20000 });
+      if (await card.count()) throw new Error('the reminder should not open the card');
+      await p.getByRole('button', { name: 'Show again' }).click();
+      await asks('Keep the old name of the setting?');
+      await pick('Keep it');
+      await answered(4);
+    });
+
+    await s.step('journey: "Take all" shows what goes out, sends it, and one answer is taken back', async () => {
+      await ask('ALP-1', 'Add the screenshot to the guide?', 'Add it', 'Leave it out');
+      await ask('ALP-2', 'Skip a part the board does not know?', 'Skip it', 'Say so');
+      await ask('ALP-3', 'Copy the link from the bar?', 'Copy it', 'Not yet');
+      const all = p.getByRole('button', { name: 'Take all 3 suggestions' });
+      await all.click({ timeout: 20000 });
+      const list = p.getByRole('dialog', { name: 'Take all suggestions' });
+      await list.getByText('These three answers go out').waitFor();
+      await s.shot('take-all');
+      await list.getByRole('button', { name: 'Send all 3' }).click();
+      const lines = p.locator('.call-toast').filter({ has: p.getByRole('button', { name: 'Undo' }) });
+      await lines.nth(2).waitFor();
+      await s.shot('sent');
+      await lines.filter({ hasText: 'Skip it' }).getByRole('button', { name: 'Undo' }).click();
+      await asks('Skip a part the board does not know?');
+      await answered(6);
+      const open = await questions('open');
+      if (open.length !== 1 || open[0].ticket_id !== 'ALP-2') throw new Error(`${open.length} still open`);
+      await pick('Say so');
+      await answered(7);
+    });
+
+    await s.step('journey: a page gets ready while one asks: a tag on its card, and it is told after the question', async () => {
+      await card.waitFor({ state: 'detached' });
+      await ask('ALP-1', 'Link the guide from the filter bar?', 'Link it', 'Not yet');
+      await asks('Link the guide from the filter bar?');
+      await api('patch', '/tickets/ALP-3', { status: 'review' });
+      await p.getByRole('button', { name: /^ALP-3, .*Ready to read/ }).waitFor({ timeout: 20000 });
+      await p.getByRole('button', { name: /ready to read$/ }).waitFor();
+      await pick('Link it');
+      await asks('A link keeps the filters is ready to read.');
+      await s.shot('news');
+      await pick('Not now');
+      await nothingBlocks();
+    });
+    await s.step('news with nobody asking calls nobody', async () => {
+      await api('patch', '/tickets/ALP-2', { status: 'review' });
+      await p.getByRole('button', { name: /^ALP-2, .*Ready to read/ }).waitFor({ timeout: 20000 });
+      await p.waitForTimeout(1500);
+      if (await card.count()) throw new Error('news alone should not call');
+    });
+  },
+};

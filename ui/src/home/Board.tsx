@@ -86,7 +86,7 @@ function dressed(card: CardView, cast: Cast): CardView {
   if (!card.cast) return card;
   // the cards can be held under the pointer; the log follows the newest reading
   const seen = cast.log.get(`ticket:${card.key}`);
-  const state = shownState(seen?.state ?? card.cast.state, seen, cast.now);
+  const state = cast.calls?.get(card.key)?.state ?? shownState(seen?.state ?? card.cast.state, seen, cast.now);
   const role = seen?.role ?? card.cast.role;
   return { ...card, grows: card.grows || state === 'done', cast: { ...card.cast, role, state } };
 }
