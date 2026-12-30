@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Desk } from '../../types/assist';
-import { AskBar, ChoseOff, DayLines, FirstLook, greeting, OnThisBoard, TeamsSay } from './BoardDesk';
+import type { Desk, HealthPanel } from '../../types/assist';
+import { AskBar, ChoseOff, FirstLook, greeting, OnThisBoard, TeamsSay } from './BoardDesk';
+import { headOf } from './boardHead';
 
 const api = vi.hoisted(() => ({ choose: vi.fn(async () => {}) }));
 vi.mock('../../api/assist', () => ({ assistApi: api }));
@@ -44,14 +45,24 @@ describe('the lines of today', () => {
     expect(greeting(new Date(2026, 9, 14, 18, 0))).toBe('Good evening.');
   });
 
-  it('puts the greeting before the first of the three lines', () => {
-    render(<DayLines desk={desk()} />);
-    const lines = screen.getByTestId('desk-day').querySelectorAll('p');
-    expect([...lines].map((p) => p.textContent)).toEqual([
-      'Good morning. 2 tickets are stuck, 1 is late.',
-      'I tidied 4 things this morning.',
-      '3 things need your yes.',
+  const head = (of: Desk) =>
+    headOf({
+      project: 'Kanban Redesign',
+      panel: { rounds: [], schedule: { time: '08:00' }, nextLook: null, nextFull: null } as unknown as HealthPanel,
+      desk: of,
+      running: false,
+      news: 0,
+      waiting: 3,
+      first: false,
+    });
+
+  it('puts the greeting before the first of the three lines, and tints those that report', () => {
+    expect(head(desk()).lines).toEqual([
+      { text: 'Good morning. 2 tickets are stuck, 1 is late.' },
+      { text: 'I tidied 4 things this morning.', tone: 'done' },
+      { text: '3 things need your yes.', tone: 'need' },
     ]);
+    expect(head(desk()).figure).toBe('ask');
   });
 });
 
@@ -60,8 +71,18 @@ describe('a board that is off', () => {
     const onSettings = vi.fn();
     const off = desk({ mode: 'off' });
     off.day = { ...off.day, greet: false, text: ['Board AI is off on this board.'] };
-    render(<DayLines desk={off} />);
-    expect(screen.getByTestId('desk-day').textContent).not.toContain('Good morning');
+    const said = headOf({
+      project: 'Kanban Redesign',
+      panel: { rounds: [], schedule: { time: '08:00' }, nextLook: null, nextFull: null } as unknown as HealthPanel,
+      desk: off,
+      running: false,
+      news: 0,
+      waiting: 0,
+      first: false,
+    });
+    expect(said.lines).toEqual([{ text: 'Board AI is off on this board.' }]);
+    expect(said.sub).toBe('It looks at nothing by itself. “Check the board now” counts once, and changes nothing.');
+    expect(said.figure).toBe('rest');
     render(<ChoseOff desk={off} onSettings={onSettings} />);
     expect(screen.getByTestId('chose-off').textContent).toContain('An Nguyen chose “Not here”');
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -71,9 +92,13 @@ describe('a board that is off', () => {
   });
 
   it('asks for a question when the field is empty', () => {
-    render(<AskBar onAsk={() => {}} />);
+    const onAsk = vi.fn();
+    render(<AskBar onAsk={onAsk} />);
+    const button = screen.getByRole('button', { name: 'Ask' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('title')).toBe('Write a question first');
     fireEvent.submit(screen.getByLabelText('Ask Board AI').closest('form')!);
-    expect(screen.getByRole('status').textContent).toBe('Write a question first');
+    expect(onAsk).not.toHaveBeenCalled();
   });
 });
 
@@ -150,7 +175,7 @@ describe('what the teams say', () => {
     render(<TeamsSay desk={desk({ teams: [team] })} onLeave={() => {}} />);
     expect(screen.getByTestId('team-answer').textContent).toContain('“The tests run now.”');
     expect(screen.queryByText('How is it going?')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'How I asked' }));
+    fireEvent.click(screen.getByRole('button', { name: /^How I asked/ }));
     expect(screen.getByText('How is it going?')).toBeTruthy();
   });
 });

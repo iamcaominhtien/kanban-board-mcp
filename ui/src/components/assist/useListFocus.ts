@@ -26,7 +26,7 @@ function next(cards: HTMLElement, { list, index }: Place): HTMLElement | null {
   const key = list === 'ask' ? 'y' : 'u';
   const after = [...rows.slice(index), ...rows.slice(0, index).reverse()];
   const button = after.map((row) => row.querySelector<HTMLElement>(`[data-key="${key}"]`)).find(Boolean);
-  return button ?? cards.querySelector<HTMLElement>('h3');
+  return button ?? cards.querySelector<HTMLElement>('h2');
 }
 
 function step(cards: HTMLElement, row: HTMLElement, by: number) {
@@ -39,7 +39,7 @@ function step(cards: HTMLElement, row: HTMLElement, by: number) {
 function rowFor(at: HTMLElement): { row: HTMLElement; fromHeading: boolean } | null {
   const own = at.closest<HTMLElement>('[data-row]');
   if (own) return { row: own, fromHeading: false };
-  const first = at.matches('h3') ? at.closest('section')?.querySelector<HTMLElement>('[data-row]') : null;
+  const first = at.matches('h2') ? at.closest('section')?.querySelector<HTMLElement>('[data-row]') : null;
   return first ? { row: first, fromHeading: true } : null;
 }
 

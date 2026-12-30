@@ -243,8 +243,8 @@ afterEach(() => {
 describe('the Board health panel', () => {
   it('says when the board looked and looks next, the numbers and what it found', () => {
     open();
-    expect(text()).toContain('Updated 08:00 today · Board AI · Kanban Redesign');
-    expect(text()).toContain('Last round today at 08:00, with AI. Next look at 09:00, next round tomorrow at 08:00.');
+    expect(text()).toContain('Kanban Redesign, Wednesday 14 October, ');
+    expect(text()).toContain('. Next look at 09:00, next round tomorrow at 08:00.');
     const numbers = screen.getByTestId('health-digest');
     expect(
       within(numbers)
@@ -277,42 +277,24 @@ describe('the Board health panel', () => {
     expect(askChat).toHaveBeenCalledWith({ scope: 'project', text: 'What is late?', fresh: true });
   });
 
-  it('before the first round says when it comes', () => {
+  it('before the first round says that there is nothing to do yet', () => {
     open({ rounds: [], digest: null, needsAction: [], unseen: 0 });
-    expect(text()).toContain('Not checked yet · Board AI · Kanban Redesign');
-    expect(text()).toContain('No round yet. The first is tomorrow at 08:00.');
-    expect(text()).toContain('Nothing to show yet');
+    expect(text()).toContain('Nothing to do here');
     expect(text()).toContain('Press “Check the board now” when you do not want to wait.');
+    expect(text()).not.toContain('Yesterday in numbers');
     expect(button('Today')).toBeTruthy();
   });
 
   it('before the first round still shows what a look found', () => {
     open({ rounds: [round({ kind: 'look', id: 'l1' })], digest: null });
-    expect(text()).toContain('Updated 08:00 today');
-    expect(text()).toContain('No round yet. The first is tomorrow at 08:00.');
     expect(screen.getByTestId('insight-stuck')).toBeTruthy();
-    expect(text()).not.toContain('Nothing to show yet');
-  });
-
-  it('a look that found nothing leaves the first state as it was', () => {
-    open({ rounds: [round({ kind: 'look', id: 'l1', found: 0 })], digest: null, needsAction: [] });
-    expect(text()).toContain('Not checked yet');
-    expect(text()).toContain('Nothing to show yet');
-  });
-
-  it.each([
-    ['off', 'Last round today at 08:00, without AI: AI help is off.'],
-    ['nothing_new', 'Last round today at 08:00, without AI: nothing was new.'],
-  ] as const)('a round whose AI part was %s says so', (ai, line) => {
-    open({ rounds: [round({ ai })], schedule: { ...cfg, ai: ai !== 'off' } });
-    expect(text()).toContain(`${line} Next look at 09:00, next round tomorrow at 08:00.`);
+    expect(text()).not.toContain('Nothing to do here');
   });
 
   it('without an account says so and leads to the accounts', () => {
     const why = 'The Claude account of the team is signed out.';
     open({ rounds: [round({ ai: 'not_ready' })], notReady: { why, account: true } });
     expect(text()).toContain('No Claude account is connected, so I can only count.');
-    expect(text()).toContain('Last round today at 08:00, without AI.');
     fireEvent.click(button('Connect an account'));
     expect(openAiTab).toHaveBeenCalledWith('accounts');
     expect(close).toHaveBeenCalled();
@@ -496,7 +478,9 @@ describe('the Board health panel', () => {
     open({ rounds: [round({ ai: 'not_ready' })], notReady: { why, account: false } });
     expect(text()).toContain(`${why} Until then I only count.`);
     // `is-warn` is a chip's class elsewhere: it would squeeze the note to one line of 21 px
-    expect(screen.getByText(`${why} Until then I only count.`).parentElement?.className).toBe('bh-note bh-note-warn');
+    expect(screen.getByText(`${why} Until then I only count.`).parentElement?.className).toBe(
+      'bai-note-line bai-note-warn',
+    );
     expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   });
 
@@ -521,8 +505,8 @@ describe('the Board health panel', () => {
         <BoardHealthPanel onClose={close} />
       </AiBoardContext.Provider>,
     );
-    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board AI. No connection");
-    expect(text()).not.toContain('Not checked yet');
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load the desk of Board AI.");
+    expect(text()).not.toContain('What I found');
     fireEvent.click(button('Try again'));
     expect(shown.refetch).toHaveBeenCalled();
     shown.failed = null;
@@ -809,7 +793,7 @@ describe('what Board AI did and asks', () => {
   it('says after a round that nothing waits, with the number 0', () => {
     withActions([]);
     expect(screen.getByTestId('needs-yes').textContent).toBe('Needs your yes0Nothing waits for you.');
-    expect(screen.queryByTestId('done-for-you')).toBeNull();
+    expect(screen.getByTestId('done-for-you').textContent).toContain('Nothing was changed.');
   });
 
   it('says that the project is paused, and lets no team start', async () => {
@@ -935,7 +919,7 @@ describe('what Board AI did and asks', () => {
       return {};
     });
     withActions([priority, second, third]);
-    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    const heading = screen.getByRole('heading', { name: 'Needs your yes' });
     heading.focus();
     await act(async () => void fireEvent.keyDown(heading, { key: 'y' }));
     expect(api.boardYes).toHaveBeenCalledWith(priority.id, false, false);
@@ -957,7 +941,7 @@ describe('what Board AI did and asks', () => {
 
   it('answers nothing more while a key is held down', async () => {
     withActions([priority]);
-    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    const heading = screen.getByRole('heading', { name: 'Needs your yes' });
     await act(async () => void fireEvent.keyDown(heading, { key: 'y', repeat: true }));
     const yes = button('Yes: Give KAN-162 a higher priority?');
     await act(async () => void fireEvent.keyDown(yes, { key: 'y', repeat: true }));
@@ -1276,9 +1260,7 @@ describe('what Board AI did and asks', () => {
   it('takes no answer while offline, and says since when the list stands', async () => {
     onlineManager.setOnline(false);
     withActions([priority]);
-    expect(screen.getByTestId('needs-yes').textContent).toContain(
-      'Not connected. This is what the board last said, at 08:12.',
-    );
+    expect(text()).toContain('Not connected. This is what the board last said, at 08:12.');
     await press('Yes: Give KAN-162 a higher priority?');
     expect(api.boardYes).not.toHaveBeenCalled();
     onlineManager.setOnline(true);
@@ -1287,7 +1269,7 @@ describe('what Board AI did and asks', () => {
   it('shows its place while the list loads, and offers to try again when it cannot', async () => {
     shown.actionsPending = true;
     open();
-    expect(screen.getByTestId('needs-yes-loading').textContent).toBe('Needs your yes');
+    expect(screen.getByTestId('needs-yes-loading').textContent).toBe('Needs your yesLoading');
     cleanup();
     shown.actionsPending = false;
     shown.actionsError = new Error('down');
@@ -1336,9 +1318,7 @@ describe('what Board AI did and asks', () => {
 
   it('shows somebody who only reads what waits, with the buttons switched off', () => {
     withActions([priority, tagged], { canChange: false });
-    expect(screen.getByTestId('needs-yes').textContent).toContain(
-      'You can read this project, not change it. A member who can change it answers here.',
-    );
+    expect(text()).toContain('You can read this project, not change it. A member who can change it answers here.');
     for (const found of screen.getAllByRole('button', { name: /^(Yes|No|Undo)/ }))
       expect(found.getAttribute('aria-disabled')).toBe('true');
     expect(button('Why: Give KAN-162 a higher priority?')).toBeTruthy();
@@ -1351,7 +1331,7 @@ describe('what Board AI did and asks', () => {
     ['Do we still need the criteria from last year?', 'Comment on KAN-162?'],
   ])('asks about the comment "%s" with a title that says what it asks for', (comment, title) => {
     withActions([action({ kind: 'comment', change: { comment }, evidence: [] })]);
-    expect(screen.getByTestId('suggestion-comment').querySelector('h4')?.textContent).toBe(title);
+    expect(screen.getByTestId('suggestion-comment').querySelector('h3')?.textContent).toBe(title);
   });
 
   it('says that a Yes stops the team that is at work', async () => {
@@ -1692,7 +1672,7 @@ describe('the states of the design', () => {
 
   it('says which keys answer, only to somebody who may answer (desk.ask.list, desk.done.list)', () => {
     withActions([priority, tagged]);
-    expect(screen.getByTestId('needs-yes').textContent).toContain('↑ ↓ move, Y yes, N no');
+    expect(screen.getByTestId('needs-yes').textContent).toContain('↑↓ move, Y yes, N no');
     expect(text()).toContain('U undo');
     cleanup();
     withActions([priority, tagged], { canChange: false });
@@ -1915,7 +1895,7 @@ describe('the page Board AI', () => {
     shown.desk = undefined;
     shown.deskError = new Error('no answer');
     open();
-    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board AI. no answer");
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load the desk of Board AI.");
     expect(screen.queryByTestId('insight-stuck')).toBeNull();
     fireEvent.click(button('Try again'));
     expect(shown.refetchDesk).toHaveBeenCalled();
@@ -1926,7 +1906,7 @@ describe('the page Board AI', () => {
     shown.desk = { ...today, mode: 'off' };
     withActions([priority]);
     expect(screen.queryByTestId('needs-yes')).toBeNull();
-    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    const heading = screen.getByRole('heading', { level: 1 });
     for (const key of ['y', 'n']) await act(async () => void fireEvent.keyDown(heading, { key }));
     expect(api.boardYes).not.toHaveBeenCalled();
     expect(api.boardNo).not.toHaveBeenCalled();
@@ -2004,7 +1984,7 @@ describe('the page Board AI', () => {
     open({ snoozed: [{ ...panel().needsAction[0], id: 'i9', state: 'snoozed' }] });
     fireEvent.click(button('1 snoozed'));
     expect(button('Restore: Keep the width of a column')).toBeTruthy();
-    fireEvent.click(button('Back to today'));
+    fireEvent.click(within(screen.getByTestId('hidden-findings')).getByRole('button', { name: 'Close' }));
     expect(button('Dismiss: Keep the width of a column')).toBeTruthy();
   });
 });
@@ -2013,7 +1993,7 @@ describe('the keys from the heading of the page', () => {
   it('lands on the Yes of the first suggestion, not on the ticket key before it', () => {
     shown.actions = { total: 1, canChange: true, items: [action({ state: 'suggested' })] };
     open();
-    const heading = screen.getByRole('heading', { level: 2, name: 'Board AI' });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Needs your yes' });
     heading.focus();
     fireEvent.keyDown(heading, { key: 'ArrowDown' });
     expect(document.activeElement?.getAttribute('data-key')).toBe('y');

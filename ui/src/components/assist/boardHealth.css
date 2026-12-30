@@ -1,9 +1,13 @@
 /* The panel Board health as design/detail/desk.html draws it (desk.panel.*): the head in the app's colours, the body
    on Board AI's paper. */
+/* the page lies over the board, and leaves the chat its room */
+.ai-overlay.bh-over {
+  padding: 0 var(--as-chat-w, 0px) 0 0;
+}
 .bh-panel {
-  /* the question before a team starts lies over the panel */
+  /* the question before a team starts lies over the page */
   position: relative;
-  /* what the fade between two views of the panel moves */
+  /* what the fade between two views of the page moves */
   view-transition-name: board-health;
   --bh-ink: #0e1a3a;
   --bh-muted: #45506b;
@@ -11,66 +15,54 @@
   --bh-edge: #eadfbc;
   --bh-field: #7a7258;
   --bh-on: #2f55b0;
-  width: min(1280px, 96vw);
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
+  width: min(1280px, 100%);
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow-y: auto;
   /* the box of a native dialog */
   margin: 0;
   border: 0;
-  height: auto;
   padding: 0;
-  color: #1e2a22;
+  background: var(--page);
 }
-.bh-head {
-  display: flex;
-  flex-wrap: wrap;
+.bh-panel > .bai-home {
+  min-height: 100%;
+}
+/* what the design draws as words is a button here */
+.bai .bai-nav > button {
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  border-bottom-style: solid;
+  background: none;
+  cursor: pointer;
+}
+.bai .bai-nav > .bai-btn {
+  border: var(--edge) solid var(--road-band);
+  background-color: var(--road-band);
+}
+.bai .bai-nav > .bai-btn:hover {
+  background-color: var(--head-line);
+}
+.bai .bai-nav > .bai-btn[aria-disabled='true'] {
+  border-color: var(--head-line);
+  background-color: var(--head-bg);
+}
+/* the design has no way out of its page; here the page lies over the board */
+.bai .bai-nav > .bai-close {
+  align-self: center;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid #eef3ef;
+  justify-content: center;
+  width: var(--size-34);
+  height: var(--size-34);
+  border: 0;
+  border-radius: var(--radius-10);
+  color: var(--head-sub);
 }
-.bh-face {
-  position: relative;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  overflow: hidden;
-  background-color: #d6e3f7;
-}
-
-.bh-face > img {
-  position: absolute;
-  top: -45%;
-  left: -62%;
-  width: 230%;
-  height: 230%;
-}
-
-.bh-title {
-  /* room for the name on one line: with less, the buttons take a line of their own */
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.bh-title h2 {
-  margin: 0;
-  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
-  font-size: 19px;
-  font-weight: 800;
-  line-height: 1.25;
-}
-.bh-title p {
-  margin: 0;
-  color: #5b6b60;
-  font-size: 14px;
-  line-height: 1.45;
-}
-.bh-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.bai .bai-nav > .bai-close:hover {
+  color: var(--head-ink);
 }
 .bh-small {
   display: inline-flex;

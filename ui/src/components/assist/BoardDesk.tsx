@@ -7,6 +7,7 @@ import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { BoardMode, Desk, DeskTeam, HealthConfig } from '../../types/assist';
 import { LineIcon } from '../ui/LineIcon';
+import { Face } from './deskParts';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
 import { clockText, dayText } from './roundText';
@@ -175,7 +176,7 @@ export function greeting(now: Date): string {
 }
 
 /** The server writes a time by its own clock: the person reads theirs. */
-function inOwnTime(line: string, day: Desk['day']): string {
+export function inOwnTime(line: string, day: Desk['day']): string {
   if (day.nextLook && line.startsWith('All quiet.'))
     return `All quiet. Next look at ${clockText(new Date(day.nextLook))}.`;
   if (day.nextFull && line.startsWith('The first full round is '))
@@ -189,115 +190,122 @@ export function ChoseOff({ desk, onSettings }: { desk: Desk; onSettings: () => v
   // the board's own user has no name to say
   if (who === 'user') who = 'Somebody';
   return (
-    <section className="bh-section" data-testid="chose-off">
-      <h3 className="bh-h">{who} chose “Not here”</h3>
+    <div className="bai-stack" data-testid="chose-off">
+      <h2 className="bai-home-h2">{who} chose “Not here”</h2>
       <p>
         Turn it on again in{' '}
-        <button type="button" className="bh-why" onClick={onSettings}>
+        <button type="button" className="bai-link" onClick={onSettings}>
           Settings
         </button>
         .
       </p>
-    </section>
+    </div>
   );
 }
 
-/** Today in its lines, with the greeting before the first of the three; "Not here" says how to turn it on again. */
-export function DayLines({ desk }: { desk: Desk }) {
-  const [first, ...rest] = desk.day.text.map((line) => inOwnTime(line, desk.day));
-  return (
-    <section className="bh-day-lines" data-testid="desk-day">
-      <p className="bh-day-first">
-        {desk.day.greet && `${greeting(new Date())} `}
-        {first}
-      </p>
-      {rest.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-      {desk.mode === 'off' && (
-        <p className="bh-muted">
-          It looks at nothing by itself. “Check the board now” counts once, and changes nothing.
-        </p>
-      )}
-    </section>
-  );
-}
+const FACES: Record<string, NonNullable<Parameters<typeof Face>[0]['team']>> = {
+  'frontend team': 'frontend',
+  'backend team': 'backend',
+  'docs team': 'docs',
+};
 
 function TeamAnswer({ team, onLeave }: { team: DeskTeam; onLeave: () => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <li className="bh-row" data-testid="team-answer">
-      <span className="bh-letter" aria-hidden="true">
-        {team.team.slice(0, 1).toUpperCase()}
-      </span>
-      <div className="bh-words">
-        <p className="bh-name">
-          {team.team} · {clockText(new Date(team.at))} · <TicketPill id={team.ticketId} beforeOpen={onLeave} />
+    <li className="bai-say" data-testid="team-answer">
+      <Face team={FACES[team.team.toLowerCase()] ?? 'outside'} />
+      <div className="bai-grow">
+        <p className="bai-name">
+          {team.team}, {clockText(new Date(team.at))}, <TicketPill id={team.ticketId} beforeOpen={onLeave} />
         </p>
         <p>“{team.answer}”</p>
-        {team.blocked && <p className="bh-wrong">It says it cannot go on.</p>}
+        {team.blocked && <p className="bai-small bai-name">It says it cannot go on.</p>}
         {team.question && (
-          <button type="button" className="bh-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            How I asked
-          </button>
+          <p className="bai-small">
+            <button
+              type="button"
+              className="bai-link"
+              aria-label={`How I asked the ${team.team} about ${team.ticketId}`}
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
+              How I asked
+            </button>
+          </p>
         )}
-        {open && <p className="bh-muted">{team.question}</p>}
+        {open && <p className="bai-small">{team.question}</p>}
       </div>
     </li>
   );
 }
 
+/** Why no team has said anything. */
+function noAnswer(desk: Desk, noAccount: boolean, first: boolean): string {
+  if (desk.mode === 'off') return 'Nothing. It asks nobody while it is off.';
+  if (desk.noTeam) return 'This project has no AI team, so there is nobody to ask.';
+  if (noAccount) return 'Nothing. No team can work without an account.';
+  return first ? 'Nobody was asked yet.' : 'No team was asked in the last day.';
+}
+
 /** "What the teams say": the answers of the last day, or why there is none. */
-export function TeamsSay({ desk, onLeave }: { desk: Desk; onLeave: () => void }) {
-  let none = desk.noTeam
-    ? 'This project has no AI team, so there is nobody to ask.'
-    : 'No team was asked in the last day.';
-  if (desk.mode === 'off') none = 'Nothing. It asks nobody while it is off.';
+export function TeamsSay({
+  desk,
+  noAccount,
+  first,
+  onLeave,
+}: {
+  desk: Desk;
+  /** No account is connected. */
+  noAccount?: boolean;
+  /** The board has had no round yet. */
+  first?: boolean;
+  onLeave: () => void;
+}) {
+  const answers = desk.mode === 'off' || noAccount ? [] : desk.teams;
   return (
-    <section className="bh-card" data-testid="teams-say">
-      <h3 className="bh-h">What the teams say</h3>
-      {desk.teams.length && desk.mode !== 'off' ? (
-        <ul className="bh-rows">
-          {desk.teams.map((team) => (
-            <TeamAnswer key={team.id} team={team} onLeave={onLeave} />
-          ))}
-        </ul>
-      ) : (
-        <p className="bh-muted">{none}</p>
-      )}
+    <section className="bai-card is-says is-paper" data-testid="teams-say">
+      <div className="bai-top">
+        <h2 className="bai-home-h2">What the teams say</h2>
+      </div>
+      <ul className="bai-talk">
+        {answers.map((team) => (
+          <TeamAnswer key={team.id} team={team} onLeave={onLeave} />
+        ))}
+        {!answers.length && <li>{noAnswer(desk, !!noAccount, !!first)}</li>}
+      </ul>
     </section>
   );
 }
 
 /** The field that opens the chat of Board AI with what was typed. */
-export function AskBar({ onAsk }: { onAsk: (text: string) => void }) {
+export function AskBar({ onAsk, off }: { onAsk: (text: string) => void; off?: string }) {
   const [text, setText] = useState('');
-  const [empty, setEmpty] = useState(false);
+  const why = off ?? (text.trim() ? undefined : 'Write a question first');
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setEmpty(!text.trim());
-    if (!text.trim()) return;
+    if (why) return;
     onAsk(text.trim());
     setText('');
   };
   return (
-    <form className="bh-ask" onSubmit={submit}>
-      <label className="bh-h" htmlFor="bh-ask-field">
+    <form className="bai-bar" onSubmit={submit}>
+      <label className="bai-home-h3" htmlFor="bai-ask-field">
         Ask Board AI
       </label>
-      <div className="bh-ask-line">
+      <div className="bai-askbox">
+        <Face />
         <input
-          id="bh-ask-field"
-          className="bh-ask-field"
+          id="bai-ask-field"
+          className="bai-field"
           value={text}
-          placeholder="What is late this week?"
+          placeholder="What should I do first today?"
+          readOnly={!!off}
           onChange={(e) => setText(e.target.value)}
         />
-        <button type="submit" className="bh-btn">
+        <button type="submit" className="bai-btn bai-btn-primary" title={why} aria-disabled={!!why}>
           Ask
         </button>
       </div>
-      {empty && !text.trim() && <output className="bh-small-text">Write a question first</output>}
     </form>
   );
 }

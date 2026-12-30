@@ -62,7 +62,7 @@ function onServer(panel: HealthPanel): string {
 }
 
 /** "Next look at 09:00, next round tomorrow at 08:00.", with only what will happen. */
-function nextText(panel: HealthPanel, now: Date): string {
+export function nextText(panel: HealthPanel, now: Date): string {
   const look = panel.nextLook ? new Date(panel.nextLook) : null;
   const full = panel.nextFull ? new Date(panel.nextFull) : null;
   const round = full ? `next round ${dayText(full, now)} at ${clockText(full)}${onServer(panel)}` : '';
