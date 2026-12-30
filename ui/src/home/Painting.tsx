@@ -2,6 +2,7 @@
 import type { CSSProperties } from 'react';
 import manifest from './assets/paintings/starry-night.json';
 import type { Box } from './layout';
+import { useSized, type Size } from './useSized';
 
 const FILES = import.meta.glob<string>('./assets/paintings/*.webp', { eager: true, query: '?url', import: 'default' });
 const fileOf = (name: string) => FILES[`./assets/paintings/${name}`];
@@ -20,19 +21,41 @@ export function starsOf(box: Box) {
   }));
 }
 
+/** How many of the screen's own pixels one board pixel takes. */
+const pixelsOf = (box: Box) => box.zoom * (window.devicePixelRatio || 1);
+
+/** The pixels the painting takes on the screen: it covers the box, cropped. */
+export function paintSize(box: Box): Size {
+  const painting = manifest.ratios[box.ratio];
+  const k = Math.max(box.width / painting.width, box.height / painting.height) * pixelsOf(box);
+  return { width: Math.ceil(painting.width * k), height: Math.ceil(painting.height * k) };
+}
+
+/** The pixels one strip takes on the screen: a row of frames, each as large as the star is drawn. */
+export function stripSize(box: Box, size: number): Size {
+  const frame = Math.ceil(size * pixelsOf(box));
+  return { width: frame * manifest.loop.frames, height: frame };
+}
+
+function Star({ box, file, left, top, size }: { box: Box } & ReturnType<typeof starsOf>[number]) {
+  const url = useSized(file, stripSize(box, size));
+  const at: CSSProperties = { left, top, width: size, height: size };
+  return (
+    <span className="strip" style={at} aria-hidden="true">
+      {url ? <img alt="" src={url} /> : null}
+    </span>
+  );
+}
+
 /** The painting. It is drawn once; only the strips over it move, each by `transform` in its own clipped box. */
 export function Painting({ box }: { box: Box }) {
+  const url = useSized(fileOf(manifest.ratios[box.ratio].file), paintSize(box));
   return (
     <>
-      <img className="desk-paint" alt="" src={fileOf(manifest.ratios[box.ratio].file)} />
-      {starsOf(box).map((star, i) => {
-        const at: CSSProperties = { left: star.left, top: star.top, width: star.size, height: star.size };
-        return (
-          <span key={`${box.ratio}-${i}`} className="strip" style={at} aria-hidden="true">
-            <img alt="" src={star.file} />
-          </span>
-        );
-      })}
+      <img className="desk-paint" alt="" src={url} />
+      {starsOf(box).map((star, i) => (
+        <Star key={`${box.ratio}-${i}`} box={box} {...star} />
+      ))}
     </>
   );
 }

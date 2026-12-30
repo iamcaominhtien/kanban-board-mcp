@@ -19,20 +19,23 @@ const NAMED_KEYS = new Set(
 const isKey = (key) =>
   typeof key === 'string' && (NAMED_KEYS.has(key) || ([...key].length === 1 && !/\p{Cc}/u.test(key)));
 
-/** A 32-bit top-down BMP of `pixels` (blue, green, red, alpha), which needs no encoding work. */
-function bmp(pixels, width, height) {
+/** The head of a 32-bit top-down BMP of `length` bytes of pixels (blue, green, red, alpha). */
+function bmpHead(width, height, length) {
   const head = Buffer.alloc(54);
   head.write('BM');
-  head.writeUInt32LE(54 + pixels.length, 2);
+  head.writeUInt32LE(54 + length, 2);
   head.writeUInt32LE(54, 10);
   head.writeUInt32LE(40, 14);
   head.writeInt32LE(width, 18);
   head.writeInt32LE(-height, 22);
   head.writeUInt16LE(1, 26);
   head.writeUInt16LE(32, 28);
-  head.writeUInt32LE(pixels.length, 34);
-  return Buffer.concat([head, pixels]);
+  head.writeUInt32LE(length, 34);
+  return head;
 }
+
+/** A 32-bit top-down BMP of `pixels`, which needs no encoding work. */
+const bmp = (pixels, width, height) => Buffer.concat([bmpHead(width, height, pixels.length), pixels]);
 
 const isNumber = (value) => Number.isFinite(value);
 const isRect = (r) => Boolean(r) && [r.x, r.y, r.width, r.height].every(isNumber);
@@ -121,9 +124,12 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
       return;
     }
     const { width, height } = screen.image.getSize();
-    const body = bmp(screen.image.toBitmap(), width, height);
-    res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': body.length });
-    res.end(body);
+    // the head and the pixels are written one after the other: joined, each picture would be copied once more
+    const pixels = screen.image.toBitmap();
+    const head = bmpHead(width, height, pixels.length);
+    res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': head.length + pixels.length });
+    res.write(head);
+    res.end(pixels);
   }
 
   function get(res, path, query) {

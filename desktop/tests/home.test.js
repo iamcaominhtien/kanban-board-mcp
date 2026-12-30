@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
-const { createDesktopHome, matchDisplay, recordFailure, FAILURE_WINDOW_MS, ASK_TIMEOUT_MS, RETRY_MS, ACTIVITY_MS } = require('../home');
+const { createDesktopHome, matchDisplay, recordFailure, FAILURE_WINDOW_MS, ASK_TIMEOUT_MS, RETRY_MS, ACTIVITY_MS, RELEASE_MS } = require('../home');
 
 const display = (id, x, width = 800, height = 600, scaleFactor = 1) => ({
   id,
@@ -61,7 +61,7 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
           attached: false,
           isAttached: () => contents.debugger.attached,
           attach: () => (contents.debugger.attached = true),
-          sendCommand: async (command, params) => contents.focusCommands.push([command, params.enabled]),
+          sendCommand: async (command, params) => contents.focusCommands.push([command, params.enabled ?? params.level]),
         },
         setFrameRate: (rate) => (contents.rate = rate),
         isPainting: () => contents.painting,
@@ -239,6 +239,29 @@ test('pictures of a screen go to the layer, and a click comes back to the page u
   w.bridges[0].on.tap('0,0,800,600', 10, 20);
   assert.deepStrictEqual(win.webContents.input.map((e) => e.type), ['mouseMove', 'mouseDown', 'mouseUp']);
   assert.deepStrictEqual([win.webContents.input[1].x, win.webContents.input[1].y], [10, 20]);
+});
+
+test('a Home nobody has seen for a while lets go of its caches, once, and keeps them when it is seen again', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const contents = w.windows[0].webContents;
+  const area = { x: 0, y: 0, width: 800, height: 560 };
+  const report = (windows) => w.bridges[0].on.windows('0,0,800,600', { area, windows });
+  const released = () => contents.focusCommands.filter(([name]) => name === 'Memory.simulatePressureNotification');
+  report([area]);
+  await w.timers.pass(RELEASE_MS - 1000);
+  report([]);
+  await w.timers.pass(RELEASE_MS);
+  assert.deepStrictEqual(released(), [], 'seen again in time');
+  report([area]);
+  report([area]);
+  await w.timers.pass(RELEASE_MS);
+  assert.deepStrictEqual(released(), [['Memory.simulatePressureNotification', 'critical']]);
+  // the keys still have their outline after the page's debugger was taken for this
+  report([]);
+  w.bridges[0].on.key('0,0,800,600', 'Tab', false);
+  assert.ok(contents.focusCommands.some(([name, enabled]) => name === 'Emulation.setFocusEmulationEnabled' && enabled));
 });
 
 test('a covered, full screen or locked Home stops painting; a paused one once its line is drawn', async () => {

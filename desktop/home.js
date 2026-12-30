@@ -20,6 +20,8 @@ const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 /** How long a page has to draw "Home is paused." before its last picture is taken, and that one to arrive. */
 const SETTLE_MS = 1000;
 const LAST_MS = 300;
+/** How long Home has not been seen before its caches are let go; a window that passes over it costs nothing. */
+const RELEASE_MS = 5000;
 /** How long after painting starts again the page's style is touched, and how long the touch lasts: a few pictures. */
 const TOUCH_MS = 100;
 const TOUCHED_MS = 200;
@@ -113,6 +115,8 @@ function createDesktopHome(deps) {
   // steps that change the wallpaper run one after another
   let queue = Promise.resolve();
   const windows = new Map();
+  // the pages told that they have the focus
+  const focused = new WeakSet();
   // what every window of Home is told, whatever its screen: the Home window reads it too
   const common = createHomeState((state) => {
     for (const entry of windows.values()) entry.state.set(globalPart(state));
@@ -189,6 +193,12 @@ function createDesktopHome(deps) {
     timers.clearTimeout(entry.settle);
     const state = entry.state.get();
     const seen = !screenOff && draws(state);
+    if (seen) {
+      timers.clearTimeout(entry.release);
+      entry.release = null;
+    } else {
+      entry.release ??= timers.setTimeout(() => release(entry), RELEASE_MS);
+    }
     if (seen && !win.webContents.isPainting()) {
       win.webContents.startPainting();
       win.webContents.invalidate();
@@ -201,17 +211,39 @@ function createDesktopHome(deps) {
     }
   }
 
+  /** The page's debugger, attached the first time; `null` while developer tools hold the page. */
+  function debuggerOf(contents) {
+    if (!contents.debugger.isAttached()) {
+      try {
+        contents.debugger.attach();
+      } catch {
+        return null;
+      }
+    }
+    return contents.debugger;
+  }
+
   /**
    * Tells an offscreen page it has the focus: it never gets the system's, and without it nothing shows where Tab is.
+   * With developer tools on the page the keys still arrive, without the outline.
    */
   function emulateFocus(contents) {
-    if (contents.debugger.isAttached()) return;
-    try {
-      contents.debugger.attach();
-    } catch {
-      return; // developer tools hold the page: the keys still arrive, without the outline
-    }
-    contents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    if (focused.has(contents)) return;
+    const tools = debuggerOf(contents);
+    if (!tools) return;
+    focused.add(contents);
+    tools.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  }
+
+  /**
+   * Has a page that nobody sees give back what it can make again: decoded pictures and caches, as when the system
+   * runs short of memory. The page itself stays, so nothing in it is lost.
+   */
+  function release(entry) {
+    if (entry.win.isDestroyed()) return;
+    debuggerOf(entry.win.webContents)
+      ?.sendCommand('Memory.simulatePressureNotification', { level: 'critical' })
+      .catch(() => {});
   }
 
   function createWindow(display) {
@@ -233,7 +265,7 @@ function createDesktopHome(deps) {
         backgroundThrottling: false,
       },
     });
-    const entry = { win, display, painting, key: null, image: null, settle: null };
+    const entry = { win, display, painting, key: null, image: null, settle: null, release: null };
     entry.state = createHomeState((state) => {
       send(win, 'home-state', state);
       pace(entry);
@@ -264,6 +296,7 @@ function createDesktopHome(deps) {
     if (!entry) return;
     windows.delete(id);
     timers.clearTimeout(entry.settle);
+    timers.clearTimeout(entry.release);
     if (!entry.win.isDestroyed()) entry.win.destroy();
   }
 
@@ -658,6 +691,7 @@ module.exports = {
   ASK_TIMEOUT_MS,
   ACTIVITY_MS,
   RETRY_MS,
+  RELEASE_MS,
   TRIES,
   FAILURE_WINDOW_MS,
 };
