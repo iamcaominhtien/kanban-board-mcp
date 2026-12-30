@@ -29,11 +29,15 @@ pub enum Kind {
     Criteria,
     /// Starts a team on it.
     Start,
+    /// A team that was asked says it cannot go on: a person answers it on the ticket.
+    Answer,
+    /// Stops a run that did not answer and lets it go on in the same conversation.
+    Restart,
 }
 
 impl Kind {
-    /// Every kind, in the order the settings show them.
-    pub const ALL: [Self; 10] = [
+    /// Every kind.
+    pub const ALL: [Self; 12] = [
         Self::Tag,
         Self::Link,
         Self::Comment,
@@ -44,6 +48,8 @@ impl Kind {
         Self::Criteria,
         Self::Duplicate,
         Self::Start,
+        Self::Restart,
+        Self::Answer,
     ];
 
     /// The stored word.
@@ -59,6 +65,8 @@ impl Kind {
             Self::Duplicate => "duplicate",
             Self::Criteria => "criteria",
             Self::Start => "start",
+            Self::Answer => "answer",
+            Self::Restart => "restart",
         }
     }
 
@@ -67,9 +75,19 @@ impl Kind {
         Self::ALL.into_iter().find(|kind| kind.word() == word)
     }
 
+    /// Whether the owner sets what Board AI does about it. An answer of a team is always shown.
+    pub fn is_setting(self) -> bool {
+        self != Self::Answer
+    }
+
+    /// Whether it comes from a question to a team and not from a round: no Undo, and no place in the round's limits.
+    pub fn of_a_check_in(self) -> bool {
+        matches!(self, Self::Answer | Self::Restart)
+    }
+
     /// Whether the owner can at most be asked about it: it cannot be set to "Does it".
     pub fn asks_at_most(self) -> bool {
-        matches!(self, Self::DueDate | Self::Assign | Self::Status | Self::Duplicate | Self::Criteria | Self::Start)
+        !matches!(self, Self::Tag | Self::Link | Self::Comment | Self::Priority)
     }
 
     /// Whether a change the AI proposed may be made without a Yes. Every other one is always a suggestion, so a text
@@ -115,6 +133,7 @@ impl Choice {
 pub fn choices(stored: Option<&Value>, chosen: bool) -> BTreeMap<Kind, Choice> {
     Kind::ALL
         .into_iter()
+        .filter(|kind| kind.is_setting())
         .map(|kind| {
             let set = stored.and_then(|may| may.get(kind.word())).and_then(Value::as_str).and_then(Choice::of);
             let mut choice = set.unwrap_or_else(|| Choice::unset(kind));

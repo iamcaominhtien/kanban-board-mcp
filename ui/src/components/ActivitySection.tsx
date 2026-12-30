@@ -263,6 +263,7 @@ function getInitials(name: string): string {
 
 const FIELD_DISPLAY_NAMES: Record<string, string> = {
   reopen: 'Reopened',
+  checkin: 'How it goes',
   reopen_child_ac: 'Acceptance criteria',
   reopen_child_tests: 'Test results',
   pending_set: 'Pending',
@@ -1414,7 +1415,7 @@ export function ActivitySection({
                           key={rowKey}
                           face={faceOf(entry) ?? renderBubble(entry.field)}
                           field={fieldName}
-                          refText={entry.field === 'comment' || entry.field === 'doc_refs' ? undefined : entry.ref}
+                          refText={['comment', 'doc_refs', 'checkin'].includes(entry.field) ? undefined : entry.ref}
                           sentence={sentence}
                           reason={entry.reason}
                           time={isToday ? formatRelative(entry.at) : formatClockTime(entry.at)}

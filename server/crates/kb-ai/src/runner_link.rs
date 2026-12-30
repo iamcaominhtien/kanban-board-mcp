@@ -2,7 +2,7 @@
 //!
 //! With `KANBAN_RUNNER=process` the Claude Code CLIs are started and read by a second process (`runner/main.py`), so
 //! the API's event loop never shares its time with a run's stream. The API queues runs (rows) and sends commands
-//! (cancel, message, answer, wake) through `ai_run_command`; the runner sends every board event back over
+//! (cancel, message, answer, wake, tell_if_live) through `ai_run_command`; the runner sends every board event back over
 //! `POST /internal/ai/events`. With `inprocess` (the tests, a developer's server) `runs` does it all here.
 //!
 //! The runner is the current executable started with `--runner`. `KANBAN_RUNNER` and `KANBAN_IN_RUNNER` are read
@@ -17,7 +17,8 @@ use base64::Engine;
 use kb_base::time;
 use kb_db::database;
 use kb_db::entities::ai_run_command;
-use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, DbErr, EntityTrait};
+use kb_db::sea_orm::sea_query::Expr;
+use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
@@ -53,6 +54,8 @@ pub const RESPAWN_LIMIT: usize = 5;
 /// The window (seconds) in which `RESPAWN_LIMIT` restarts are allowed.
 pub const RESPAWN_WINDOW_S: f64 = 600.0;
 const WATCH_EVERY: Duration = Duration::from_secs(5);
+/// How often a command's row is read while the API waits for the runner.
+const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 struct State {
     proc: Option<Child>,
@@ -299,20 +302,13 @@ pub async fn command(
     payload: Option<&Map<String, Value>>,
     wait: bool,
 ) -> Result<ai_run_command::Model, DbErr> {
-    let session = database::session();
-    let mut row = ai_run_command::new();
-    row.run_id = Set(run_id.to_string());
-    row.command = Set(command_name.to_string());
-    row.payload = Set(kb_base::pyjson::dumps(&Value::Object(payload.cloned().unwrap_or_default())));
-    row.created_at = Set(time::now_iso());
-    let mut row = row.insert(&session).await?;
-    session.commit().await?;
+    let mut row = insert(run_id, command_name, payload, None).await?;
     if !wait {
         return Ok(row);
     }
-    let deadline = Instant::now() + Duration::from_millis(COMMAND_WAIT_MS.load(Ordering::SeqCst));
+    let deadline = Instant::now() + command_wait();
     while Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(LOOK_EVERY).await;
         let session = database::session();
         if let Some(found) = ai_run_command::Entity::find_by_id(row.id).one(&session).await? {
             row = found;
@@ -322,4 +318,106 @@ pub async fn command(
         }
     }
     Ok(row)
+}
+
+fn command_wait() -> Duration {
+    Duration::from_millis(COMMAND_WAIT_MS.load(Ordering::SeqCst))
+}
+
+async fn insert(
+    run_id: &str,
+    command_name: &str,
+    payload: Option<&Map<String, Value>>,
+    expires_at: Option<String>,
+) -> Result<ai_run_command::Model, DbErr> {
+    let session = database::session();
+    let mut row = ai_run_command::new();
+    row.run_id = Set(run_id.to_string());
+    row.command = Set(command_name.to_string());
+    row.payload = Set(kb_base::pyjson::dumps(&Value::Object(payload.cloned().unwrap_or_default())));
+    row.created_at = Set(time::now_iso());
+    row.expires_at = Set(expires_at);
+    let row = row.insert(&session).await?;
+    session.commit().await?;
+    Ok(row)
+}
+
+/// `ai_run_command.result` while the runner carries the command out.
+const TAKING: &str = "doing";
+/// `ai_run_command.result` of a command the API stopped waiting for before the runner came to it.
+const EXPIRED: &str = "expired";
+
+/// Writes `result` over the command's result, only while it is still `from`; whether it did.
+async fn move_result(id: i32, from: Option<&str>, result: &str) -> Result<bool, DbErr> {
+    let session = database::session();
+    let still = match from {
+        Some(from) => ai_run_command::Column::Result.eq(from),
+        None => ai_run_command::Column::Result.is_null(),
+    };
+    let done = ai_run_command::Entity::update_many()
+        .col_expr(ai_run_command::Column::Result, Expr::value(result))
+        .filter(ai_run_command::Column::Id.eq(id))
+        .filter(still)
+        .exec(&session)
+        .await?;
+    session.commit().await?;
+    Ok(done.rows_affected == 1)
+}
+
+/// Sends the runner a command it answers, and waits no longer than the command wait.
+///
+/// The command expires with the wait: a runner that comes to it later drops it without doing anything. Returns the
+/// runner's answer, or `None` when there is none in time.
+///
+/// # Errors
+///
+/// The database could not be read or written.
+pub async fn ask(run_id: &str, command_name: &str, payload: &Map<String, Value>) -> Result<Option<String>, DbErr> {
+    let wait = command_wait();
+    // the computer's own clock: two processes compare it, and a test's clock may be moved in one of them
+    let expires = time::real_epoch() + wait.as_secs_f64();
+    let row = insert(run_id, command_name, Some(payload), Some(format!("{expires:.3}"))).await?;
+    let mut deadline = Instant::now() + wait;
+    let mut taken = false;
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        let session = database::session();
+        let found = ai_run_command::Entity::find_by_id(row.id).one(&session).await?;
+        drop(session);
+        match found.and_then(|f| f.result) {
+            Some(result) if result != TAKING => return Ok(Some(result)),
+            _ if Instant::now() < deadline => {}
+            // nobody has begun: say so, and nobody will
+            _ if !taken && move_result(row.id, None, EXPIRED).await? => return Ok(None),
+            // the runner began just in time: give it the same wait once more to say what came of it
+            _ if !taken => {
+                taken = true;
+                deadline = Instant::now() + wait;
+            }
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// The runner begins a command that expires: `false` when it is too late, and then it must do nothing.
+///
+/// # Errors
+///
+/// The database could not be written.
+pub async fn take_up(row: &ai_run_command::Model) -> Result<bool, DbErr> {
+    let expired =
+        row.expires_at.as_deref().and_then(|at| at.parse::<f64>().ok()).is_some_and(|at| time::real_epoch() > at);
+    if expired {
+        return Ok(false);
+    }
+    move_result(row.id, None, TAKING).await
+}
+
+/// Writes what came of a command the runner took up.
+///
+/// # Errors
+///
+/// The database could not be written.
+pub async fn answer_command(id: i32, result: &str) -> Result<(), DbErr> {
+    move_result(id, Some(TAKING), result).await.map(drop)
 }

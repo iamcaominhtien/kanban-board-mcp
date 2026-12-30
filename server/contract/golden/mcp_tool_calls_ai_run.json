@@ -12,7 +12,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ai_run: 1 validation error for ai_runArguments\naction\n  Input should be 'ask', 'message', 'reply', 'history', 'team', 'runs' or 'report' [type=literal_error, input_value='destroy', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
+        "text": "Error executing tool ai_run: 1 validation error for ai_runArguments\naction\n  Input should be 'ask', 'message', 'reply', 'status', 'history', 'team', 'runs' or 'report' [type=literal_error, input_value='destroy', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
       }
     ],
     "isError": true

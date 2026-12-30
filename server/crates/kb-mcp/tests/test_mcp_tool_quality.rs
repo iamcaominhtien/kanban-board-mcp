@@ -286,7 +286,7 @@ async fn test_schema_enums_match_the_services() {
         assert_eq!(statuses, sorted(&kb_mcp::common::BRANCH_STATUSES));
     }
     if let Some(actions) = enum_set("ai_run", "action") {
-        assert_eq!(actions, sorted(&["ask", "message", "reply", "history", "team", "runs", "report"]));
+        assert_eq!(actions, sorted(&["ask", "message", "reply", "status", "history", "team", "runs", "report"]));
     }
 }
 

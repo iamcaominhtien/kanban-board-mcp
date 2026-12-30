@@ -34,6 +34,7 @@ use serde_json::{Map, Value};
 /// `kb_draw::hooks::CanvasDelivery` is `kb_ai_run::register()`'s (one slot, filled first by the app).
 pub fn register() {
     kb_dbkit::hooks::set_assistant_hook(Box::new(DbHelper));
+    kb_board::hooks::set_comment_hook(Box::new(hooks::Comments));
     assistant::docs::register_handlers();
     kb_docs::hooks::set_assign_hook(Box::new(hooks::Assign));
     kb_docs::hooks::set_docs_ai_hook(Box::new(hooks::Docs));

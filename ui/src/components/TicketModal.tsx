@@ -45,6 +45,7 @@ import { extractError } from '../api/extractError';
 import { keyUsed, sendKeyed } from '../api/requestKey';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { ActivitySection } from './ActivitySection';
+import { HowItGoes } from './assist/HowItGoes';
 import { CommentsSection } from './CommentsSection';
 import { MarkdownEditor } from './MarkdownEditor';
 import { itemFromUpload, usePreview } from './preview/PreviewContext';
@@ -2366,6 +2367,8 @@ function TicketModalInner({
                         <TicketRelease ticket={ticket} onOpen={openRelease} />
                         <ChosenForYou key={ticket.id} ticketId={ticket.id} onOpen={openRelease} />
 
+                        <HowItGoes ticketId={ticket.id} />
+
                         {/* Description */}
                         <div
                           className={styles.descSection}
@@ -2923,6 +2926,7 @@ function TicketModalInner({
                               const saved = await addCommentMutation.mutateAsync({
                                 ticketId: ticket.id,
                                 text: t,
+                                aiIntent: 'work',
                                 author:
                                   assigneeMember && (assigneeMember.kind ?? 'human') === 'human'
                                     ? assigneeMember.name

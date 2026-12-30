@@ -181,6 +181,10 @@ async fn make(kind: Kind, ticket_id: &str, change: &Value) -> Result<Value, ApiE
             }
             done.insert("criterion_ids".into(), Value::Array(ids));
         }
+        Kind::Restart => {
+            runs::restart_run(text(change, "run_id"), &person()).await.map_err(run_refused)?;
+        }
+        Kind::Answer => return Err(ApiError::conflict("The team waits for words: answer it on the ticket.")),
     }
     // how far the Activity of the field had got: Undo keeps what somebody wrote there after this
     if let Some(field) = field_of(kind) {
@@ -204,7 +208,7 @@ fn field_of(kind: Kind) -> Option<&'static str> {
         Kind::DueDate => Some("due_date"),
         Kind::Status | Kind::Duplicate => Some("status"),
         Kind::Assign | Kind::Start => Some("assignee"),
-        Kind::Link | Kind::Comment | Kind::Criteria => None,
+        Kind::Link | Kind::Comment | Kind::Criteria | Kind::Answer | Kind::Restart => None,
     }
 }
 
@@ -466,5 +470,6 @@ async fn take_back(kind: Kind, ticket_id: &str, change: &Value) -> Result<Option
             Ok(None)
         }
         Kind::Criteria => undo_criteria(ticket_id, change).await,
+        Kind::Answer | Kind::Restart => Err(ApiError::conflict("There is nothing to take back.")),
     }
 }

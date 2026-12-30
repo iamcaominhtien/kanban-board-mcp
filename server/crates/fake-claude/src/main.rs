@@ -5,6 +5,7 @@
 //! uncaught exception (a missing `--session-id`, a closed stdin at the sign-in prompt) this program prints one line on
 //! stderr and exits 1, as Python does after its traceback.
 
+mod checkin;
 mod release;
 
 use std::io::{IsTerminal, Read, Write};
@@ -483,6 +484,10 @@ fn main() {
             _ => String::new(),
         }
     };
+    if mode == "quiet" {
+        checkin::turn(&args, &prompt_text, &mut stdin);
+        exit(0);
+    }
     if mode == "too_long" && !prompt_text.contains("hand-over") {
         // the conversation is too long until the board starts a fresh one with a hand-over note
         emit(json!({

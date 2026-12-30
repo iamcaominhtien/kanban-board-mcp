@@ -593,6 +593,27 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.bh-say {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.bh-say-face {
+  flex-shrink: 0;
+}
+.bh-say-words {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+.bh-bubble {
+  padding: 14px 20px;
+  border-radius: 22px;
+  background: #d6e3f7;
+  font-size: 17px;
+}
 .bh-lines {
   margin: 0;
   padding-left: 20px;

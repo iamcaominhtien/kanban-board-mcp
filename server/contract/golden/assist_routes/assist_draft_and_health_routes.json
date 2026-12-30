@@ -204,6 +204,7 @@
       ],
       "schedule": {
         "ai": true,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -217,7 +218,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -321,6 +323,7 @@
       ],
       "schedule": {
         "ai": true,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -334,7 +337,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,
@@ -409,6 +413,7 @@
       "rounds": [],
       "schedule": {
         "ai": false,
+        "ask_teams": false,
         "badge_toast": true,
         "chosen": null,
         "learned": null,
@@ -422,7 +427,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         },
         "days": [
           0,

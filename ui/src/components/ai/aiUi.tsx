@@ -53,8 +53,8 @@ export function GlyphIcon({ glyph, size = 12 }: { glyph: string; size?: number }
 }
 
 /**
- * Square AI avatar with the dark sparkle badge (people stay round). It shows the glyph and colour the member
- * picked; without them it falls back to its provider's look.
+ * Square AI avatar with the dark sparkle badge (people stay round; `round` is for the places where a team speaks).
+ * It shows the glyph and colour the member picked; without them it falls back to its provider's look.
  */
 export function AiAvatar({
   provider: _provider,
@@ -63,6 +63,7 @@ export function AiAvatar({
   size = 36,
   title,
   dim,
+  round,
 }: {
   provider?: AiProvider;
   color?: string | null;
@@ -70,6 +71,8 @@ export function AiAvatar({
   size?: number;
   title?: string;
   dim?: boolean;
+  /** Where a team speaks, its face is round. */
+  round?: boolean;
 }) {
   const look = DEFAULT_LOOK;
   const tint = color || look.color;
@@ -83,7 +86,7 @@ export function AiAvatar({
         display: 'inline-flex',
         width: size,
         height: size,
-        borderRadius: Math.round(size / 4),
+        borderRadius: round ? '50%' : Math.round(size / 4),
         background: `${tint}24`,
         color: tint,
         alignItems: 'center',

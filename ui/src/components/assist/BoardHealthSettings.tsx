@@ -7,7 +7,7 @@ import { LineIcon } from '../ui/LineIcon';
 import { PickButton, type Option } from './PickButton';
 import { READ_ONLY } from './BoardSuggestions';
 import { everyText, fullRoundText, modelText, serverTimeText } from './roundText';
-import { alwaysAsks, KINDS } from './suggestionText';
+import { alwaysAsks, KINDS, RESTART_ROW } from './suggestionText';
 
 const EVERY = [0, 15, 30, 60, 120, 240];
 const MODELS: [HealthConfig['model'], HealthConfig['effort']][] = [
@@ -181,6 +181,7 @@ const CHOICES: [MayChoice, string][] = [
   ['asks', 'Asks me'],
   ['leaves', 'Leaves it'],
 ];
+// said of stopping a team, which is never done by itself
 const NEVER = 'It can ask you, but never does it by itself';
 
 const mayKey = (kind: BoardActionKind): MayKey => (kind === 'due_date' ? 'dueDate' : kind);
@@ -463,6 +464,30 @@ export function RoundSettings({
               onChange={(badgeToast) => void save({ badgeToast })}
             />
           </Setting>
+        </ul>
+      </section>
+      <section className="bh-section" data-testid="team-settings">
+        <h3 className="bh-h">Teams</h3>
+        <ul className="bh-rows">
+          <Setting
+            name="Ask teams that are quiet"
+            what="After 25 minutes, one question. Each is one more turn for the team."
+            more={<span className="bh-plan">Uses your Claude plan</span>}
+          >
+            <Switch
+              on={cfg.askTeams}
+              label="Ask teams that are quiet"
+              onChange={(askTeams) => void save({ askTeams })}
+            />
+          </Setting>
+          <MayRow
+            kind="restart"
+            name={RESTART_ROW}
+            value={cfg.may?.restart ?? 'asks'}
+            off={!canChange}
+            failed={notSaved === 'restart'}
+            onChoose={(restart) => void save({ may: { ...cfg.may, restart } }, { may: { restart } }, 'restart')}
+          />
         </ul>
       </section>
     </>

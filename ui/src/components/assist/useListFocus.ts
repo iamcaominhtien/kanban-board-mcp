@@ -46,7 +46,8 @@ function rowFor(at: HTMLElement): { row: HTMLElement; fromHeading: boolean } | n
 /** Moves or presses for one key; false for a key that is not of the list. */
 function act(cards: HTMLElement, { row, fromHeading }: { row: HTMLElement; fromHeading: boolean }, key: string) {
   const letter = key.toLowerCase();
-  if (LETTERS.has(letter)) row.querySelector<HTMLButtonElement>(`[data-key="${letter}"]`)?.click();
+  // a button that only leads elsewhere is not an answer: its letter does nothing
+  if (LETTERS.has(letter)) row.querySelector<HTMLButtonElement>(`[data-key="${letter}"]:not([data-leads])`)?.click();
   else if (key === 'ArrowDown' && fromHeading) buttonOf(row)?.focus();
   else if (key === 'ArrowDown') step(cards, row, 1);
   else if (key === 'ArrowUp') step(cards, row, -1);

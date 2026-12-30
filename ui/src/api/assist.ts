@@ -8,6 +8,7 @@ import type {
   BoardAction,
   BoardActionKind,
   BoardActions,
+  CheckinLine,
   ChatDetail,
   ChatMessage,
   Chat,
@@ -27,11 +28,22 @@ export const assistKeys = {
   health: (projectId: string) => ['assist', 'health', projectId] as const,
   chips: (projectId: string) => ['assist', 'chips', projectId] as const,
   actions: (projectId: string) => ['assist', 'actions', projectId] as const,
+  checkin: (ticketId: string) => ['assist', 'checkin', ticketId] as const,
   docDrafts: (projectId: string, docId: string) => ['assist', 'doc-drafts', projectId, docId] as const,
   scope: (kind: string, id: string) => ['assist', 'scope', kind, id] as const,
 };
 
 const ACTIVE_MSG = ['queued', 'thinking', 'streaming', 'rate_limited'];
+
+/** "How it goes" on a ticket; the board announces a change, and the time it tells of moves on by itself. */
+export function useCheckinLine(ticketId: string) {
+  return useQuery({
+    queryKey: assistKeys.checkin(ticketId),
+    queryFn: async () => (await client.get<CheckinLine>(`/tickets/${ticketId}/ask-team`)).data,
+    enabled: !!ticketId,
+    refetchInterval: (q) => (q.state.data?.checkin?.state === 'asked' ? 5000 : 30000),
+  });
+}
 
 /** Board AI state for a project: Board AI, features, budget, unseen insights (dock, settings, entry points). */
 export function useAssistState(projectId: string | null | undefined) {
@@ -209,6 +221,8 @@ export const assistApi = {
   /** `confirmed`: the person was asked once more, so a team may start. */
   boardYes: async (id: string, always = false, confirmed = false) =>
     (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always, confirmed })).data,
+  /** "Ask the team": looks and asks at once. */
+  askTeam: async (ticketId: string) => (await client.post(`/tickets/${ticketId}/ask-team`)).data,
   boardNo: async (id: string) => (await client.post<BoardAction>(`/board-ai/actions/${id}/no`)).data,
   /** Takes a change back; `learned` is the kind that went back to "Asks me" by it. */
   boardUndo: async (id: string, confirmed = false) => {

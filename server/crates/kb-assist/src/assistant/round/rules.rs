@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use kb_ai::store::{loads, parse_iso};
 use kb_db::Session;
 use kb_db::entities::{ai_question, ai_run, ai_run_step, member, release, release_ticket, ticket};
-use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Map, Value, json};
 
 use super::config::Config;
@@ -105,7 +105,8 @@ pub async fn load(session: &Session, project_id: &str) -> Result<Facts, DbErr> {
         .into_tuple()
         .all(session)
         .await?;
-    // a step is activity too: ask for the newest one of the runs of tickets in progress only
+    // a step is activity too: ask for the newest one of the runs of tickets in progress only. A line Board AI put into
+    // a run is not: asking a team that hangs does not make it any less stuck
     let busy: HashSet<&str> = tickets.iter().filter(|t| t.status == "in-progress").map(|t| t.id.as_str()).collect();
     let of_busy: Vec<&str> = rows
         .iter()
@@ -119,6 +120,11 @@ pub async fn load(session: &Session, project_id: &str) -> Result<Facts, DbErr> {
             .column(ai_run_step::Column::RunId)
             .column_as(ai_run_step::Column::At.max(), "at")
             .filter(ai_run_step::Column::RunId.is_in(chunk.iter().copied()))
+            .filter(
+                Condition::any()
+                    .add(ai_run_step::Column::Kind.ne("message"))
+                    .add(ai_run_step::Column::Title.not_like(format!("From {BOARD_AI}:%"))),
+            )
             .group_by(ai_run_step::Column::RunId)
             .into_tuple()
             .all(session)
@@ -161,7 +167,14 @@ pub async fn load(session: &Session, project_id: &str) -> Result<Facts, DbErr> {
     Ok(Facts { tickets, members, questions, runs, releasing })
 }
 
-/// The newest moment somebody other than Board AI wrote on the ticket: a change, a comment or a work note.
+/// Whether the entry only says that a team was asked, by whomever, or did not answer: nothing happened by it.
+fn only_asks(entry: &Value) -> bool {
+    entry.get("field").and_then(Value::as_str) == Some("checkin")
+        && matches!(entry.get("to").and_then(Value::as_str), Some("asked" | "no_answer"))
+}
+
+/// The newest moment somebody other than Board AI wrote on the ticket: a change, a comment or a work note. A line
+/// that a team was asked how it goes does not count, whoever asked.
 pub fn written_at(t: &ticket::Model) -> Option<DateTime<Utc>> {
     let mut newest = utc(Some(&t.created_at));
     let mut own: Vec<DateTime<Utc>> = Vec::new();
@@ -169,7 +182,7 @@ pub fn written_at(t: &ticket::Model) -> Option<DateTime<Utc>> {
         let Value::Array(entries) = loads(Some(log), json!([])) else { continue };
         for entry in entries {
             let Some(at) = utc(entry.get("at").and_then(Value::as_str)) else { continue };
-            if entry.get(who).and_then(Value::as_str) == Some(BOARD_AI) {
+            if only_asks(&entry) || entry.get(who).and_then(Value::as_str) == Some(BOARD_AI) {
                 own.push(at);
             } else {
                 newest = newest.max(Some(at));

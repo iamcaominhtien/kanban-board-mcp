@@ -2359,6 +2359,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -2373,7 +2374,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "sent": {}
@@ -2449,6 +2451,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -2463,7 +2466,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "sent": {}
@@ -2701,6 +2705,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -2715,7 +2720,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "sent": {}
@@ -5877,6 +5883,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -5891,7 +5898,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "rounds": [],
@@ -5968,6 +5976,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -5982,7 +5991,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "rounds": [],
@@ -6374,6 +6384,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -6388,7 +6399,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "rounds": [],
@@ -6646,6 +6658,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -6660,7 +6673,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "rounds": [],
@@ -6950,6 +6964,7 @@
        "badge_toast": true,
        "every_minutes": 60,
        "ai": false,
+       "ask_teams": false,
        "model": "haiku",
        "effort": "low",
        "chosen": null,
@@ -6964,7 +6979,8 @@
         "status": "asks",
         "duplicate": "asks",
         "criteria": "asks",
-        "start": "asks"
+        "start": "asks",
+        "restart": "asks"
        }
       },
       "rounds": [],
@@ -11665,6 +11681,7 @@
         "badge_toast": true,
         "every_minutes": 60,
         "ai": true,
+        "ask_teams": false,
         "model": "haiku",
         "effort": "low",
         "chosen": null,
@@ -11679,7 +11696,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         }
        },
        "rounds": [
@@ -11841,6 +11859,7 @@
         "badge_toast": true,
         "every_minutes": 60,
         "ai": true,
+        "ask_teams": false,
         "model": "haiku",
         "effort": "low",
         "chosen": null,
@@ -11855,7 +11874,8 @@
          "status": "asks",
          "duplicate": "asks",
          "criteria": "asks",
-         "start": "asks"
+         "start": "asks",
+         "restart": "asks"
         }
        },
        "rounds": [
