@@ -120,7 +120,7 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
               onClick={() => {
                 setSteppedMark(undefined);
                 setTab(t.id);
-                if (t.id === 'now') setTeamId(null);
+                if (t.id === 'now' || t.id === 'log') setTeamId(null);
                 // leaving Flow forgets the request it was opened with: the tab opens on its default next time
                 if (t.id !== 'flow') setFlowLink(null);
               }}
@@ -149,6 +149,7 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
         </div>
       </div>
 
+      {tab === 'log' ? <LogTab key={projectId} projectId={projectId} onOpenTicket={onOpenTicket} /> : null}
       {tab === 'flow' ? (
         <FlowTab
           key={flowLink?.key ?? 0}
@@ -183,8 +184,6 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
         <div style={{ padding: '4px 0 24px', maxWidth: 920 }} data-testid="at-memory">
           <KnowledgeSection projectId={projectId} initialTab="memory" />
         </div>
-      ) : tab === 'log' ? (
-        <LogTab projectId={projectId} onOpenTicket={onOpenTicket} />
       ) : teamId ? (
         <TeamPage
           projectId={projectId}
@@ -195,7 +194,7 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
           onOpenResources={actions.onOpenResources}
         />
       ) : (
-        <NowTab projectId={projectId} actions={actions} />
+        tab !== 'log' && <NowTab projectId={projectId} actions={actions} />
       )}
     </div>
   );

@@ -7,6 +7,7 @@ export type Ending = 'done' | 'refused' | 'failed' | 'undone' | 'at_work';
 
 export interface LogEntry {
   id: string;
+  projectId?: string;
   seq: number;
   memberId: string | null;
   memberName: string;
@@ -25,6 +26,10 @@ export interface LogEntry {
 
 export interface OneEntry extends LogEntry {
   actionId?: string;
+  /** The team of the entry was removed. */
+  memberGone?: boolean;
+  /** The ticket of the entry is not there any more. */
+  ticketGone?: boolean;
   canUndo?: boolean;
   undoWhy?: 'no_right' | 'already_undone' | null;
 }

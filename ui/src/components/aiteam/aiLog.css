@@ -164,6 +164,7 @@
   border: 1px solid #eadfbc;
   border-radius: 22px;
   background: #fff;
+  animation: lg-open 240ms ease-out;
   width: 100%;
 }
 .lg-card-head {
@@ -172,10 +173,14 @@
   align-items: flex-start;
   gap: 14px;
 }
-.lg-ended {
-  margin: 0;
-  color: #45506b;
-  font-size: 14px;
+.lg-old,
+.lg-new {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #e6d9ae;
+}
+.lg-new {
+  background: #cfe4cb;
 }
 .lg-facts {
   margin: 0;
@@ -274,9 +279,6 @@
   border-radius: 8px;
   background: #efe3bc;
 }
-.lg-card {
-  animation: lg-open 240ms ease-out;
-}
 @keyframes lg-open {
   from {
     opacity: 0;
@@ -301,15 +303,12 @@
   }
 }
 @container (max-width: 450px) {
-  .lg-card {
-    padding: 14px;
-  }
   .lg-card-head .lg-h3 {
     flex-basis: 100%;
   }
   .lg-facts > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 8px;
   }
   .lg-filters,
   .lg-main,

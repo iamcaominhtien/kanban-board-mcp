@@ -4,12 +4,21 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLogEntry, type LogEntry, type OneEntry } from '../../api/aiLog';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
+import { personName } from '../assist/suggestionText';
+import { keptText, type Taken } from '../assist/useSuggestionAnswers';
 import { FocusButton } from './FocusButton';
 import { openRun } from './runLink';
-import { ENDING_WORDS, changeOf, fieldWords, sentenceOf } from './logWords';
+import { changeOf, fieldWords, gap, sentenceOf } from './logWords';
 import { clockTime, dayName, LogFace, Skeleton } from './logParts';
 
 const RIGHT = 'You can read this project, not change it.';
+/** The kinds Board AI may carry out by itself, as "You allow …" names them. */
+const ALLOWED: Record<string, string> = {
+  board_ai_tag: 'tags',
+  board_ai_link: 'links',
+  board_ai_comment: 'comments',
+  board_ai_priority: 'changes of priority',
+};
 /** What the server answers when an Undo would stop a team and the person was not asked. */
 const ASK_FIRST = 'A team is at work.';
 const ARROWS: Record<string, string> = {
@@ -23,6 +32,9 @@ interface Props {
   entry: LogEntry;
   you: string;
   offline: boolean;
+  /** What the last Undo came to; the list keeps it, so that it outlasts the card. */
+  said?: Said;
+  onSaid: (said: Said) => void;
   onClose: () => void;
   onOpenTicket: (ticketId: string) => void;
   /** After an Undo, so that the list shows how the entry ended. */
@@ -31,6 +43,15 @@ interface Props {
 
 type Fact = [string, React.ReactNode];
 
+/** The old and the new value of a short field. */
+function Change({ field, old, next }: { field: string; old: string; next: string }) {
+  return (
+    <span className="lg-change">
+      {field}: <span className="lg-old">{old}</span> → <span className="lg-new">{next}</span>
+    </span>
+  );
+}
+
 /** The fields of a change: old → new for a short one, "written" for a text. */
 function changedFacts(entry: LogEntry): Fact[] {
   const change = changeOf(entry);
@@ -38,8 +59,12 @@ function changedFacts(entry: LogEntry): Fact[] {
   if (ARROWS[field]) {
     const old = fieldWords(entry.detail.oldName ?? change.old);
     const next = fieldWords(entry.detail.newName ?? change.new);
-    return [['What changed', `${ARROWS[field]}: ${old} → ${next}`]];
+    return [['What changed', <Change key="change" field={ARROWS[field]} old={old} next={next} />]];
   }
+  const link = change.link as { ticketId?: string } | undefined;
+  if (link?.ticketId) return [['What changed', <Change key="change" field="Links" old="None" next={link.ticketId} />]];
+  if (typeof change.duplicateOf === 'string')
+    return [['What changed', `Closed as a duplicate of ${change.duplicateOf}`]];
   if (typeof change.tag === 'string') return [['What changed', `Tags: added ${change.tag}`]];
   if (typeof change.comment === 'string') return [['What changed', 'A comment was written.']];
   if (Array.isArray(change.criteria)) return [['What changed', 'The criteria were written.']];
@@ -52,12 +77,17 @@ function changedFacts(entry: LogEntry): Fact[] {
 
 function whoDecided(entry: LogEntry, you: string): string | null {
   if (!entry.action.startsWith('board_ai_')) return null;
-  if (entry.result === 'done') return 'By itself. You allow this kind of change in Settings.';
+  if (entry.result === 'done') {
+    const kind = ALLOWED[entry.action] ?? 'this kind of change';
+    return `By itself. You allow ${kind} in the settings of Board health.`;
+  }
   if (!entry.onBehalfOf) return null;
   return `${entry.onBehalfOf === you ? 'You' : entry.onBehalfOf}, at ${clockTime(entry.createdAt)}.`;
 }
 
 function howMade(entry: LogEntry): string | null {
+  // on a run, `by` is who stopped or restarted it
+  if (!entry.action.startsWith('board_ai_')) return null;
   if (entry.detail.by === 'ai') return 'AI found it, and the board checked it.';
   return entry.detail.by ? 'The board counted it, without AI.' : null;
 }
@@ -83,20 +113,31 @@ function saidFacts(entry: LogEntry): Fact[] {
   ]);
 }
 
+/** For whom: not on a change of Board AI, where "Who decided" says it. */
+function forWhom(entry: LogEntry, you: string): string | null {
+  if (entry.action.startsWith('board_ai_') || !entry.onBehalfOf) return null;
+  const name = entry.onBehalfOf === 'board' ? 'The board' : personName(entry.onBehalfOf, you);
+  if (entry.action !== 'run_queued') return `${name}.`;
+  return `${name}. ${name} started it at ${clockTime(entry.createdAt)}.`;
+}
+
 function decidedFacts(entry: LogEntry, you: string): Fact[] {
   return present([
     ['Who decided', whoDecided(entry, you)],
     ['How', howMade(entry)],
-    ['For', entry.onBehalfOf ? `${entry.onBehalfOf === you ? 'You' : entry.onBehalfOf}.` : null],
+    ['For', forWhom(entry, you)],
   ]);
 }
 
 function ticketsOf(entry: LogEntry): string[] {
   const link = changeOf(entry).link as { ticketId?: string } | undefined;
-  return [entry.target, link?.ticketId].filter((id): id is string => !!id && /^[A-Z][A-Z0-9]*-\d+$/.test(id));
+  const { duplicateOf } = changeOf(entry);
+  return [entry.target, link?.ticketId, duplicateOf].filter(
+    (id): id is string => typeof id === 'string' && /^[A-Z][A-Z0-9]*-\d+$/.test(id),
+  );
 }
 
-function factsOf(entry: LogEntry, you: string, onOpenTicket: (id: string) => void): Fact[] {
+function factsOf(entry: OneEntry, you: string, onOpenTicket: (id: string) => void): Fact[] {
   const facts: Fact[] = [...saidFacts(entry), ...changedFacts(entry), ...decidedFacts(entry, you)];
   if (entry.runId) {
     const run = entry.runId;
@@ -107,10 +148,13 @@ function factsOf(entry: LogEntry, you: string, onOpenTicket: (id: string) => voi
       </button>,
     ]);
   }
-  const tickets = ticketsOf(entry);
+  if (entry.memberGone) facts.push(['Who', 'This member is not in the project any more. The name stays here.']);
+  const gone = entry.ticketGone ? entry.target : null;
+  if (gone) facts.push(['Ticket', `${gone} is not there any more. Its key stays here.`]);
+  const tickets = ticketsOf(entry).filter((id) => id !== gone);
   if (tickets.length) {
     facts.push([
-      'Ticket',
+      gone ? 'Other ticket' : 'Ticket',
       tickets.map((id) => (
         <button key={id} type="button" className="lg-link" onClick={() => onOpenTicket(id)}>
           {id}
@@ -139,35 +183,46 @@ function Facts({ list }: { list: Fact[] }) {
   );
 }
 
-/** What the server answered to an Undo that was not made. */
-function refusal(err: unknown): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-  if (detail && typeof detail === 'object') {
-    const { reason, by } = detail as { reason?: string; by?: string };
-    if (reason === 'changed') return `Changed by ${by ?? 'somebody'} since. Nothing was changed.`;
-    if (reason === 'already') return 'Already undone. Nothing was changed.';
-  }
-  return 'Couldn’t undo this. Nothing was changed.';
+/** What the last Undo of an entry came to. */
+export interface Said {
+  text: string;
+  bad: boolean;
+  /** The change stays: Undo is not offered again. */
+  kept?: boolean;
 }
 
-function useUndo(actionId: string | undefined, entryId: string, onChanged: () => void) {
+/** What the server answered to an Undo that was not made. */
+function refusal(err: unknown): Said {
+  const response = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response;
+  const detail = response?.data?.detail;
+  if (detail && typeof detail === 'object' && (detail as Taken).reason) {
+    return { text: keptText(detail as Taken), bad: true, kept: true };
+  }
+  const status = response?.status ?? 0;
+  if (status >= 400 && status < 500) {
+    const why = extractError(err).replace(/\.$/, '');
+    return { text: `The board says no: ${why}. Nothing was changed.`, bad: true };
+  }
+  return { text: 'Couldn’t undo this. Nothing was changed.', bad: true };
+}
+
+function useUndo(actionId: string | undefined, entryId: string, onSaid: (said: Said) => void, onChanged: () => void) {
   const qc = useQueryClient();
   const [ask, setAsk] = useState(false);
-  const [line, setLine] = useState<{ text: string; bad: boolean } | null>(null);
   const run = useMutation({
     mutationFn: (confirmed: boolean) => assistApi.boardUndo(actionId ?? '', confirmed),
     onSuccess: () => {
-      setLine({ text: 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.', bad: false });
+      onSaid({ text: 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.', bad: false });
       void qc.invalidateQueries({ queryKey: ['ailog', 'entry', entryId] });
       onChanged();
     },
     onError: (err) => {
       if (extractError(err).startsWith(ASK_FIRST)) return setAsk(true);
-      setLine({ text: refusal(err), bad: true });
+      onSaid(refusal(err));
       void qc.invalidateQueries({ queryKey: ['ailog', 'entry', entryId] });
     },
   });
-  return { ask, setAsk, line, run };
+  return { ask, setAsk, run };
 }
 
 function AroundIt({ entry, around, you }: { entry: LogEntry; around: LogEntry[]; you: string }) {
@@ -207,10 +262,10 @@ function Answer({ text, bad }: { text: string; bad: boolean }) {
 }
 
 /** The open entry, in the place of its line. */
-export function LogEntryCard({ entry, you, offline, onClose, onOpenTicket, onChanged }: Props) {
+export function LogEntryCard({ entry, you, offline, said, onSaid, onClose, onOpenTicket, onChanged }: Props) {
   const query = useLogEntry(entry.id);
   const full: OneEntry = query.data?.entry ?? entry;
-  const { ask, setAsk, line, run } = useUndo(full.actionId, entry.id, onChanged);
+  const { ask, setAsk, run } = useUndo(full.actionId, entry.id, onSaid, onChanged);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
@@ -221,8 +276,9 @@ export function LogEntryCard({ entry, you, offline, onClose, onOpenTicket, onCha
     card?.addEventListener('keydown', onKey);
     return () => card?.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const { who, did, face } = sentenceOf(full, you);
-  const undoable = full.actionId && full.undoWhy !== 'already_undone';
+  const words = sentenceOf(full, you);
+  const { who, did, face } = words;
+  const undoable = full.actionId && full.undoWhy !== 'already_undone' && !said?.kept;
   const undoRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   // once the answer is there the focus goes to "Undo" when it can be pressed, else to "Close"
@@ -242,7 +298,9 @@ export function LogEntryCard({ entry, you, offline, onClose, onOpenTicket, onCha
         <span className="lg-time">{clockTime(full.createdAt)}</span>
         <LogFace face={face} who={who} />
         <h3 className="lg-h3">
-          {who} {did}
+          {who}
+          {gap(words)}
+          {did}
         </h3>
         <span className="lg-row">
           {undoable ? (
@@ -262,10 +320,9 @@ export function LogEntryCard({ entry, you, offline, onClose, onOpenTicket, onCha
           </button>
         </span>
       </div>
-      <p className="lg-ended">{ENDING_WORDS[full.ending]}</p>
       <Facts list={factsOf(full, you, onOpenTicket)} />
       {full.undoWhy === 'no_right' ? <p className="lg-line">{RIGHT}</p> : null}
-      {line ? <Answer {...line} /> : null}
+      {said ? <Answer text={said.text} bad={said.bad} /> : null}
       {ask ? (
         <fieldset className="lg-ask">
           <legend>Undo, and stop the team?</legend>

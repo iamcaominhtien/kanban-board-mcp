@@ -68,6 +68,8 @@ function serve(state: Server) {
 }
 
 const openTicket = vi.fn();
+/** `CONFIRM_STOP` of the server (kb-assist, api/board_ai.rs). */
+const CONFIRM_STOP = 'A team is at work. It stops only after you were asked once more. Send "confirmed".';
 
 function mount(state: Server) {
   serve(state);
@@ -159,8 +161,8 @@ describe('the Log tab', () => {
     fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
     const open = within(card());
     expect(open.getByText('Nobody waits for it.')).toBeTruthy();
-    expect(open.getByText('Priority: Critical → Low')).toBeTruthy();
-    expect(open.getByText('By itself. You allow this kind of change in Settings.')).toBeTruthy();
+    expect(card().querySelector('.lg-change')?.textContent).toBe('Priority: Critical → Low');
+    expect(open.getByText('By itself. You allow changes of priority in the settings of Board health.')).toBeTruthy();
     expect(open.getByText('AI found it, and the board checked it.')).toBeTruthy();
     const names = Array.from(card().querySelectorAll('dt'), (dt) => dt.textContent);
     expect(names).toEqual(['Why', 'What changed', 'Who decided', 'How', 'Ticket']);
@@ -188,7 +190,7 @@ describe('the Log tab', () => {
 
   it('asks before an Undo stops a team, and only then stops it', async () => {
     http.post
-      .mockRejectedValueOnce({ response: { status: 409, data: { detail: 'A team is at work. Confirm to stop.' } } })
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: CONFIRM_STOP } } })
       .mockResolvedValueOnce({ data: {} });
     mount({ entries: [priority], full: priority });
     fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
@@ -242,5 +244,70 @@ describe('the Log tab', () => {
     const older = screen.getByRole('button', { name: 'Show older' });
     expect([older.getAttribute('aria-disabled'), older.title]).toEqual(['true', 'Not connected']);
     fireEvent(window, new Event('online'));
+  });
+
+  it('keeps what an Undo answered when the list gets the new entry of the Undo', async () => {
+    const state = { entries: [priority], full: priority };
+    http.post.mockImplementation(() => {
+      state.entries = [entry(6, { action: 'board_ai_priority', result: 'undone' }), priority];
+      return Promise.resolve({ data: {} });
+    });
+    mount(state);
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getAllByTestId('log-line')).toHaveLength(1));
+    expect(within(card()).getByText('Put back.', { exact: false })).toBeTruthy();
+  });
+
+  it('says why an Undo was refused, and does not offer it again', async () => {
+    http.post.mockRejectedValue({ response: { status: 409, data: { detail: { reason: 'answered' } } } });
+    mount({ entries: [priority], full: priority });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Somebody answered this comment, so it stays.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('passes on the words of a refusal it has no sentence for', async () => {
+    const detail = 'KAN-5 is in a release that is approved.';
+    http.post.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { detail } } });
+    mount({ entries: [priority], full: priority });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(
+      await screen.findByText('The board says no: KAN-5 is in a release that is approved.', { exact: false }),
+    ).toBeTruthy();
+  });
+
+  it('shows no "How" on a run that somebody stopped', async () => {
+    const stopped = entry(2, { action: 'run_cancelled', detail: { by: 'user', reason: 'Stopped.' } });
+    mount({ entries: [stopped] });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    expect(within(card()).queryByText('How')).toBeNull();
+  });
+
+  it('shows a link that was made as what changed', async () => {
+    const link = { ...priority, action: 'board_ai_link', detail: { change: { link: { ticketId: 'KAN-8' } } } };
+    mount({ entries: [link], full: link });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    expect(card().querySelector('.lg-change')?.textContent).toBe('Links: None → KAN-8');
+    expect(within(card()).getByRole('button', { name: 'KAN-8' })).toBeTruthy();
+  });
+
+  it('keeps the key of a ticket that is gone, without a link to it', async () => {
+    const gone = { ...priority, ticketGone: true, memberGone: true };
+    mount({ entries: [gone], full: gone });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    expect(await screen.findByText('KAN-5 is not there any more. Its key stays here.')).toBeTruthy();
+    expect(screen.getByText('This member is not in the project any more. The name stays here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'KAN-5' })).toBeNull();
+  });
+
+  it('does not show the entry of another project that its address names', async () => {
+    window.history.replaceState(null, '', '/?proj=p1&aiteam=log&entry=aud_9');
+    mount({ entries: [entry(1)], full: entry(9, { projectId: 'p2' }) });
+    await screen.findAllByTestId('log-line');
+    await waitFor(() => expect(http.get).toHaveBeenCalledWith('/ai/log/aud_9'));
+    expect(screen.queryByTestId('log-entry')).toBeNull();
   });
 });

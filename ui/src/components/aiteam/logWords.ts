@@ -3,6 +3,7 @@
  * reads this file and finds each name). An action without a sentence shows its stored name.
  */
 import type { Ending, LogEntry } from '../../api/aiLog';
+import { personName } from '../assist/suggestionText';
 
 export interface Words {
   /** Who it is about, as the line says it. */
@@ -81,10 +82,11 @@ function boardVerbs(entry: LogEntry, key: string): { past: string; wish: string 
   }
 }
 
-/** "You" for the person who reads. */
+/** "You" for the person who reads; the board itself and an unnamed person in words. */
 function person(name: string | null, you: string): string {
   if (!name) return 'Somebody';
-  return name === you ? 'You' : name;
+  if (name === 'board' || name === 'System') return BOARD;
+  return personName(name, you);
 }
 
 function boardWords(entry: LogEntry, you: string): Words {
@@ -109,6 +111,12 @@ interface Ctx {
   on: string;
 }
 
+/** The person in the middle of a sentence. */
+function asked(c: Ctx): string {
+  if (c.by === 'You') return 'you';
+  return c.by === BOARD ? 'the board' : c.by;
+}
+
 const team = (c: Ctx, did: string): Words => ({ who: c.team, did, face: 'team' });
 const by = (c: Ctx, did: string): Words => ({ who: c.by, did, face: 'person' });
 const board = (did: string): Words => ({ who: BOARD, did, face: 'board' });
@@ -124,18 +132,20 @@ const SENTENCES: Record<string, (c: Ctx) => Words> = {
   project_resumed: (c) => by(c, 'let the AI of this project go on'),
   account_signin: (c) => by(c, `signed in to the AI account ${text(c.entry.detail.account)}`),
   ticket_edited_during_run: (c) => by(c, `changed ${text(c.entry.detail.what)}${c.on} while ${c.team} worked on it`),
-  ask_person: (c) => team(c, `asked ${person(c.entry.onBehalfOf, c.you) === 'You' ? 'you' : c.by} a question${c.on}`),
+  ask_person: (c) => team(c, `asked ${asked(c)} a question${c.on}`),
   answer_question: (c) => ({
     who: person(c.entry.memberName, c.you),
     did: `answered a question${c.on}`,
     face: 'person',
   }),
   run_queued: (c) => team(c, `started a run${c.on}`),
-  run_restarted: (c) =>
-    c.entry.memberName === 'System'
-      ? board(`started the run of ${c.team}${c.on} again`)
-      : { who: person(c.entry.memberName, c.you), did: `started the run of ${c.team}${c.on} again`, face: 'person' },
-  run_stopped_memory: (c) => board(`stopped the run of ${c.team}${c.on}: out of memory`),
+  // the writer of these two keeps who did it as the name; the team is not in the entry
+  run_restarted: (c) => ({
+    who: person(c.entry.memberName, c.you),
+    did: `started the run${c.on} again`,
+    face: c.entry.memberName === 'System' ? 'board' : 'person',
+  }),
+  run_stopped_memory: (c) => board(`stopped the run${c.on}: out of memory`),
   run_finished: (c) => team(c, `finished a run${c.on}`),
   run_failed: (c) => team(c, `failed a run${c.on}`),
   run_cancelled: (c) => team(c, `had its run${c.on} stopped`),
@@ -163,7 +173,13 @@ export function sentenceOf(entry: LogEntry, you: string): Words {
   };
   const make = Object.prototype.hasOwnProperty.call(SENTENCES, entry.action) ? SENTENCES[entry.action] : null;
   if (make) return make(c);
-  return { who: name, did: `: ${entry.action}${entry.target ? `, ${entry.target}` : ''}`, face: 'team' };
+  const about = entry.target ? `, ${entry.target}` : '';
+  return { who: name, did: `: ${entry.action}${about}`, face: 'team' };
+}
+
+/** What stands between the name and what follows it: nothing before a colon. */
+export function gap({ did }: Words): string {
+  return did.startsWith(':') ? '' : ' ';
 }
 
 /** Which groups the "What" filter offers. */

@@ -4,8 +4,8 @@ import { useAiTeams } from '../../api/ai';
 import { useLogEntry, useLogHead, useLogPages, type LogCounts, type LogEntry, type LogFilters } from '../../api/aiLog';
 import { useOnline } from '../../hooks/useOnline';
 import { FocusButton } from './FocusButton';
-import { LogEntryCard } from './LogEntryCard';
-import { ENDING_WORDS, WHAT, sentenceOf } from './logWords';
+import { LogEntryCard, type Said } from './LogEntryCard';
+import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
 import { DAYS, WHOLE_KEY, dayValue, daysOf, rangeOf, readLogState, syncLogAddress, type Days } from './logAddress';
 import { clockTime, dayName, LogFace, Skeleton } from './logParts';
 import './aiLog.css';
@@ -22,6 +22,12 @@ const NOT_HERE =
 const OFFLINE = 'Not connected';
 
 const count = (n: number) => n.toLocaleString('en-US');
+
+/** The button for what came meanwhile. One page is asked, so a full one says no number. */
+function newWords(waiting: number): string {
+  if (waiting === 1) return 'Show 1 new entry';
+  return waiting >= 50 ? 'Show new entries' : `Show ${waiting} new entries`;
+}
 
 function countWords(c: LogCounts): string {
   const parts: [number, string][] = [
@@ -197,7 +203,8 @@ function Filters({ projectId, filters, onFilters, counts, loading, off }: Filter
 }
 
 function Line({ entry, you, onOpen }: { entry: LogEntry; you: string; onOpen: () => void }) {
-  const { who, did, face } = sentenceOf(entry, you);
+  const words = sentenceOf(entry, you);
+  const { who, did, face } = words;
   return (
     <button
       type="button"
@@ -210,7 +217,9 @@ function Line({ entry, you, onOpen }: { entry: LogEntry; you: string; onOpen: ()
       <span className="lg-time">{clockTime(entry.createdAt)}</span>
       <LogFace face={face} who={who} />
       <span className="lg-words">
-        <b>{who}</b> {did}
+        <b>{who}</b>
+        {gap(words)}
+        {did}
       </span>
       <span className="lg-end">{ENDING_WORDS[entry.ending]} ›</span>
     </button>
@@ -287,10 +296,43 @@ function Older({ pages, filtered, off, onOlder }: OlderProps) {
   );
 }
 
+interface ElsewhereProps {
+  projectId: string;
+  id: string;
+  render: (entry: LogEntry) => React.ReactNode;
+}
+
 /** The entry of the address when it is not on the loaded pages. */
-function OpenElsewhere({ id, render }: { id: string; render: (entry: LogEntry) => React.ReactNode }) {
+function OpenElsewhere({ projectId, id, render }: ElsewhereProps) {
   const query = useLogEntry(id);
-  return query.data ? <>{render(query.data.entry)}</> : null;
+  const entry = query.data?.entry;
+  // an address may name the entry of another project
+  if (!entry || (entry.projectId && entry.projectId !== projectId)) return null;
+  return <>{render(entry)}</>;
+}
+
+interface DaysProps {
+  entries: LogEntry[];
+  you: string;
+  open: string | null;
+  onOpen: (id: string) => void;
+  card: (entry: LogEntry) => React.ReactNode;
+}
+
+/** The entries under the names of their days; the open one as its card. */
+function DayList({ entries, you, open, onOpen, card }: DaysProps) {
+  return byDay(entries).map(([name, list]) => (
+    <section key={name}>
+      <h2 className="lg-h2">{name}</h2>
+      <ul className="lg-lines">
+        {list.map((entry) => (
+          <li key={entry.id}>
+            {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
 }
 
 /** The tab: filters, the days, their entries and what the log does not hold. */
@@ -309,6 +351,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   const waiting = pages.data ? (head.data?.entries ?? []).filter((e) => e.seq > top).length : 0;
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
+  const [said, setSaid] = useState<Record<string, Said>>({});
   // an entry asked for by its address may be older than the pages loaded
   const elsewhere = open && pages.data && !entries.some((e) => e.id === open) ? open : null;
   const reload = () => {
@@ -339,6 +382,8 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       entry={entry}
       you={you}
       offline={!online}
+      said={said[entry.id]}
+      onSaid={(answer) => setSaid((before) => ({ ...before, [entry.id]: answer }))}
       onClose={() => {
         closed.current = entry.id;
         setOpen(null);
@@ -376,10 +421,10 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
               title={online ? undefined : OFFLINE}
               onClick={() => online && reload()}
             >
-              {waiting === 1 ? 'Show 1 new entry' : `Show ${waiting} new entries`}
+              {newWords(waiting)}
             </button>
           ) : null}
-          {elsewhere ? <OpenElsewhere id={elsewhere} render={card} /> : null}
+          {elsewhere ? <OpenElsewhere projectId={projectId} id={elsewhere} render={card} /> : null}
           {pages.isLoading ? (
             <div aria-busy="true">
               <p className="lg-muted">Loading</p>
@@ -395,22 +440,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
             </p>
           ) : null}
           {pages.data && entries.length === 0 ? <Empty filtered={filtered} onClear={() => setFilters({})} /> : null}
-          {byDay(entries).map(([name, list]) => (
-            <section key={`${name}-${list[0].id}`}>
-              <h2 className="lg-h2">{name}</h2>
-              <ul className="lg-lines">
-                {list.map((entry) => (
-                  <li key={entry.id}>
-                    {entry.id === open ? (
-                      card(entry)
-                    ) : (
-                      <Line entry={entry} you={you} onOpen={() => setOpen(entry.id)} />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} />
           {entries.length > 0 ? <Older pages={pages} filtered={filtered} off={!online} onOlder={older} /> : null}
         </div>
         <aside className="lg-side">
