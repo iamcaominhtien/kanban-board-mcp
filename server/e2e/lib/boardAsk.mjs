@@ -189,4 +189,16 @@ export async function boardAskSteps(s, { ids, api, base }) {
     });
     if (moved.length) throw new Error('the page around the log moved: ' + moved.join(', '));
   });
+
+  await s.step('"Try again" on a failed answer shows the wait at once', async () => {
+    s.server.fake({ FAKE_CLAUDE_MODE: 'fail' });
+    await ask('What is late?');
+    const failed = dock().getByTestId('answer-error').last();
+    await failed.waitFor({ timeout: 40000 });
+    // slow enough that the wait is still there when it is looked for
+    s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_WAIT: '3' });
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await dock().getByTestId('answer-thinking').waitFor({ timeout: 2000 });
+    await dock().getByTestId('answer-thinking').waitFor({ state: 'detached', timeout: 40000 });
+  });
 }

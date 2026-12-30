@@ -90,7 +90,8 @@ async fn done_for_you_starts_at_the_visit_before_and_the_number_drops_with_a_yes
     f.c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await.assert_status(200);
 
     let shown = desk(&f, &pid).await;
-    assert_eq!(shown["needs_yes"]["total"].as_u64(), Some(waiting - 1), "{shown}");
+    // the rules' comment asked because nobody had a critical ticket: the Yes lowered it, so that one goes with it
+    assert_eq!((waiting, shown["needs_yes"]["total"].as_u64()), (2, Some(0)), "{shown}");
     let done = |shown: &Value| shown["done"]["items"].as_array().expect("done").iter().any(|i| i["id"] == id.as_str());
     assert!(done(&shown), "{shown}");
 

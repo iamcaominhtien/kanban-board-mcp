@@ -17,7 +17,8 @@ use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, Q
 use serde_json::{Map, Value, json};
 
 use super::round::{self, config};
-use super::tidy::{state, view};
+use super::tidy::board::Board;
+use super::tidy::{holds, state, view};
 use super::{health, settings};
 
 /// The newest check-ins that are read for "What the teams say".
@@ -85,7 +86,12 @@ pub async fn counts(session: &Session, project_id: &str) -> Result<Found, DbErr>
         .iter()
         .filter(|r| r.state == state::DONE && r.decided_by.is_none() && round.is_some() && r.round_id == round)
         .count();
-    ids.extend(rows.iter().filter(|r| r.state == state::SUGGESTED).map(|r| r.id.clone()));
+    let asked: Vec<_> = rows.into_iter().filter(|r| r.state == state::SUGGESTED).collect();
+    if !asked.is_empty() {
+        let board = Board::load(session, project_id).await?;
+        let judged = holds::judge(session, &board, project_id, asked).await?;
+        ids.extend(judged.into_iter().filter_map(|(_, today)| today).map(|r| r.id));
+    }
     let yes = ids.len() - stuck - late;
     Ok(Found { counts: Counts { stuck, late, tidied, yes }, ids, round })
 }

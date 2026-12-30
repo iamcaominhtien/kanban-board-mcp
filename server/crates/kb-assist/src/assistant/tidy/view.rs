@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::board::{self, Board, is_open, when};
 use super::may::Kind;
-use super::{plan, state};
+use super::{holds, plan, state};
 use crate::assistant::round::{self, rules};
 
 /// The most rows one list gives.
@@ -164,15 +164,7 @@ async fn since_last_round(session: &Session, project_id: &str) -> Result<impl Fn
 /// When the database fails.
 pub async fn list(session: &Session, project_id: &str, wanted: Option<&str>) -> Result<(usize, Vec<Value>), DbErr> {
     let board = Board::load(session, project_id).await?;
-    let waiting = board_action::Entity::find()
-        .filter(board_action::Column::ProjectId.eq(project_id))
-        .filter(board_action::Column::State.eq(state::SUGGESTED))
-        .filter(board_action::Column::DecidedAt.is_null())
-        .all(session)
-        .await?;
-    for row in &waiting {
-        super::still_fits(&board, row).await?;
-    }
+    let today = holds::sweep(session, &board, project_id).await?;
     let mut query = board_action::Entity::find().filter(board_action::Column::ProjectId.eq(project_id));
     if let Some(wanted) = wanted {
         query = query.filter(board_action::Column::State.eq(wanted));
@@ -182,7 +174,8 @@ pub async fn list(session: &Session, project_id: &str, wanted: Option<&str>) -> 
     let recent = since_last_round(session, project_id).await?;
     let total = rows.len();
     let rows = urgent_first(session, rows.into_iter().skip(total.saturating_sub(LIST_MAX)).collect()).await?;
-    Ok((total, rows.iter().map(|row| item(row, &board, recent(row))).collect()))
+    let read = |row: &board_action::Model| item(today.get(&row.id).unwrap_or(row), &board, recent(row));
+    Ok((total, rows.iter().map(read).collect()))
 }
 
 /// The same rows, with what waits for an answer in the order of how much it counts: the score of its finding, or
@@ -215,5 +208,8 @@ async fn urgent_first(session: &Session, rows: Vec<board_action::Model>) -> Resu
 pub async fn one(session: &Session, row: &board_action::Model) -> Result<Value, DbErr> {
     let board = Board::load(session, &row.project_id).await?;
     let recent = since_last_round(session, &row.project_id).await?;
-    Ok(item(row, &board, recent(row)))
+    let waits = row.state == state::SUGGESTED && row.decided_at.is_none();
+    let today = if waits { holds::judge(session, &board, &row.project_id, vec![row.clone()]).await? } else { vec![] };
+    let today = today.into_iter().find_map(|(_, read)| read);
+    Ok(item(today.as_ref().unwrap_or(row), &board, recent(row)))
 }

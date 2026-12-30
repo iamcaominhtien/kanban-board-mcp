@@ -156,12 +156,22 @@ export function AnswerBlock({
     }
   };
   const stop = () => act(() => assistApi.stop(msg.id));
-  const retry = (sendAll = false) => act(() => assistApi.retry(msg.id, sendAll));
-  const goOn = () => act(() => assistApi.retry(msg.id, false, true));
+  // the chat is read only while an answer is being written, so a new try is read at once
+  const reread = () => qc.invalidateQueries({ queryKey: assistKeys.chat(chat.id) });
+  const retry = (sendAll = false) =>
+    act(async () => {
+      await assistApi.retry(msg.id, sendAll);
+      await reread();
+    });
+  const goOn = () =>
+    act(async () => {
+      await assistApi.retry(msg.id, false, true);
+      await reread();
+    });
   const undoAll = () =>
     act(async () => {
       await assistApi.undo(msg.id);
-      await qc.invalidateQueries({ queryKey: assistKeys.chat(chat.id) });
+      await reread();
     });
   const elapsed = secondsSince(msg.createdAt) ?? 0;
   const ctxInfo = msg.context;
@@ -450,6 +460,7 @@ export function AnswerBlock({
                       void act(async () => {
                         await assistApi.patchChat(chat.id, { includeDoc: p.id });
                         await assistApi.retry(msg.id);
+                        await reread();
                       })
                     }
                   >
