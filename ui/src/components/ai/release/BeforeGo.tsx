@@ -210,6 +210,8 @@ function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
   const [asking, setAsking] = useState(false);
   const { data, offline } = bar;
   const off = offline || !data.canChange;
+  // nothing is held any more: the window goes, and does not come back by itself at the next Go that is held
+  if (asking && !data.held) setAsking(false);
   const accept = async (heldMark?: string) => {
     const why = await onAcceptFiles(heldMark);
     if (!why) setAsking(false);
@@ -417,7 +419,10 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       return null;
     } catch (error) {
       await look();
-      return refusal(error) ?? 'The board could not take that. Try again.';
+      const why = refusal(error) ?? 'The board could not take that. Try again.';
+      // with nothing left to accept there is no window to say it in
+      if (!cached()?.held) setSaid({ tone: 'warn', text: why });
+      return why;
     } finally {
       pressed(cached());
     }

@@ -637,9 +637,11 @@ pub async fn held_now(key: &str, ticket_id: &str) -> Result<Option<HeldShown>, E
     let Some(row) = rows.iter().find(|row| row.ticket_id == ticket_id) else { return Ok(None) };
     let named = shown_and_held(&note_of(row)).cloned().filter(|held| !held.files.is_empty());
     let Some(tree) = folder(&session, ticket_id).await? else { return Ok(named.as_ref().and_then(HeldShown::of)) };
-    let tip = git::tip(&tree.repo, &tree.branch).await.map_err(super::last_look::other)?;
+    let unread =
+        |why: String| Error::Refused(format!("The board cannot read the repository, so it took nothing: {why}"));
+    let tip = git::tip(&tree.repo, &tree.branch).await.map_err(|e| unread(e.to_string()))?;
     let Some(head) = tip else { return Ok(named.as_ref().and_then(HeldShown::of)) };
-    let held = held_in(&session, &release, ticket_id, &tree.repo, &head).await?;
+    let held = held_in(&session, &release, ticket_id, &tree.repo, &head).await.map_err(|e| unread(e.to_string()))?;
     if named != held {
         let mut change = Change::open(key).await?;
         change.note(ticket_id, true, |note| name_anew(note, held.clone()))?;
@@ -1087,6 +1089,13 @@ impl Try {
         let mut change = Change::open(&self.release.ticket_id).await?;
         change.note(&self.ticket.id, false, |note| note.named = Some(named))?;
         change.save().await?;
+        // a word given before is not for these: it is over, and the row offers the accept again, with their list
+        self.change_my_word(|note| {
+            note.accept = None;
+            note.code = "refused".into();
+            note.text.clone_from(&said);
+        })
+        .await?;
         self.send_back(said)
     }
 

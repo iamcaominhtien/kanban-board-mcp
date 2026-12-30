@@ -118,7 +118,8 @@ async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBod
     driver::seen_at_click(&question_id, body.key.as_deref(), body.held_mark.as_deref())
         .await
         .map_err(super::ai_releases::refused)?;
-    let row = questions::answer(&question_id, &by(), body.key.as_deref(), body.text.as_deref()).await;
+    let (key, text, seen) = (body.key.as_deref(), body.text.as_deref(), body.held_mark.as_deref());
+    let row = questions::answer_seeing(&question_id, &by(), key, text, seen).await;
     view(row.map_err(failure)?).await
 }
 

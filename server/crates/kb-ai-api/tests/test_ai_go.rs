@@ -204,7 +204,15 @@ async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
     assert_eq!(now["held_files"], json!([".env"]), "{now}");
     assert_ne!(now["held_mark"], row["held_mark"], "{now}");
 
+    // an edit left in the folder is taken along by the join: the word was not for it, so it is over and asked anew
+    std::fs::write(o.ticket_folder().join(".env"), "PASSWORD=left\n").expect("file");
     let body = json!({"accept": true, "reason": "a development default", "held_mark": now["held_mark"]});
+    b.f.c.post(&join, body).await.assert_status(409);
+    let last = b.view().await["tickets"][0].clone();
+    assert_eq!((&last["accepted"], &last["state"]), (&Value::Null, &json!("set_aside")), "{last}");
+    assert_ne!(last["held_mark"], now["held_mark"], "{last}");
+
+    let body = json!({"accept": true, "reason": "a development default", "held_mark": last["held_mark"]});
     let joined = b.f.c.post(&join, body).await;
     assert!(joined.status < 300, "{}", joined.text());
     until(40, async || b.state(0).await == "in").await;
@@ -259,6 +267,8 @@ async fn test_an_answered_question_accepts_the_held_files_it_showed_and_no_other
     // and one that changes after the click, before the answer is sent: the board asks again
     answer(&now, &second).await.assert_status(200);
     commit_env(&folder, "LOCAL=3\n");
+    // another click while it is on its way is refused and changes nothing of what the first one accepts
+    answer(&now, &second).await.assert_status(409);
     send();
     until(40, async || {
         let now = open().await;

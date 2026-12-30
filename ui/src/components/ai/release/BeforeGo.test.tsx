@@ -675,6 +675,20 @@ describe('a Go that is held back for its files', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('closes the window and says why when nothing is held any more at the click', async () => {
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    show(ready({ held, heldFiles: ['.env'], heldMark: 'm1' }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    http.post.mockImplementationOnce(async () => {
+      board.now = ready();
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    await shows(words);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('offers nothing to a person who may only read', async () => {
     show(ready({ held, canChange: false }));
     await shows(`Not sent. ${held}`);

@@ -591,6 +591,21 @@ describe('the question of the board', () => {
     });
   });
 
+  it('brings the window back too when "Try again" finds that the held files changed', async () => {
+    const said = `${HELD} \`.env\` (a secret or a login).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    await open(heldQuestion(['.env'], 'm1', said));
+    http.post.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(button(/Accept anyway/));
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    await screen.findByRole('button', { name: 'Try again' });
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: words } } });
+    noticed();
+    fireEvent.click(button('Try again'));
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain(words));
+  });
+
   it('asks for a reason before it sends, and keeps the reason after Cancel', async () => {
     await open(boards());
     fireEvent.click(button(/Accept anyway/));

@@ -435,8 +435,19 @@ export function QuestionCard(props: QuestionCardProps) {
     return set;
   };
 
+  /** Sends an answer, also once more after "Couldn't send"; when the held files changed, their window comes back. */
+  const send = async (answer: AnswerBody) => {
+    setChanged(null);
+    const why = await actions.send(answer);
+    if (why) {
+      setChanged(why);
+      draft.setAsking(q.options.find((option) => option.key === answer.key) ?? null);
+    }
+    return why;
+  };
+
   const body = () => {
-    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft, keepIt };
+    const common = { ...props, noRight, actions: { ...actions, send, undo, later }, off, draft, keepIt };
     if (actions.pending) return <SendingBody {...common} />;
     if (q.state === 'open') return <OpenBody {...common} />;
     return <DoneBody {...common} left={left} watched={watched} />;
@@ -473,16 +484,10 @@ export function QuestionCard(props: QuestionCardProps) {
             setChanged(null);
             draft.setAsking(null);
           }}
-          onSend={async (heldMark) => {
-            const option = draft.asking as QuestionOption;
-            setChanged(null);
+          onSend={(heldMark) => {
+            const key = (draft.asking as QuestionOption).key;
             draft.setAsking(null);
-            const text = (draft.reasons[option.key] ?? '').trim();
-            const why = await actions.send({ key: option.key, text, heldMark });
-            if (!why) return;
-            // nothing was accepted: the window comes back, over the list as it is now
-            setChanged(why);
-            draft.setAsking(option);
+            void send({ key, text: (draft.reasons[key] ?? '').trim(), heldMark });
           }}
         />
       )}

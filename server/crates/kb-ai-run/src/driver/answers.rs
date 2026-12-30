@@ -4,6 +4,7 @@
 use kb_ai_work::releases::driving;
 use kb_ai_work::releases::states::{ReleaseState, TicketState};
 use kb_ai_work::releases::{self, Error as Refused, Runs};
+use kb_base::pytext;
 use kb_db::entities::{ai_question, release, release_ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -19,11 +20,15 @@ use crate::questions::{self, Answer};
 /// # Errors
 /// [`Refused::Refused`] with [`releases::LIST_CHANGED`] when the list they saw is not the one held now.
 pub async fn seen_at_click(question_id: &str, picked: Option<&str>, seen: Option<&str>) -> Result<(), Refused> {
-    if picked != Some("accept") {
+    if picked.map(pytext::strip) != Some("accept") {
         return Ok(());
     }
     let session = database::session();
     let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else { return Ok(()) };
+    // a row that takes no answer is left as it is: the refusal of the answer says why
+    if !questions::takes_answer(&row) {
+        return Ok(());
+    }
     let read = |action: &str| serde_json::from_str::<Action>(action).ok();
     let action = row.action.as_deref().and_then(read).filter(|action| action.kind == ABOUT_A_TICKET);
     let Some(mut action) = action else { return Ok(()) };
@@ -39,8 +44,11 @@ pub async fn seen_at_click(question_id: &str, picked: Option<&str>, seen: Option
             why.missing.retain(|line| !line.is_empty());
             action.missing.retain(|line| !line.is_empty());
         } else if !new.is_empty() {
-            why.missing.push(new.clone());
-            action.missing.push(new);
+            for lines in [&mut why.missing, &mut action.missing] {
+                if !lines.iter().any(|line| line.contains(&new)) {
+                    lines.push(new.clone());
+                }
+            }
         }
         why.held = now;
         questions::set_action(&session, &row, &action.json()).await?;
@@ -166,8 +174,8 @@ async fn ticket(
         "accept" => {
             if state != Some(TicketState::In) {
                 driving::put_back(key, id, &why).await?;
-                // of the held files the question showed, and no others
-                let seen = action.why.as_ref().and_then(|why| why.held.as_ref()).map(|held| held.mark.as_str());
+                // of the held files the person was shown at their click, and no others
+                let seen = answer.held_mark.as_deref();
                 let reason = answer.text.as_deref().unwrap_or_default();
                 releases::accept(key, id, by, releases::Word { reason, seen }).await?;
             }
