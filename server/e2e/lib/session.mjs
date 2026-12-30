@@ -1,6 +1,7 @@
 // One scenario on one server: browser context, recording of requests / console / snapshots per step.
 import { Normalizer } from './normalize.mjs';
 import { snapshot } from './snapshot.mjs';
+import { guarded } from './route.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Recorder, measuring } from '../measure/record.mjs';
@@ -23,6 +24,7 @@ export class Session {
     this.pending = 0;
     this.idle = 0;
     this.failed = false;
+    this.routeErrors = [];
     this.uploadsRoot = server.dirs.uploads;
   }
 
@@ -44,7 +46,7 @@ export class Session {
       // The Rust server answers a route it does not serve yet with the UI's index.html (200). The UI crashes on that
       // (it expects JSON). To see what the rest of the screen does, such an answer is turned into a 404 for the page;
       // the exchange is still recorded and marked as `spa` (reported once in diff.md, not per step).
-      await this.context.route((u) => u.origin === new URL(this.server.base).origin && !/\/events$|\.(?:js|css|png|svg|woff2?)$/.test(u.pathname), async (route) => {
+      await this.context.route((u) => u.origin === new URL(this.server.base).origin && !/\/events$|\.(?:js|css|png|svg|woff2?)$/.test(u.pathname), guarded(async (route) => {
         const req = route.request();
         // only reads are looked at: re-sending a request body through the route would corrupt multipart uploads
         if (req.method() !== 'GET' || !['fetch', 'xhr'].includes(req.resourceType()) || /event-stream/.test(req.headers()['accept'] || '')) return route.continue();
@@ -55,7 +57,7 @@ export class Session {
           return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'x-e2e-spa-fallback': '1' }, body: '{"detail":"Not Found"}' });
         }
         return route.fulfill({ response: res });
-      });
+      }, (e) => this.routeErrors.push(e)));
     }
     this.page = await this.newPage();
     return this;
@@ -166,6 +168,8 @@ export class Session {
       await this.settle();
       await this.page.waitForTimeout(150);
       await this.settle();
+      const [broken] = this.routeErrors.splice(0);
+      if (broken) throw new Error(`route handler: ${broken.message}`);
     } catch (e) {
       rec.error = `[${this.scenario.id} / ${name}] ${String(e.message || e).split('\n').slice(0, 6).join(' | ')}`;
       if (!this.scenario.soft) this.failed = true;
@@ -189,6 +193,10 @@ export class Session {
     try { this.final = await this.shot('final'); } catch {}
     if (this.recorder) await this.recorder.finish().catch((e) => console.log(`measure: ${e.message}`));
     await this.context.close().catch(() => {});
+    // one that no step was there to see
+    for (const e of this.routeErrors.splice(0)) {
+      this.steps.push({ name: 'route handler', exchanges: [], console: [], pageErrors: [], failedRequests: [], notes: {}, error: `[${this.scenario.id}] route handler: ${e.message}` });
+    }
   }
 
   result() {
