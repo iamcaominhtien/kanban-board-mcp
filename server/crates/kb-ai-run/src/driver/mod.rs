@@ -13,6 +13,7 @@
 mod answers;
 mod asks;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -22,7 +23,7 @@ use kb_ai_work::releases::driving::{self, ASKS, STARTS, Said, Seen};
 use kb_ai_work::releases::lock;
 use kb_ai_work::releases::states::TicketState;
 use kb_ai_work::releases::{first_part, last_look};
-use kb_db::entities::{ai_run, release, ticket};
+use kb_db::entities::{ai_account_state, ai_run, release, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::json;
@@ -146,14 +147,37 @@ async fn look_at(key: &str) -> Result<(), Error> {
 
 /// The tickets that would start on an account whose rest the person keeps, or that is used up.
 async fn resting(session: &Session, seen: &[Seen]) -> Result<Vec<String>, DbErr> {
+    let account = |ticket: &Seen| {
+        let account = ticket.team.as_ref().and_then(|(_, team)| driving::account_of(team))?;
+        Some((ticket.candidate.key.clone(), account))
+    };
+    let tickets = seen.iter().filter_map(account).collect();
+    held_back(tickets, |account| async move { quota::state_or_default(session, &account).await }).await
+}
+
+/// Of `tickets`, each a key and the account its team uses, those whose account is held or rests. `read` is asked once
+/// for each account: a reading that changes during a look must not let a later ticket overtake an earlier one.
+///
+/// # Errors
+/// The error of `read`.
+async fn held_back<F>(tickets: Vec<(String, String)>, read: impl Fn(String) -> F) -> Result<Vec<String>, DbErr>
+where
+    F: Future<Output = Result<ai_account_state::Model, DbErr>>,
+{
+    let now = kb_base::time::now();
+    let mut held = HashMap::new();
     let mut out = Vec::new();
-    for ticket in seen {
-        let Some((_, team)) = &ticket.team else { continue };
-        let Some(key) = driving::account_of(team) else { continue };
-        let state = quota::state_or_default(session, &key).await?;
-        let now = kb_base::time::now();
-        if quota::held(Some(&state), Some(now)).is_some() || quota::rests(&state, now).is_some() {
-            out.push(ticket.candidate.key.clone());
+    for (ticket, account) in tickets {
+        let is_held = match held.get(&account) {
+            Some(known) => *known,
+            None => {
+                let state = read(account.clone()).await?;
+                let found = quota::held(Some(&state), Some(now)).is_some() || quota::rests(&state, now).is_some();
+                *held.entry(account).or_insert(found)
+            }
+        };
+        if is_held {
+            out.push(ticket);
         }
     }
     Ok(out)
@@ -260,4 +284,27 @@ async fn give_to_team(session: &Session, ticket_id: &str, team: &str) -> Result<
         kb_board::tickets::update_ticket(session, ticket_id, &change).await.map_err(RunError::from)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_tickets_of_one_account_are_judged_by_one_reading() {
+        let reads = Cell::new(0);
+        // the reading changes while the look goes on: the first one rests, every later one does not
+        let read = |key: String| {
+            let mut state = quota::default_state(&key);
+            state.five_hour_used = Some(kb_db::Float(if reads.replace(reads.get() + 1) == 0 { 0.99 } else { 0.1 }));
+            state.updated_at = Some(store::now_iso());
+            state.keep_five_hour = 25;
+            std::future::ready(Ok(state))
+        };
+        let tickets = ["KAN-2", "KAN-3"].map(|key| (key.to_string(), "local".to_string()));
+        let held = held_back(tickets.to_vec(), read).await.expect("readings");
+        assert_eq!(held, ["KAN-2", "KAN-3"], "a later ticket must not overtake an earlier one");
+    }
 }

@@ -90,7 +90,7 @@ function TicketField({ value, onSearch, off }: TicketProps) {
   };
   return (
     <label className="lg-label lg-row">
-      Ticket
+      {'Ticket'}
       <input
         className="lg-field lg-key"
         placeholder="Type a key"
@@ -232,7 +232,7 @@ function byDay(entries: LogEntry[]): [string, LogEntry[]][] {
   for (const entry of entries) {
     const name = dayName(entry.createdAt);
     const last = days[days.length - 1];
-    if (last && last[0] === name) last[1].push(entry);
+    if (last?.[0] === name) last[1].push(entry);
     else days.push([name, [entry]]);
   }
   return days;
@@ -336,13 +336,20 @@ function DayList({ entries, you, open, onOpen, card }: DaysProps) {
   ));
 }
 
+/** How many of `entries` came after the entry number `top`. */
+function newerThan(top: number, entries: LogEntry[] = []): number {
+  return entries.filter((e) => e.seq > top).length;
+}
+
 /** What the tab showed when a run was opened from it, so that coming back finds it again. */
 const leftForARun = new Map<string, ReturnType<typeof readLogState>>();
 
 /** The tab: filters, the days, their entries and what the log does not hold. */
 export function LogTab({ projectId, onOpenTicket }: Props) {
   const [start] = useState(() => leftForARun.get(projectId) ?? readLogState(window.location.search));
-  useEffect(() => void leftForARun.delete(projectId), [projectId]);
+  useEffect(() => {
+    leftForARun.delete(projectId);
+  }, [projectId]);
   const [filters, setFilters] = useState<LogFilters>(start.filters);
   const [open, setOpen] = useState<string | null>(start.entry);
   useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
@@ -358,7 +365,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   }));
   const you = pages.data?.pages[0]?.you ?? '';
   const top = pages.data?.pages[0]?.entries[0]?.seq ?? 0;
-  const waiting = pages.data ? (head.data?.entries ?? []).filter((e) => e.seq > top).length : 0;
+  const waiting = pages.data ? newerThan(top, head.data?.entries) : 0;
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
   const [said, setSaid] = useState<Record<string, Said>>({});
