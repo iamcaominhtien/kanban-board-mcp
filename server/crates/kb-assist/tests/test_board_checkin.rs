@@ -979,3 +979,57 @@ async fn the_ticket_line_says_what_the_board_knows() {
     assert!(view::line(&database::session(), "T-none").await.expect("read").is_none());
     stop().await;
 }
+
+/// What the chat is told waits for a yes, and what the page Today shows: the sentences (gh-541).
+async fn waiting_words(project_id: &str) -> (Vec<String>, Vec<String>) {
+    use kb_assist::assistant::facts;
+    let query = facts::Query {
+        action: facts::Action::Today,
+        ticket: None,
+        since: None,
+        until: None,
+        all_projects: false,
+        limit: None,
+    };
+    let session = database::session();
+    let today = facts::answer(&session, project_id, PERSON, "no run", query).await.expect("today");
+    let (_, items) = tidy::view::list(&session, project_id, Some("suggested")).await.expect("the list");
+    let words = |rows: &[Value], key: &str| rows.iter().filter_map(|r| r[key].as_str().map(str::to_string)).collect();
+    (words(today["waits_for_your_yes"].as_array().expect("a list"), "why"), words(&items, "reason"))
+}
+
+#[tokio::test]
+async fn a_restart_of_an_earlier_day_says_which_day_and_goes_once_the_team_writes() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = silent_for_15_minutes(&pid, "Backend").await;
+    let (told, shown) = waiting_words(&pid).await;
+    assert_eq!(told, shown, "the chat and the page read the same");
+    assert!(told[0].starts_with("I asked at "), "{told:?}");
+    ahead(24 * 60 + 20);
+    let (told, shown) = waiting_words(&pid).await;
+    assert_eq!(told, shown);
+    assert!(told[0].starts_with("Yesterday: I asked at "), "{told:?}");
+    let found = suggestions(&work.ticket, "suggested").await;
+    checkin::status(&work.run, "Still here.", false).await.expect("a status");
+    assert_eq!(waiting_words(&pid).await, (vec![], vec![]));
+    assert!(tidy::yes(&found[0].id, PERSON, false).await.is_err());
+    assert_eq!(suggestions(&work.ticket, "gone").await.len(), 1);
+    stop().await;
+}
+
+#[tokio::test]
+async fn an_answer_that_waits_says_which_day_it_was_asked_and_goes_with_the_run() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    checkin::ask_team(&work.ticket, PERSON).await.expect("asked");
+    checkin::status(&work.run, "I need the key.", true).await.expect("a status");
+    ahead(24 * 60);
+    let (told, shown) = waiting_words(&pid).await;
+    assert_eq!(told, shown);
+    assert!(told[0].starts_with("Yesterday: I asked at "), "{told:?}");
+    runs::cancel(&work.run, PERSON, None, None, false).await.expect("stopped");
+    assert_eq!(waiting_words(&pid).await, (vec![], vec![]));
+    stop().await;
+}

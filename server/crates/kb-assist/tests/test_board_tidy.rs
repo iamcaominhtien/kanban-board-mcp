@@ -1436,3 +1436,221 @@ async fn an_item_says_what_the_ticket_is_now() {
     assert_eq!(shown["now"], "low", "{shown}");
     assert!(shown["holder"].is_string(), "{shown}");
 }
+
+// ---------------------------------------------------- a change that waits says what is true now (gh-541)
+
+/// What the page Today shows as waiting: the kind and the sentence of each.
+async fn shown(project_id: &str) -> Vec<(String, String)> {
+    let (_, items) = view::list(&database::session(), project_id, Some("suggested")).await.expect("the list");
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_string();
+    items.iter().map(|row| (text(row, "kind"), text(row, "reason"))).collect()
+}
+
+/// What the chat is told waits for a yes: the sentence of each.
+async fn told(project_id: &str) -> Vec<String> {
+    use kb_assist::assistant::facts;
+    let query = facts::Query {
+        action: facts::Action::Today,
+        ticket: None,
+        since: None,
+        until: None,
+        all_projects: false,
+        limit: None,
+    };
+    let today = facts::answer(&database::session(), project_id, BY, "no run", query).await.expect("today");
+    let waits = today["waits_for_your_yes"].as_array().expect("a list");
+    waits.iter().map(|row| row["why"].as_str().unwrap_or_default().to_string()).collect()
+}
+
+/// The suggestion is not shown, not told, not counted, and a Yes changes nothing and says it is gone.
+async fn outdated(project_id: &str, id: &str, ticket_id: &str) {
+    let kind = tidy::row(id).await.expect("the row").kind;
+    assert!(told(project_id).await.is_empty(), "{kind}: still told in the chat");
+    let before = seen(&read(ticket_id).await);
+    let Failed::Taken(body) = yes(id).await.expect_err("outdated") else { panic!("{kind}: a 409") };
+    assert_eq!(body["state"], "gone", "{kind}");
+    assert_eq!(seen(&read(ticket_id).await), before, "{kind}: a Yes changed the ticket");
+    assert!(shown(project_id).await.is_empty(), "{kind}: still on the page");
+}
+
+async fn late(b: &Board) -> String {
+    let id = plain(&b.pid, &b.person, "Send the report").await;
+    change(&id, |t| t.due_date = Set(Some(date(-1)))).await;
+    id
+}
+
+#[tokio::test]
+async fn a_rules_priority_goes_when_the_date_it_counted_moved() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = late(&b).await;
+    full_round(&b.pid, json!([])).await;
+    let row = row_of(&b.pid, "priority", &id).await;
+    assert_eq!(told(&b.pid).await, ["It was due yesterday."]);
+    by_hand(BY, &id, "due_date", json!(date(30))).await;
+    let session = database::session();
+    let (_, items) = view::list(&session, &b.pid, Some("suggested")).await.expect("the list");
+    assert!(items.iter().all(|i| i["ticket_id"] != id.as_str()), "still on the page");
+    let Failed::Taken(body) = yes(&row.id).await.expect_err("outdated") else { panic!("a 409") };
+    assert_eq!(body["state"], "gone");
+    assert_eq!(read(&id).await.priority, "medium");
+}
+
+#[tokio::test]
+async fn a_rules_priority_that_still_holds_says_todays_date() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = late(&b).await;
+    full_round(&b.pid, json!([])).await;
+    let row = row_of(&b.pid, "priority", &id).await;
+    by_hand(BY, &id, "due_date", json!(date(1))).await;
+    assert_eq!(told(&b.pid).await, ["It is due tomorrow."]);
+    assert!(shown(&b.pid).await.contains(&("priority".into(), "It is due tomorrow.".into())));
+    let done = yes(&row.id).await.expect("yes");
+    assert_eq!(read(&id).await.priority, "high");
+    // the log and the ticket's history say what the person read
+    let history = list_of(&read(&id).await.activity_log);
+    let entry = history.iter().find(|e| e["field"] == "priority").expect("the change");
+    assert_eq!(entry["reason"], "It is due tomorrow.");
+    assert!(done.reason.contains(&date(1)), "{}", done.reason);
+}
+
+#[tokio::test]
+async fn a_rules_comment_goes_when_it_asks_for_what_is_there_now() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = common::ticket(&b.pid, "Payment page", "todo").await.id;
+    by_hand(BY, &id, "assignee", json!(b.team)).await;
+    full_round(&b.pid, json!([])).await;
+    let row = row_of(&b.pid, "comment", &id).await;
+    change(&id, |t| t.acceptance_criteria = Set(criteria())).await;
+    assert!(told(&b.pid).await.iter().all(|words| !words.contains("criteria")), "still told in the chat");
+    let Failed::Taken(body) = yes(&row.id).await.expect_err("outdated") else { panic!("a 409") };
+    assert_eq!(body["state"], "gone");
+    assert!(list_of(&read(&id).await.comments).is_empty());
+}
+
+/// One suggestion of the AI, then a person changes the fact its words could speak of.
+async fn ai_goes(kind: &str, new: impl FnOnce(&Board, &str) -> Value, field: &str, then: Value) {
+    let b = board().await;
+    let other = plain(&b.pid, &b.person, "Export data").await;
+    let id = plain(&b.pid, &b.person, "Import data").await;
+    by_hand(BY, &id, "description", json!(format!("Same as {other}."))).await;
+    change(&other, |t| t.tags = Set(json!(["billing"]).to_string())).await;
+    let row = plant(&b.pid, kind, &id, new(&b, &other)).await;
+    assert_eq!(shown(&b.pid).await, [(kind.to_string(), "Planted.".to_string())], "{kind}: it waits");
+    assert_eq!(told(&b.pid).await, ["Planted."], "{kind}");
+    by_hand(BY, &id, field, then).await;
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn an_ais_tag_goes_when_the_ticket_it_read_changed() {
+    let _guard = init().await;
+    ai_goes("tag", |_, _| json!({"tag": "billing"}), "title", json!("Another matter")).await;
+}
+
+#[tokio::test]
+async fn an_ais_link_goes_when_the_ticket_it_read_changed() {
+    let _guard = init().await;
+    let link = |_: &Board, other: &str| json!({"link": {"ticket_id": other, "type": "relates_to"}});
+    ai_goes("link", link, "description", json!("Something else.")).await;
+}
+
+#[tokio::test]
+async fn an_ais_comment_goes_when_the_ticket_it_read_changed() {
+    let _guard = init().await;
+    ai_goes("comment", |_, _| json!({"comment": "When is it due?"}), "due_date", json!(date(3))).await;
+}
+
+#[tokio::test]
+async fn an_ais_priority_goes_when_the_date_moved() {
+    let _guard = init().await;
+    let new = |_: &Board, _: &str| json!({"field": "priority", "old": "medium", "new": "high"});
+    ai_goes("priority", new, "due_date", json!(date(30))).await;
+}
+
+#[tokio::test]
+async fn an_ais_date_goes_when_the_priority_changed() {
+    let _guard = init().await;
+    let new = |_: &Board, _: &str| json!({"field": "due_date", "old": null, "new": date(3)});
+    ai_goes("due_date", new, "priority", json!("low")).await;
+}
+
+#[tokio::test]
+async fn an_ais_person_goes_when_the_priority_changed() {
+    let _guard = init().await;
+    let new = |b: &Board, _: &str| json!({"field": "assignee", "old": b.person, "new": b.team});
+    ai_goes("assign", new, "priority", json!("low")).await;
+}
+
+#[tokio::test]
+async fn an_ais_move_goes_when_the_date_moved() {
+    let _guard = init().await;
+    let new = |_: &Board, _: &str| json!({"field": "status", "old": "todo", "new": "backlog"});
+    ai_goes("status", new, "due_date", json!(date(2))).await;
+}
+
+#[tokio::test]
+async fn an_ais_start_goes_when_the_ticket_it_read_changed() {
+    let _guard = init().await;
+    // the ticket has a person, so the team's start is planted for nobody's ticket
+    let b = board().await;
+    let id = plain(&b.pid, &b.person, "Ready work").await;
+    by_hand(BY, &id, "assignee", Value::Null).await;
+    let row = plant(&b.pid, "start", &id, json!({"field": "assignee", "old": null, "new": b.team})).await;
+    assert_eq!(told(&b.pid).await, ["Planted."]);
+    by_hand(BY, &id, "title", json!("Not ready")).await;
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn an_ais_duplicate_goes_when_the_other_ticket_changed() {
+    let _guard = init().await;
+    let b = board().await;
+    let keeps = plain(&b.pid, &b.person, "Export data").await;
+    let id = plain(&b.pid, &b.person, "Export the data").await;
+    let row = plant(&b.pid, "duplicate", &id, json!({"duplicate_of": keeps, "old_status": "todo"})).await;
+    assert_eq!(told(&b.pid).await, ["Planted."]);
+    by_hand(BY, &keeps, "title", json!("Delete data")).await;
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn an_ais_criteria_go_when_the_goal_changed() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = common::ticket(&b.pid, "Import data", "todo").await.id;
+    let row = plant(&b.pid, "criteria", &id, json!({"criteria": ["A CSV file loads"]})).await;
+    assert_eq!(told(&b.pid).await, ["Planted."]);
+    by_hand(BY, &id, "description", json!("Delete the importer.")).await;
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn an_ais_words_that_name_a_day_are_not_read_the_next_day() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = plain(&b.pid, &b.person, "Send the report").await;
+    let row = plant(&b.pid, "priority", &id, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    let session = database::session();
+    let stored = board_action::Entity::find_by_id(&row).one(&session).await.expect("read").expect("the row");
+    let mut stored = stored.into_active_model();
+    stored.reason = Set(json!("The demo is tomorrow.").to_string());
+    stored.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
+    assert_eq!(told(&b.pid).await, ["The demo is tomorrow."]);
+    ahead(1);
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn what_board_ai_or_a_yes_changed_keeps_the_other_suggestions() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = plain(&b.pid, &b.person, "Import data").await;
+    let first = plant(&b.pid, "priority", &id, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    plant(&b.pid, "due_date", &id, json!({"field": "due_date", "old": null, "new": date(30)})).await;
+    yes(&first).await.expect("yes");
+    assert_eq!(shown(&b.pid).await, [("due_date".into(), "Planted.".into())]);
+}

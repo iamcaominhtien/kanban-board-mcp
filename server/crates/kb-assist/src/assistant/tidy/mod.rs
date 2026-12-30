@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 pub mod apply;
 pub mod board;
+pub mod holds;
 pub mod may;
 pub mod plan;
 pub mod view;
@@ -183,7 +184,11 @@ fn held_back(candidate: &Candidate, rows: &[board_action::Model]) -> bool {
         if !related {
             return false;
         }
-        if candidate.kind == Kind::Comment && after(Some(&row.created_at), since(COMMENT_DAYS)) {
+        // one that went before anybody answered wrote nothing
+        if candidate.kind == Kind::Comment
+            && row.state != state::GONE
+            && after(Some(&row.created_at), since(COMMENT_DAYS))
+        {
             return true;
         }
         let quiet = since(QUIET_DAYS);
@@ -286,7 +291,8 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
         .order_by_asc(ai_insight::Column::Id)
         .all(&session)
         .await?;
-    let findings: Vec<_> = findings.into_iter().filter(|row| !super::round::store::by_ai(row)).collect();
+    let findings: Vec<_> =
+        findings.iter().filter(|row| !super::round::store::by_ai(row)).map(plan::Found::from).collect();
     let choices = choices(&session, project_id).await?;
     let rows =
         board_action::Entity::find().filter(board_action::Column::ProjectId.eq(project_id)).all(&session).await?;
@@ -506,35 +512,22 @@ async fn set_state(row: &board_action::Model, state: &str, change: Option<&Value
     session.commit().await
 }
 
+/// Keeps on the row the words the person said Yes to.
+async fn keep_words(read: &board_action::Model) -> Result<(), DbErr> {
+    let session = database::session();
+    board_action::Entity::update_many()
+        .col_expr(board_action::Column::Reason, Expr::value(read.reason.as_str()))
+        .col_expr(board_action::Column::Evidence, Expr::value(read.evidence.as_str()))
+        .col_expr(board_action::Column::Checked, Expr::value(read.checked.as_str()))
+        .filter(board_action::Column::Id.eq(read.id.as_str()))
+        .exec(&session)
+        .await?;
+    session.commit().await
+}
+
 /// The change of a row.
 pub fn change_of(row: &board_action::Model) -> Value {
     loads(Some(&row.change), json!({}))
-}
-
-/// Whether the suggestion can still be made to the ticket. Writes nothing.
-///
-/// # Errors
-///
-/// When the database fails.
-pub async fn can_be_made(board: &Board, row: &board_action::Model) -> Result<bool, DbErr> {
-    Ok(match Kind::of(&row.kind) {
-        Some(kind) if kind.of_a_check_in() => super::checkin::still_fits(row).await?,
-        Some(kind) => plan::fits(board, kind, &row.ticket_id, &change_of(row)),
-        None => false,
-    })
-}
-
-/// Whether the suggestion can still be made to the ticket. A row that cannot is marked `gone`.
-///
-/// # Errors
-///
-/// When the database fails.
-pub async fn still_fits(board: &Board, row: &board_action::Model) -> Result<bool, DbErr> {
-    let fits = can_be_made(board, row).await?;
-    if !fits {
-        set_state(row, state::GONE, None).await?;
-    }
-    Ok(fits)
 }
 
 /// What a Yes that would start a team answers while everything AI is paused.
@@ -583,10 +576,14 @@ pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr>
 pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model, Failed> {
     let claimed = claim(id, by).await?;
     let board = Board::load(&database::session(), &claimed.project_id).await?;
-    if !still_fits(&board, &claimed).await? {
-        tell(&claimed.project_id, id).await;
+    let session = database::session();
+    let judged = holds::judge(&session, &board, &claimed.project_id, vec![claimed.clone()]).await?;
+    session.commit().await?;
+    // with the words of today
+    let Some(claimed) = judged.into_iter().find_map(|(_, today)| today) else {
+        gone(&claimed).await?;
         return Err(answered(&row(id).await?));
-    }
+    };
     let Some(kind) = Kind::of(&claimed.kind) else { return Err(answered(&claimed)) };
     let change = change_of(&claimed);
     if let Err(Refused::Never(why)) = plan::verdict(&board, kind, &claimed.ticket_id, &change, false) {
@@ -613,6 +610,7 @@ pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model
             return Err(err.into());
         }
     };
+    keep_words(&claimed).await?;
     set_state(&claimed, state::DONE, Some(&change)).await?;
     if kind == Kind::Restart {
         super::checkin::restarted(&claimed.ticket_id, &change, by).await;
