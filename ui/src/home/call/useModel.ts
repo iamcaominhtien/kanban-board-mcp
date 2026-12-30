@@ -22,9 +22,10 @@ function withOpen(given: Given, id: string | undefined): Given {
 
 /**
  * @param ready - Whether the board has answered: before that nothing may be forgotten.
+ * @param elsewhere - The calls are another screen's: its page keeps what was put off, and this one leaves it alone.
  * @returns The state, the time it was read at, and the way to change it.
  */
-export function useModel(given: Given, ready: boolean) {
+export function useModel(given: Given, ready: boolean, elsewhere = false) {
   const [model, setModel] = useState<Model>(() => ({ ...EMPTY, later: stored() }));
   const [now, setNow] = useState(() => Date.now());
   const latest = useRef(given);
@@ -48,13 +49,24 @@ export function useModel(given: Given, ready: boolean) {
     return () => clearTimeout(timer);
   }, [model, now, ready, change]);
 
+  // before the write below: the calls come back to this screen with what the other one put off
+  const was = useRef(elsewhere);
   useEffect(() => {
+    if (was.current && !elsewhere) {
+      const kept = stored();
+      change((m) => ({ ...m, later: { ...m.later, ...kept } }));
+    }
+    was.current = elsewhere;
+  }, [elsewhere, change]);
+
+  useEffect(() => {
+    if (elsewhere) return;
     try {
       localStorage.setItem(STORE, JSON.stringify(model.later));
     } catch {
       // no storage: a reload forgets what was put off, and the board still knows until its reminder
     }
-  }, [model.later]);
+  }, [model.later, elsewhere]);
 
   return { model, now, change };
 }

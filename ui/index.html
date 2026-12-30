@@ -14,6 +14,8 @@
       /* Critical splash CSS: this is the first thing painted, before any JS bundle loads. */
       .kb-splash { position: fixed; inset: 0; z-index: 10000; background: #FBFCFB; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; color: #1E2A22; opacity: 1; transition: opacity 200ms ease-out; }
       .kb-splash.kb-leave { opacity: 0; pointer-events: none; }
+      /* a see-through window (the number of a screen) has no splash, not even before the page is up */
+      html[data-splash='none'] .kb-splash { display: none; }
       .kb-glow { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, rgba(104,186,127,0.16) 0%, rgba(104,186,127,0) 62%); }
       .kb-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding-bottom: 28px; }
       .kb-alt { position: absolute; inset: 0; display: none; }

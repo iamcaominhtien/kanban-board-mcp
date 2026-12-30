@@ -18,6 +18,8 @@ const HomeApp = lazy(() => import('./home/HomeApp'));
 const LockPage = lazy(() => import('./home/lock/LockPage'));
 // `?home=1&cast=1`: every character and every state of them, on sample data
 const CastPage = lazy(() => import('./home/characters/CastPage'));
+// `?home=1&number=2`: the big number one screen shows while Settings asks which screen is which
+const ScreenNumber = lazy(() => import('./home/ScreenNumber').then((m) => ({ default: m.ScreenNumber })));
 // `?home=1&kit=1`: every widget and state with sample data, for development; a build leaves it out
 const Kit = import.meta.env.DEV ? lazy(() => import('./home/kit/Kit')) : null;
 
@@ -29,10 +31,12 @@ const queryClient = new QueryClient();
 const isHome = !publicToken && new URLSearchParams(window.location.search).get('home') === '1';
 const isLock = !publicToken && new URLSearchParams(window.location.search).get('lock') === '1';
 
-/** Home, or one of its two pages of states. */
+/** Home, one of its two pages of states, or the number of a screen. */
 function homeScreen(params: URLSearchParams) {
   if (params.get('cast') === '1') return <CastPage state={params.get('state')} />;
   if (Kit && params.get('kit') === '1') return <Kit only={params.get('state')} />;
+  const number = params.get('number');
+  if (number) return <ScreenNumber number={number} until={Number(params.get('until')) || undefined} />;
   return <HomeApp />;
 }
 

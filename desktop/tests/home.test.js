@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
+const { createScreenBook } = require('../home-screen-book');
 const { createDesktopHome, matchDisplay, recordFailure, FAILURE_WINDOW_MS, ASK_TIMEOUT_MS, RETRY_MS, ACTIVITY_MS, RELEASE_MS } = require('../home');
 
 const display = (id, x, width = 800, height = 600, scaleFactor = 1) => ({
@@ -112,9 +113,13 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
   };
   const bridges = [];
   const world_ = { timers, log, stored, windows, screen, layer, bridges, tray: null, told: [] };
+  const save = (change) => Object.assign(stored, change) && !unwritable;
+  world_.book = createScreenBook({ screen, read: () => stored, save, now: timers.now });
   world_.home = createDesktopHome({
     BrowserWindow: Window,
     screen,
+    book: world_.book,
+    screensChanged: () => (world_.screensTold = (world_.screensTold ?? 0) + 1),
     layer: supported ? layer : null,
     createBridge: (on) => {
       // as the real one: it remembers the screens that asked
@@ -126,6 +131,8 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
         frames: [],
         listen: async () => `http://bridge/${bridges.length}`,
         setFrame: (key, image) => bridge.frames.push([key, image]),
+        dropped: [],
+        drop: (key) => bridge.dropped.push(key),
         raise: (pid) => bridge.raised.push(pid),
         close: () => log.push('close'),
       };
@@ -142,11 +149,12 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
     },
     read: () => stored,
     // as the app's own: it remembers also what it could not write
-    save: (change) => Object.assign(stored, change) && !unwritable,
+    save,
     windowOptions: () => ({ preload: 'preload.js', sandbox: true }),
     indexFile: () => 'index.html',
     wire: () => {},
     openFallback: (query) => log.push(`fallback ${JSON.stringify(query)}`),
+    showDesktop: () => log.push('show desktop'),
     startWithComputer: (on) => log.push(`start with the computer ${on}`),
     claim: () => !claimed,
     refused: (why) => log.push(why ? `refused ${why}` : 'refused'),
@@ -188,8 +196,8 @@ test('turning Home on stores it, starts with the computer, and puts one offscree
   assert.ok(w.log.includes('start with the computer true'));
   assert.strictEqual(w.tray, 'on');
   assert.deepStrictEqual(w.windows.map((win) => win.query), [
-    { home: '1', desktop: 'main' },
-    { home: '1', desktop: 'painting' },
+    { home: '1', desktop: 'main', screen: 's1' },
+    { home: '1', desktop: 'main', screen: 's2' },
   ]);
   const [first, second] = w.windows;
   assert.strictEqual(first.options.show, false);
@@ -476,7 +484,10 @@ test('a window made again on a screen scaled by a half is still tied to it', asy
   await ask(w);
   w.bridges[0].on.screen('1200,0,2560,1440');
   await w.timers.pass(0);
-  await w.home.set({ displays: 'all' });
+  // "Nothing" takes the second screen's window away, and "Home" makes one again
+  w.home.screens.act({ do: 'change', key: 's2', change: { show: 'nothing' } });
+  await w.timers.pass(0);
+  w.home.screens.act({ do: 'change', key: 's2', change: { show: 'home' } });
   await w.timers.pass(0);
   const made = w.windows.at(-1);
   assert.strictEqual(w.windows.length, 3);
@@ -704,7 +715,242 @@ test('only the first window of a run is told to open on the start project', asyn
   w.screen.emit('display-metrics-changed', {}, w.screen.displays[0], ['scaleFactor']);
   await w.timers.pass(0);
   assert.deepStrictEqual(w.windows.map((win) => win.query), [
-    { home: '1', desktop: 'main' },
-    { home: '1', desktop: 'main', again: '1' },
+    { home: '1', desktop: 'main', screen: 's1' },
+    { home: '1', desktop: 'main', screen: 's1', again: '1' },
   ]);
+});
+
+const second = (over = {}) => ({ ...display(2, 800, 1920, 1080), ...over });
+const list = (w) => w.stored.home.screens;
+
+test('a mirrored screen is one box in Settings, not a second one said to be unplugged', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), display(2, 0)];
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[1], ['bounds']);
+  await w.timers.pass(0);
+  const view = w.home.screens.view(w.windows[0].webContents);
+  assert.strictEqual(view.mirrored, true);
+  // known to the page by name and setup, and marked as not to be drawn
+  assert.deepStrictEqual(view.screens.map((s) => [s.key, s.copy]), [['s1', false], ['s2', true]]);
+  // the setup is kept for when the screens show each their own picture again
+  assert.strictEqual(list(w).find((s) => s.key === 's2').layout, 'side');
+});
+
+test('with no screen at all for a moment, as between two cables, nothing breaks', async () => {
+  const w = world({ displays: [display(1, 0)] });
+  await w.home.turnOn();
+  await ask(w);
+  const page = w.windows[0].webContents;
+  w.screen.displays = [];
+  w.screen.getPrimaryDisplay = () => undefined;
+  w.screen.emit('display-removed', {}, { id: 1 });
+  await w.timers.pass(0);
+  assert.doesNotThrow(() => w.home.screens.ask(page, []));
+  assert.doesNotThrow(() => w.home.screens.view(page));
+});
+
+test('beside two mirrored screens the one asked about is not taken for a copy', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed', {}, { id: 2 });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), second({ id: 3 }), second({ id: 4 })];
+  w.screen.emit('display-added', {}, w.screen.displays[1]);
+  await w.timers.pass(0);
+  const view = w.home.screens.view({});
+  const asked = view.screens.find((s) => s.ask)?.ask;
+  assert.strictEqual(asked, 's2');
+  assert.strictEqual(view.screens.find((s) => s.key === asked).copy, false);
+});
+
+test('turning Home off tells a window of its own that the questions are its again', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.screensTold = 0;
+  await w.home.turnOff();
+  assert.ok(w.screensTold > 0);
+});
+
+test('a screen set to Nothing has no window and keeps its wallpaper', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  const kept = [];
+  w.layer.attach = async (_url, leftAlone) => kept.push(w.screen.displays.filter((d) => leftAlone(d.bounds)).map((d) => d.id));
+  await w.home.turnOn();
+  w.home.screens.act({ do: 'change', key: 's2', change: { show: 'nothing' } });
+  await w.timers.pass(0);
+  assert.deepStrictEqual(kept, [[], [2]]);
+  assert.strictEqual(w.windows[1].destroyed, true);
+});
+
+test('with Home set to Nothing on every screen there is no picture to wait for', async () => {
+  const w = world({ preferences: { homeIntroduced: true, home: { screens: [
+    { key: 's1', name: 'Screen 1', match: { label: '', internal: false, w: 800, h: 600, x: 0, y: 0, n: 0 }, show: 'nothing', set_up: true },
+  ], alone: { key: 's1', w: 800, h: 600 } } } });
+  await w.home.turnOn();
+  await w.timers.pass(ASK_TIMEOUT_MS + RETRY_MS);
+  assert.strictEqual(w.home.view().status, 'on');
+  assert.strictEqual(w.windows.length, 0);
+});
+
+test('one screen has the AI step forward, and a screen nobody set up has none', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  w.screen.getCursorScreenPoint = () => ({ x: 900, y: 10 });
+  await w.home.turnOn();
+  await ask(w);
+  const [one, two] = w.windows.map((win) => win.webContents);
+  // the second screen is new: it shows the painting, so a notification must not show words
+  assert.strictEqual(w.home.screens.view(two).elsewhere, true);
+  assert.strictEqual(w.home.screens.view(one).elsewhere, false);
+  assert.strictEqual(w.home.screens.hidesWords(), true);
+
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'board' } });
+  await w.timers.pass(0);
+  assert.strictEqual(w.home.screens.hidesWords(), false);
+  // the page is told in the same step, so it does not start the call with what it knew before
+  assert.strictEqual(w.home.screens.ask(two, ['q-1']), false);
+  assert.strictEqual(w.home.screens.ask(one, ['q-1']), true);
+  assert.strictEqual(w.home.screens.ask({}, ['q-1']), true);
+  // the pointer was on the second screen
+  assert.strictEqual(w.home.screens.view(two).elsewhere, false);
+  assert.strictEqual(w.home.screens.view(one).elsewhere, true);
+  // it stays there while the question is open, and is chosen anew for the next one
+  w.screen.getCursorScreenPoint = () => ({ x: 10, y: 10 });
+  w.home.screens.ask(one, ['q-1', 'q-2']);
+  assert.strictEqual(w.home.screens.view(one).elsewhere, true);
+  w.home.screens.ask(one, []);
+  w.home.screens.ask(two, []);
+  w.home.screens.ask(one, ['q-3']);
+  assert.strictEqual(w.home.screens.view(one).elsewhere, false);
+  // a window that is no screen's has the calls only while there is no page behind the icons
+  assert.strictEqual(w.home.screens.view({}).elsewhere, true);
+});
+
+test('a screen without a name keeps its setup while it stays plugged in, and is asked about when it comes back', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  await ask(w);
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), second({ bounds: { x: 800, y: 0, width: 1280, height: 720 } })];
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[1], ['bounds']);
+  await w.timers.pass(0);
+  assert.deepStrictEqual(list(w).map((s) => s.key), ['s1', 's2']);
+
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed');
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), second({ id: 3 })];
+  w.screen.emit('display-added');
+  await w.timers.pass(0);
+  const page = w.windows.at(-1).webContents;
+  const view = w.home.screens.view(page);
+  assert.strictEqual(view.screens.find((s) => s.key === view.key).ask, 's2');
+  assert.strictEqual(view.screens.find((s) => s.key === view.key).set_up, false);
+
+  w.home.screens.answer(page, true);
+  await w.timers.pass(0);
+  assert.deepStrictEqual(list(w).map((s) => [s.key, s.layout]), [['s1', 'board-shelf'], ['s2', 'side']]);
+  const back = w.windows.at(-1).webContents;
+  assert.strictEqual(w.home.screens.view(back).restored, true);
+});
+
+const picture = (name) => ({ name, isEmpty: () => false });
+
+test('the picture of a screen is dropped with its window, so the next screen in its place never gets it', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  await ask(w);
+  const place = key(w.screen.displays[1]);
+  await ask(w, w.screen.displays[1]);
+  w.windows[1].webContents.emit('paint', {}, {}, picture('board of DELL'));
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed', {}, { id: 2 });
+  await w.timers.pass(0);
+  assert.ok(w.bridges[0].dropped.includes(place));
+});
+
+test('a screen the layer names before Electron lists it gets no picture of another screen', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.windows[0].webContents.emit('paint', {}, {}, picture('board of the laptop'));
+  w.bridges[0].frames.length = 0;
+  await ask(w, second());
+  assert.deepStrictEqual(w.bridges[0].frames, []);
+  w.windows[0].webContents.emit('paint', {}, {}, picture('board of the laptop, again'));
+  assert.deepStrictEqual(w.bridges[0].frames.map(([name]) => name), [key(display(1, 0))]);
+});
+
+test('a screen without a name unplugged and plugged in while Home is busy is asked about, not believed', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  await ask(w);
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  await w.timers.pass(0);
+  // the same Display.id, and both events before the queue has looked
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed', {}, { id: 2 });
+  w.screen.displays = [display(1, 0), second()];
+  w.screen.emit('display-added', {}, w.screen.displays[1]);
+  await w.timers.pass(0);
+  assert.strictEqual(w.book.view('s1').screens.find((s) => s.connected && !s.main).ask, 's2');
+});
+
+test('a window that is no screen\u2019s never writes to a screen nobody set up, main or not', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  const projector = second({ label: 'EPSON PJ' });
+  // the projector comes and the system makes it the main screen
+  w.screen.displays = [projector, display(1, 0)];
+  w.screen.emit('display-added', {}, projector);
+  await w.timers.pass(0);
+  const page = w.home.screens.settings({});
+  assert.strictEqual(page.settings.start, 'board-shelf');
+  w.home.screens.write({}, { ...page.settings, start: 'board' });
+  assert.deepStrictEqual(list(w).map((s) => [s.layout, s.set_up]), [['board', true], ['picture', false]]);
+});
+
+test('"Yes" for a screen can be said from Settings on another one', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  await ask(w);
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed', {}, { id: 2 });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), second({ id: 3 })];
+  w.screen.emit('display-added', {}, w.screen.displays[1]);
+  await w.timers.pass(0);
+  const main = w.windows[0].webContents;
+  const asking = w.home.screens.view(main).screens.find((s) => s.ask);
+  assert.strictEqual(w.home.screens.answer(main, true, asking.key), true);
+  await w.timers.pass(0);
+  assert.deepStrictEqual(list(w).map((s) => s.layout), ['board-shelf', 'side']);
+});
+
+test('"Home settings" shows the desktop for the page behind it, and opens a window when there is no page or Home rests', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.log.length = 0;
+  w.home.openSettings();
+  assert.deepStrictEqual(w.log, ['show desktop']);
+  assert.deepStrictEqual(w.windows[0].webContents.sent.at(-1), ['home-screens-open', undefined]);
+  w.home.pause();
+  w.log.length = 0;
+  w.home.openSettings();
+  assert.deepStrictEqual(w.log, ['fallback {"home":"1","settings":"1"}']);
+  w.home.resume();
+  w.home.screens.act({ do: 'change', key: 's1', change: { show: 'nothing' } });
+  await w.timers.pass(0);
+  w.log.length = 0;
+  w.home.openSettings();
+  assert.deepStrictEqual(w.log, ['fallback {"home":"1","settings":"1"}']);
 });

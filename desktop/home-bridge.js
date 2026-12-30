@@ -252,6 +252,11 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
         wake(screen);
       }
     },
+    /** Forgets the picture of a screen: the next screen in its place must not get it. */
+    drop(key) {
+      const screen = screens.get(key);
+      if (screen) screen.image = null;
+    },
     /** The keys of the screens that asked for pictures. */
     screens: () => [...screens.keys()],
     close() {

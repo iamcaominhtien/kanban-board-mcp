@@ -91,6 +91,34 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // the person read the line Home shows about the desktop
     acknowledge: () => ipcRenderer.send('home-desktop-ack'),
   },
+  // Home on the desktop: each screen's setup. `null` from `settings` or `view`: this computer has no screens to set up.
+  homeScreens: {
+    settings: () => ipcRenderer.sendSync('home-screens-settings'),
+    view: () => ipcRenderer.sendSync('home-screens-view'),
+    adopt: (before) => ipcRenderer.sendSync('home-screens-adopt', before),
+    write: (settings) => ipcRenderer.sendSync('home-screens-write', settings),
+    // {do: 'change'|'copy'|'undo'|'swap'|'forget', key?, from?, change?}
+    act: (action) => ipcRenderer.sendSync('home-screens-act', action),
+    // "Is this Screen 2?": yes or no
+    // `key` names the asked screen when Settings answers for another one
+    answer: (yes, key) => ipcRenderer.sendSync('home-screens-answer', yes, key),
+    helloShown: () => ipcRenderer.sendSync('home-screens-hello'),
+    // the open questions this page knows of, so that one screen has the AI step forward
+    asking: (ids) => ipcRenderer.sendSync('home-screens-asking', ids),
+    showNumbers: () => ipcRenderer.sendSync('home-screens-numbers'),
+    onChange: (callback) => {
+      const handler = (_event, view) => callback(view);
+      ipcRenderer.on('home-screens', handler);
+      return () => ipcRenderer.removeListener('home-screens', handler);
+    },
+    onOpenSettings: (callback) => {
+      const handler = () => callback();
+      ipcRenderer.on('home-screens-open', handler);
+      return () => ipcRenderer.removeListener('home-screens-open', handler);
+    },
+    // {params, etag, since, maxAge, actor}; resolves to {status, etag, body}
+    read: (request) => ipcRenderer.invoke('home-read', request),
+  },
   // the text zoom of the window (View > Zoom In): Home grows with it
   getZoomFactor: () => webFrame.getZoomFactor(),
   appCommandsReady: () => ipcRenderer.send('app-commands-ready'),

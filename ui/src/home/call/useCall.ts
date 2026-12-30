@@ -53,6 +53,8 @@ export interface CallProps {
   offline: boolean;
   /** Full screen, screen sharing, Focus, a locked or covered screen: nothing of a call may show. */
   away: boolean;
+  /** Another screen has the AI step forward. */
+  elsewhere?: boolean;
   /** A widget is being dragged. */
   dragging: boolean;
   /** Asks the app to show a ticket. */
@@ -377,12 +379,12 @@ function usePanel(model: Model, around: Shown) {
 }
 
 /** The call Home draws now, what its buttons do, and what the cards on the board say about it. */
-export function useCall({ snapshot, offline, away, dragging, open }: CallProps) {
+export function useCall({ snapshot, offline, away, elsewhere, dragging, open }: CallProps) {
   const [onTheWay, setOnTheWay] = useState<ReadonlySet<string>>(new Set());
   const [takenBack, keepOpen] = useForAWhile(UNLISTED_MS);
   const unlisted = useMemo(() => new Set([...onTheWay, ...takenBack]), [onTheWay, takenBack]);
-  const { given, entries, news, holding } = useGiven({ snapshot, away, dragging, unlisted });
-  const { model, now, change } = useModel(given, snapshot !== null);
+  const { given, entries, news, holding } = useGiven({ snapshot, away, elsewhere, dragging, unlisted });
+  const { model, now, change } = useModel(given, snapshot !== null, elsewhere);
   const order = useMemo(() => given.open.map((q) => q.id), [given]);
   const board = useBoard(change, order, [onTheWay, setOnTheWay], keepOpen);
   const retryRead = useWhyOver(model, entries, change, keepOpen);

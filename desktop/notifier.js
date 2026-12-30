@@ -30,6 +30,15 @@ function shouldNotify(row, ctx = {}) {
 /** Questions that follow one another this closely share one sound. */
 const QUESTION_QUIET_MS = 60_000;
 
+/** A row that asks the person something, also one that asks again. */
+const asks = (row) => Boolean(row.needs) && row.kind === 'question';
+
+/** The notice of a question without its words, for when they could stand on a screen that others see. */
+const wordless = (notice) => ({ ...notice, title: 'An AI needs you', body: '', actions: [] });
+
+/** The notice as it is shown: without its words when it asks something and `hide` says so. */
+const shownAs = (notice, hide) => (notice.asks && hide() ? wordless(notice) : notice);
+
 /** The text of one notice for a row (or for a group of rows that waited for the 20 s window). */
 function noticeFor(rows) {
   if (rows.length === 1) {
@@ -46,6 +55,7 @@ function noticeFor(rows) {
       actions,
       needs: Boolean(row.needs),
       open: row,
+      ...(asks(row) && { asks: true }),
       // a reminder is no new question: it sounds as it always did
       ...(row.needs && row.kind === 'question' && !row.reminded && { question: true }),
     };
@@ -61,6 +71,7 @@ function noticeFor(rows) {
     actions: [],
     needs: needs > 0,
     open: { group: true, ids: rows.map((r) => r.id), needs: needs > 0, title },
+    ...(rows.some(asks) && { asks: true }),
     // a reminder in the group is no new question: the group sounds as a reminder always did
     ...(needs > 0 && rows.filter((r) => r.needs).every((r) => r.kind === 'question' && !r.reminded) && { question: true }),
   };
@@ -319,6 +330,7 @@ function encodeActor(name) {
  */
 function startNotifier(opts) {
   const { Notification, app, nativeImage, platform = process.platform, apiSecret = '', getWindow, onOpen } = opts;
+  const hideWords = opts.hideWords || (() => false);
   const soundPlayer = opts.soundPlayer || createSoundPlayer({ platform });
   let port = opts.port || null;
   let actor = 'user';
@@ -405,7 +417,7 @@ function startNotifier(opts) {
   function presentNotice(notice) {
     const wantsSound = soundOn && notice.needs && (!notice.question || claimQuestionSound());
     const ownSound = wantsSound && soundPlayer.usable();
-    const n = makeNotification(notice, { silent: !wantsSound || ownSound });
+    const n = makeNotification(shownAs(notice, hideWords), { silent: !wantsSound || ownSound });
     if (n && ownSound) soundPlayer.play(soundName);
     if (n && notice.needs && platform === 'darwin' && !focused()) bounceDock();
     return n;
@@ -652,6 +664,7 @@ module.exports = {
   TEST_TITLE,
   shouldNotify,
   noticeFor,
+  shownAs,
   badgePlan,
   redDotBitmap,
   systemSettingsUrl,

@@ -1,0 +1,133 @@
+/* Settings, part "Screens": the screens as they stand on the desk (design/detail/desk.css). */
+.desk .desk-map {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-10);
+  margin-bottom: var(--space-10);
+  padding: var(--space-15);
+  border-radius: var(--radius-18);
+  background-color: var(--sand-soft);
+}
+.desk .desk-map-in {
+  position: relative;
+  flex-shrink: 0;
+}
+.desk .mon {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-10);
+  background-color: var(--paper);
+  border: var(--space-2) solid var(--line-field);
+  text-align: center;
+}
+/* a box with its number has no room for the name: the number stands for it */
+.desk .mon .mon-num ~ b {
+  display: none;
+}
+.desk .mon:hover {
+  border-color: var(--night);
+}
+.desk .mon[aria-pressed='true'] {
+  background-color: var(--sand);
+  border-color: var(--orange);
+  border-width: var(--space-4);
+}
+.desk .mon.mon-off {
+  border-style: dashed;
+  background-color: var(--sand);
+  color: var(--quiet);
+}
+.desk .mon b {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-13);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desk .mon span {
+  font-size: var(--text-12);
+  font-weight: var(--weight-500);
+}
+.desk .mon .mon-num {
+  font-size: var(--text-44);
+  font-weight: var(--weight-800);
+  line-height: var(--leading-tight);
+}
+.desk .desk-btns {
+  padding-bottom: var(--space-6);
+}
+.desk .panel.copy-menu {
+  position: static;
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: var(--size-324);
+  gap: var(--space-4);
+  padding: var(--space-8);
+}
+.desk .panel.copy-menu .sel {
+  width: 100%;
+}
+.desk .set-row .sel[aria-disabled='true'],
+.desk .bt[aria-disabled='true'] {
+  background-color: var(--sand-soft);
+  color: var(--quiet);
+  cursor: default;
+}
+
+/* the one small line on a new screen */
+.desk .hello.hello-screen {
+  left: 50%;
+  translate: -50% 0;
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-18);
+  min-height: var(--size-52);
+}
+.desk .hello.hello-screen button {
+  margin-right: 0;
+}
+
+/* the moves of the part (`design/detail/states.json`); their times are in `motion.ts` */
+.desk.is-live .panel:not([data-ghost]) .desk-map-in.is-turn-a {
+  animation: map-turn-a var(--fade-ms) var(--ease-out);
+}
+.desk.is-live .panel:not([data-ghost]) .desk-map-in.is-turn-b {
+  animation: map-turn-b var(--fade-ms) var(--ease-out);
+}
+@keyframes map-turn-a {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes map-turn-b {
+  from {
+    opacity: 0;
+  }
+}
+.desk.is-live .panel:not([data-ghost]) .screens-line {
+  animation: home-rise var(--arrive-ms) var(--ease-out) backwards;
+}
+.desk.is-live .panel:not([data-ghost]) .mon-num {
+  animation: home-pop var(--arrive-ms) cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+.desk.is-live .panel:not([data-ghost]) .mon {
+  transition:
+    border-color var(--tint-ms) var(--ease-out),
+    outline-color var(--tint-ms) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .panel:not([data-ghost]) .desk-map-in.is-turn-a,
+  .desk.is-live .panel:not([data-ghost]) .desk-map-in.is-turn-b,
+  .desk.is-live .panel:not([data-ghost]) .screens-line,
+  .desk.is-live .panel:not([data-ghost]) .mon-num {
+    animation: none;
+  }
+  .desk.is-live .panel:not([data-ghost]) .mon {
+    transition: none;
+  }
+}
