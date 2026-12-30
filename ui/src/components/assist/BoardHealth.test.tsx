@@ -815,10 +815,10 @@ describe('what Board AI did and asks', () => {
     expect(document.activeElement).toBe(button('Why: Give KAN-162 a higher priority?'));
   });
 
-  it('calls a person without a name Somebody', () => {
+  it('calls whoever gave no name the owner', () => {
     localStorage.setItem('kanbanActor', 'Ha My');
     withActions([{ ...priority, state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 10) }]);
-    expect(screen.getByTestId('done-priority').textContent).toContain('Somebody said yes');
+    expect(screen.getByTestId('done-priority').textContent).toContain('The owner said yes');
   });
 
   it('asks with the question, the reason and the change, and marks what always asks', () => {

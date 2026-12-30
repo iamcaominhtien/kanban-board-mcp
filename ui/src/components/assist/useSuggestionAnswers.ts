@@ -6,7 +6,7 @@ import { extractError } from '../../api/extractError';
 import type { BoardAction, BoardActionKind } from '../../types/assist';
 import { move } from './motion';
 import { clockText } from './roundText';
-import { startsTeam, stopsWork } from './suggestionText';
+import { personName, startsTeam, stopsWork } from './suggestionText';
 
 export type Doing = 'yes' | 'no' | 'undo';
 
@@ -53,7 +53,7 @@ function takenProblem(item: BoardAction, taken: Taken): Problem {
     return { text: 'Somebody is answering this now. Your click changed nothing.', still: item };
   }
   const at = taken.decided_at ? clockText(new Date(taken.decided_at)) : '';
-  const who = taken.decided_by === 'user' || !taken.decided_by ? 'Somebody' : taken.decided_by;
+  const who = taken.decided_by ? personName(taken.decided_by, '') : 'Somebody';
   const said = taken.state === 'done' ? 'yes' : 'no';
   const when = at ? `, at ${at}` : '';
   return {

@@ -10,6 +10,7 @@ import { LineIcon } from '../ui/LineIcon';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
 import { clockText, dayText } from './roundText';
+import { personName } from './suggestionText';
 import { currentActor } from '../notifications/notificationUi';
 import './boardHealth.css';
 
@@ -185,9 +186,8 @@ function inOwnTime(line: string, day: Desk['day']): string {
 
 /** Why there is nothing to do on a board where somebody chose "Not here", and the way back. */
 export function ChoseOff({ desk, onSettings }: { desk: Desk; onSettings: () => void }) {
-  let who = !desk.chosenBy || desk.chosenBy === currentActor() ? 'You' : desk.chosenBy;
-  // the board's own user has no name to say
-  if (who === 'user') who = 'Somebody';
+  const me = currentActor();
+  const who = personName(desk.chosenBy || me, me);
   return (
     <section className="bh-section" data-testid="chose-off">
       <h3 className="bh-h">{who} chose “Not here”</h3>
