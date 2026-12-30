@@ -34,7 +34,7 @@ export interface Problem {
 }
 
 /** What the 409 of a second Yes or No says. */
-interface Taken {
+export interface Taken {
   state?: BoardAction['state'];
   decided_by?: string | null;
   decided_at?: string | null;
@@ -66,7 +66,7 @@ function takenProblem(item: BoardAction, taken: Taken): Problem {
 const whoWrote = (taken: Taken) => (!taken.by || taken.by === 'user' ? 'somebody' : taken.by);
 
 /** The words for an Undo that is not possible. */
-function keptText(taken: Taken): string {
+export function keptText(taken: Taken): string {
   const by = whoWrote(taken);
   switch (taken.reason) {
     case 'answered':

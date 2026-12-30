@@ -11,6 +11,7 @@ pub mod ai_code;
 pub mod ai_goal;
 pub mod ai_hooks;
 pub mod ai_knowledge;
+pub mod ai_log;
 pub mod ai_power;
 pub mod ai_questions;
 pub mod ai_releases;
@@ -32,6 +33,7 @@ pub fn routes() -> Routes {
         .merge(ai_tools::routes())
         .merge(ai_board::routes())
         .merge(ai_power::routes())
+        .merge(ai_log::routes())
         .merge(ai_questions::routes())
         .merge(ai_alone::routes())
         // `main.py` includes it second, after the projects' router: no route the app registers before this crate can

@@ -1,0 +1,469 @@
+/** AI Team › Log: what every AI did, newest first, in plain words (design/detail/log.md, `log.page`, `log.entry`). */
+import { useEffect, useRef, useState } from 'react';
+import { useAiTeams } from '../../api/ai';
+import { useLogEntry, useLogHead, useLogPages, type LogCounts, type LogEntry, type LogFilters } from '../../api/aiLog';
+import { useOnline } from '../../hooks/useOnline';
+import { FocusButton } from './FocusButton';
+import { LogEntryCard, type Said } from './LogEntryCard';
+import { openRun } from './runLink';
+import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
+import { DAYS, WHOLE_KEY, dayValue, daysOf, rangeOf, readLogState, syncLogAddress, type Days } from './logAddress';
+import { clockTime, dayName, LogFace, Skeleton } from './logParts';
+import './aiLog.css';
+
+interface Props {
+  projectId: string;
+  onOpenTicket: (ticketId: string) => void;
+}
+
+const NOT_HERE =
+  'What the teams and your own Claude Code change on tickets and Docs pages. What Board AI changes from its chat. ' +
+  'What the board refused. What an AI only read. What people changed on tickets by hand.';
+
+const OFFLINE = 'Not connected';
+
+const count = (n: number) => n.toLocaleString('en-US');
+
+/** The button for what came meanwhile. One page is asked, so a full one says no number. */
+function newWords(waiting: number): string {
+  if (waiting === 1) return 'Show 1 new entry';
+  return waiting >= 50 ? 'Show new entries' : `Show ${waiting} new entries`;
+}
+
+function countWords(c: LogCounts): string {
+  const parts: [number, string][] = [
+    [c.done, 'done'],
+    [c.refused, 'refused'],
+    [c.failed, 'failed'],
+    [c.undone, 'undone'],
+    [c.atWork, 'at work'],
+  ];
+  return parts
+    .filter(([n]) => n > 0)
+    .map(([n, word]) => `${count(n)} ${word}`)
+    .join(', ');
+}
+
+function Pick({
+  label,
+  value,
+  options,
+  onPick,
+  off,
+}: {
+  label: string;
+  value: string;
+  options: [string, string][];
+  onPick: (value: string) => void;
+  off?: boolean;
+}) {
+  return (
+    <select
+      className="lg-field"
+      aria-label={label}
+      value={value}
+      disabled={off}
+      title={off ? OFFLINE : undefined}
+      onChange={(e) => onPick(e.target.value)}
+    >
+      {options.map(([v, name]) => (
+        <option key={v} value={v}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+interface TicketProps {
+  value: string;
+  onSearch: (ticket: string) => void;
+  off: boolean;
+}
+
+function TicketField({ value, onSearch, off }: TicketProps) {
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  const change = (next: string) => {
+    setTyped(next);
+    if (next === '' || WHOLE_KEY.test(next)) onSearch(next);
+  };
+  return (
+    <label className="lg-label lg-row">
+      Ticket
+      <input
+        className="lg-field lg-key"
+        placeholder="Type a key"
+        value={typed}
+        disabled={off}
+        title={off ? OFFLINE : undefined}
+        onChange={(e) => change(e.target.value.trim())}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onSearch(typed);
+        }}
+      />
+    </label>
+  );
+}
+
+interface FilterProps {
+  projectId: string;
+  filters: LogFilters;
+  onFilters: (filters: LogFilters) => void;
+  counts: LogCounts | undefined;
+  loading: boolean;
+  off: boolean;
+}
+
+function DayField({ filters, onFilters, off }: Pick<FilterProps, 'filters' | 'onFilters' | 'off'>) {
+  const [oneDay, setOneDay] = useState(false);
+  const days: Days = oneDay ? 'one' : daysOf(filters);
+  return (
+    <>
+      <Pick
+        label="Which days"
+        value={days}
+        options={DAYS}
+        off={off}
+        onPick={(value) => {
+          setOneDay(value === 'one');
+          if (value !== 'one') onFilters({ ...filters, since: undefined, until: undefined, ...rangeOf(value as Days) });
+        }}
+      />
+      {days === 'one' ? (
+        <input
+          type="date"
+          className="lg-field"
+          aria-label="Day"
+          value={dayValue(filters.since)}
+          onChange={(e) =>
+            onFilters({ ...filters, since: undefined, until: undefined, ...rangeOf('one', e.target.value) })
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Filters({ projectId, filters, onFilters, counts, loading, off }: FilterProps) {
+  const teams = useAiTeams(projectId, true);
+  const who: [string, string][] = [
+    ['', 'Everybody'],
+    ['board-ai', 'Board AI'],
+    ...(teams.data ?? []).map((t): [string, string] => [t.id, t.name]),
+  ];
+  const ended: [string, string][] = [['', 'Ended any way'], ...Object.entries(ENDING_WORDS)];
+  const set = (patch: LogFilters) => onFilters({ ...filters, ...patch });
+  const filtered = Object.values(filters).some(Boolean);
+  return (
+    <div className="lg-filters" data-testid="log-filters">
+      <Pick
+        off={off}
+        label="Who"
+        value={filters.member ?? ''}
+        options={who}
+        onPick={(v) => set({ member: v || undefined })}
+      />
+      <Pick
+        off={off}
+        label="What"
+        value={filters.action ?? ''}
+        options={WHAT}
+        onPick={(v) => set({ action: v || undefined })}
+      />
+      <Pick
+        label="How it ended"
+        value={filters.result ?? ''}
+        options={ended}
+        off={off}
+        onPick={(v) => set({ result: (v || undefined) as LogFilters['result'] })}
+      />
+      <DayField filters={filters} onFilters={onFilters} off={off} />
+      <TicketField
+        off={off}
+        value={filters.ticket ?? ''}
+        onSearch={(t) => set({ ticket: t.toUpperCase() || undefined })}
+      />
+      {filtered ? (
+        <button type="button" className="lg-btn" aria-label="Clear the filters" onClick={() => onFilters({})}>
+          Clear
+        </button>
+      ) : null}
+      <p className="lg-count" data-testid="log-count">
+        {counts ? (
+          <>
+            <b>{counts.total === 1 ? '1 entry' : `${count(counts.total)} entries`}</b>{' '}
+            <span className="lg-muted">{countWords(counts)}</span>
+          </>
+        ) : (
+          <b>{loading ? 'Loading' : 'No number'}</b>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function Line({ entry, you, onOpen }: { entry: LogEntry; you: string; onOpen: () => void }) {
+  const words = sentenceOf(entry, you);
+  const { who, did, face } = words;
+  return (
+    <button
+      type="button"
+      id={`log-line-${entry.id}`}
+      className="lg-line-btn"
+      aria-expanded="false"
+      onClick={onOpen}
+      data-testid="log-line"
+    >
+      <span className="lg-time">{clockTime(entry.createdAt)}</span>
+      <LogFace face={face} who={who} />
+      <span className="lg-words">
+        <b>{who}</b>
+        {gap(words)}
+        {did}
+      </span>
+      <span className="lg-end">{ENDING_WORDS[entry.ending]} ›</span>
+    </button>
+  );
+}
+
+function byDay(entries: LogEntry[]): [string, LogEntry[]][] {
+  const days: [string, LogEntry[]][] = [];
+  for (const entry of entries) {
+    const name = dayName(entry.createdAt);
+    const last = days[days.length - 1];
+    if (last && last[0] === name) last[1].push(entry);
+    else days.push([name, [entry]]);
+  }
+  return days;
+}
+
+function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  if (filtered) {
+    return (
+      <div>
+        <h2 className="lg-h2">Nothing fits these filters</h2>
+        <p>Take one filter away, or clear them all.</p>
+        <button type="button" className="lg-btn" onClick={onClear}>
+          Clear the filters
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <h2 className="lg-h2">No AI has done anything yet</h2>
+      <p>The first entry comes when a team starts, or when Board AI tidies.</p>
+    </div>
+  );
+}
+
+interface OlderProps {
+  pages: ReturnType<typeof useLogPages>;
+  filtered: boolean;
+  off: boolean;
+  /** Ask for the next page. */
+  onOlder: () => void;
+}
+
+function Older({ pages, filtered, off, onOlder }: OlderProps) {
+  if (pages.isFetchNextPageError) {
+    return (
+      <p className="lg-line lg-bad" role="alert">
+        Couldn’t load older entries.{' '}
+        <FocusButton className="lg-link" onClick={onOlder}>
+          Try again
+        </FocusButton>
+      </p>
+    );
+  }
+  if (!pages.hasNextPage) {
+    return (
+      <p className="lg-muted">
+        {filtered ? 'These are all the entries that fit.' : 'This is the first entry of this project.'}
+      </p>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="lg-btn"
+      aria-disabled={off || pages.isFetchingNextPage}
+      title={off ? OFFLINE : undefined}
+      onClick={() => !off && !pages.isFetchingNextPage && onOlder()}
+    >
+      {pages.isFetchingNextPage ? 'Loading' : 'Show older'}
+    </button>
+  );
+}
+
+interface ElsewhereProps {
+  projectId: string;
+  id: string;
+  render: (entry: LogEntry) => React.ReactNode;
+}
+
+/** The entry of the address when it is not on the loaded pages. */
+function OpenElsewhere({ projectId, id, render }: ElsewhereProps) {
+  const query = useLogEntry(id);
+  const entry = query.data?.entry;
+  // an address may name the entry of another project
+  if (!entry || (entry.projectId && entry.projectId !== projectId)) return null;
+  return <>{render(entry)}</>;
+}
+
+interface DaysProps {
+  entries: LogEntry[];
+  you: string;
+  open: string | null;
+  onOpen: (id: string) => void;
+  card: (entry: LogEntry) => React.ReactNode;
+}
+
+/** The entries under the names of their days; the open one as its card. */
+function DayList({ entries, you, open, onOpen, card }: DaysProps) {
+  return byDay(entries).map(([name, list]) => (
+    <section key={name}>
+      <h2 className="lg-h2">{name}</h2>
+      <ul className="lg-lines">
+        {list.map((entry) => (
+          <li key={entry.id}>
+            {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
+}
+
+/** What the tab showed when a run was opened from it, so that coming back finds it again. */
+const leftForARun = new Map<string, ReturnType<typeof readLogState>>();
+
+/** The tab: filters, the days, their entries and what the log does not hold. */
+export function LogTab({ projectId, onOpenTicket }: Props) {
+  const [start] = useState(() => leftForARun.get(projectId) ?? readLogState(window.location.search));
+  useEffect(() => void leftForARun.delete(projectId), [projectId]);
+  const [filters, setFilters] = useState<LogFilters>(start.filters);
+  const [open, setOpen] = useState<string | null>(start.entry);
+  useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
+  useEffect(() => () => syncLogAddress(projectId, null), [projectId]);
+  const online = useOnline();
+  const pages = useLogPages(projectId, filters);
+  const head = useLogHead(projectId, filters);
+  // how a line ended follows the newest answer; nothing on the screen moves for it
+  const ends = new Map(head.data?.entries.map((e) => [e.id, e.ending]));
+  const entries = (pages.data?.pages.flatMap((p) => p.entries) ?? []).map((e) => ({
+    ...e,
+    ending: ends.get(e.id) ?? e.ending,
+  }));
+  const you = pages.data?.pages[0]?.you ?? '';
+  const top = pages.data?.pages[0]?.entries[0]?.seq ?? 0;
+  const waiting = pages.data ? (head.data?.entries ?? []).filter((e) => e.seq > top).length : 0;
+  const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
+  const filtered = Object.values(filters).some(Boolean);
+  const [said, setSaid] = useState<Record<string, Said>>({});
+  // an entry asked for by its address may be older than the pages loaded
+  const elsewhere = open && pages.data && !entries.some((e) => e.id === open) ? open : null;
+  const reload = () => {
+    void pages.refetch();
+    void head.refetch();
+  };
+  // a closed entry gives the focus back to its line
+  const closed = useRef<string | null>(null);
+  useEffect(() => {
+    if (open || !closed.current) return;
+    document.getElementById(`log-line-${closed.current}`)?.focus({ preventScroll: true });
+    closed.current = null;
+  }, [open]);
+  // older entries: the focus goes to the first one that came in
+  const main = useRef<HTMLDivElement>(null);
+  const [from, setFrom] = useState<number | null>(null);
+  useEffect(() => {
+    if (from === null || entries.length <= from) return;
+    main.current?.querySelectorAll<HTMLElement>('.lg-lines > li button')[from]?.focus();
+    setFrom(null);
+  }, [from, entries.length]);
+  const older = () => {
+    setFrom(entries.length);
+    void pages.fetchNextPage();
+  };
+  const card = (entry: LogEntry) => (
+    <LogEntryCard
+      entry={entry}
+      you={you}
+      offline={!online}
+      said={said[entry.id]}
+      onSaid={(answer) => setSaid((before) => ({ ...before, [entry.id]: answer }))}
+      onClose={() => {
+        closed.current = entry.id;
+        setOpen(null);
+      }}
+      onOpenTicket={onOpenTicket}
+      onOpenRun={(runId) => {
+        leftForARun.set(projectId, { filters, entry: entry.id });
+        openRun(runId);
+      }}
+      onChanged={reload}
+    />
+  );
+  return (
+    <div className="lg" data-testid="at-log">
+      <Filters
+        projectId={projectId}
+        filters={filters}
+        onFilters={(next) => {
+          setFilters(next);
+          setOpen(null);
+        }}
+        counts={counts}
+        loading={pages.isLoading}
+        off={!online}
+      />
+      <div className="lg-cols">
+        <div className="lg-main" ref={main}>
+          {!online ? (
+            <output className="lg-line lg-warn">
+              Not connected. This is what the board last said
+              {pages.dataUpdatedAt ? `, at ${clockTime(new Date(pages.dataUpdatedAt).toISOString())}` : ''}.
+            </output>
+          ) : null}
+          {waiting > 0 ? (
+            <div className="lg-waiting">
+              <button
+                type="button"
+                className="lg-btn"
+                aria-disabled={!online}
+                title={online ? undefined : OFFLINE}
+                onClick={() => online && reload()}
+              >
+                {newWords(waiting)}
+              </button>
+            </div>
+          ) : null}
+          {elsewhere ? <OpenElsewhere projectId={projectId} id={elsewhere} render={card} /> : null}
+          {pages.isLoading ? (
+            <div aria-busy="true">
+              <p className="lg-muted">Loading</p>
+              <Skeleton />
+            </div>
+          ) : null}
+          {pages.isError && !pages.data ? (
+            <p className="lg-line lg-bad" role="alert">
+              Couldn’t load the log.{' '}
+              <FocusButton className="lg-link" onClick={() => void pages.refetch()}>
+                Try again
+              </FocusButton>
+            </p>
+          ) : null}
+          {pages.data && entries.length === 0 ? <Empty filtered={filtered} onClear={() => setFilters({})} /> : null}
+          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} />
+          {entries.length > 0 ? <Older pages={pages} filtered={filtered} off={!online} onOlder={older} /> : null}
+        </div>
+        <aside className="lg-side">
+          <h2 className="lg-h2">What is not here yet</h2>
+          <p>{NOT_HERE}</p>
+        </aside>
+      </div>
+    </div>
+  );
+}

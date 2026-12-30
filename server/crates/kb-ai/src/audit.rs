@@ -9,6 +9,7 @@ use kb_base::{activity, pyjson, pytext, time};
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_audit, ai_project_settings, ai_run};
+use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, ExprTrait};
 use kb_db::sea_orm::{
     ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, ModelTrait, QueryFilter, QueryOrder, QuerySelect, Select,
@@ -41,6 +42,58 @@ pub fn digest(prev: &str, entry: &ai_audit::Model) -> String {
     format!("{:x}", Sha256::digest(body.as_bytes()))
 }
 
+/// The group of the "What" filter that holds the changes of tickets and Docs pages.
+pub const GROUP_TICKETS: &str = "tickets";
+/// The group of the "What" filter that holds what runs did.
+pub const GROUP_RUNS: &str = "runs";
+/// The group of the "What" filter that holds what was done to teams and to the project's AI.
+pub const GROUP_TEAMS: &str = "teams";
+/// The group of the "What" filter that holds what Board AI did.
+pub const GROUP_BOARD_AI: &str = "board_ai";
+
+/// Every action an entry may have, with the groups of the "What" filter it stands in. The one list: the page has a
+/// sentence for each (`ui/src/components/aiteam/logWords.ts`), and [`record`] refuses any other in debug builds and
+/// tests.
+pub const ACTIONS: &[(&str, &[&str])] = &[
+    ("team_created", &[GROUP_TEAMS]),
+    ("team_updated", &[GROUP_TEAMS]),
+    ("team_paused", &[GROUP_TEAMS]),
+    ("team_resumed", &[GROUP_TEAMS]),
+    ("team_removed", &[GROUP_TEAMS]),
+    ("team_health", &[GROUP_TEAMS]),
+    ("project_paused", &[GROUP_TEAMS]),
+    ("project_resumed", &[GROUP_TEAMS]),
+    ("account_signin", &[GROUP_TEAMS]),
+    ("ticket_edited_during_run", &[GROUP_TICKETS, GROUP_RUNS]),
+    ("ask_person", &[GROUP_RUNS]),
+    ("answer_question", &[GROUP_RUNS]),
+    ("run_queued", &[GROUP_RUNS]),
+    ("run_restarted", &[GROUP_RUNS]),
+    ("run_stopped_memory", &[GROUP_RUNS]),
+    ("run_finished", &[GROUP_RUNS]),
+    ("run_failed", &[GROUP_RUNS]),
+    ("run_cancelled", &[GROUP_RUNS]),
+    ("board_ai_tag", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_link", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_comment", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_priority", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_due_date", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_assign", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_status", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_duplicate", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_criteria", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_start", &[GROUP_BOARD_AI, GROUP_RUNS]),
+    ("board_ai_answer", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_restart", &[GROUP_BOARD_AI, GROUP_RUNS]),
+];
+
+/// The actions a value of the "What" filter means: the group of that name, or else the value itself.
+pub fn actions_of(value: &str) -> Vec<String> {
+    let group: Vec<String> =
+        ACTIONS.iter().filter(|(_, groups)| groups.contains(&value)).map(|(name, _)| (*name).to_string()).collect();
+    if group.is_empty() { vec![value.to_string()] } else { group }
+}
+
 /// What `record` takes besides the project, the action and the result.
 #[derive(Default, Clone)]
 pub struct Entry {
@@ -59,7 +112,14 @@ pub struct Entry {
 }
 
 /// Append an entry in its own session, so it is kept even when the action itself fails.
+///
+/// # Errors
+///
+/// When the database fails, and in debug builds (tests) for an action that is not in [`ACTIONS`].
 pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) -> Result<ai_audit::Model, DbErr> {
+    if cfg!(debug_assertions) && !ACTIONS.iter().any(|(name, _)| *name == action) {
+        return Err(DbErr::Custom(format!("'{action}' is not in kb_ai::audit::ACTIONS")));
+    }
     let mut detail = entry.detail;
     if let Some(via) = activity::current_origin().filter(|v| !v.is_empty()) {
         if !detail.contains_key("via") {
@@ -91,6 +151,37 @@ pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) 
     let stored = ai_audit::ActiveModel::from(draft).reset_all().insert(&session).await?;
     session.commit().await?;
     Ok(stored)
+}
+
+/// Marks the entry that wrote down a change of Board AI as taken back. `reverted_at` is not part of the chain's
+/// hash, so this leaves the chain whole.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn mark_reverted(
+    project_id: &str,
+    action: &str,
+    target: &str,
+    action_id: &str,
+    by: &str,
+) -> Result<(), DbErr> {
+    let session = database::session();
+    let entry = ai_audit::Entity::find()
+        .filter(ai_audit::Column::ProjectId.eq(project_id))
+        .filter(ai_audit::Column::Action.eq(action))
+        .filter(ai_audit::Column::Target.eq(target))
+        .filter(ai_audit::Column::Result.is_in(["done", "approved"]))
+        .filter(ai_audit::Column::RevertedAt.is_null())
+        .filter(ai_audit::Column::Detail.contains(format!("\"{action_id}\"")))
+        .one(&session)
+        .await?;
+    let Some(entry) = entry else { return Ok(()) };
+    let mut row = kb_db::edit(entry);
+    row.reverted_at = Set(Some(time::now_iso()));
+    row.reverted_by = Set(Some(by.to_string()));
+    row.update(&session).await?;
+    session.commit().await
 }
 
 /// Recompute the hash chain; report the first entry that does not match. After retention removed the oldest entries
@@ -145,6 +236,10 @@ pub struct Filters {
     pub result: Option<String>,
     /// The run it belongs to.
     pub run_id: Option<String>,
+    /// The exact target (a ticket key), as it is stored.
+    pub target: Option<String>,
+    /// Only what Board AI did.
+    pub board_ai: bool,
     /// Text a target contains (upper-cased, no escaping of `%` and `_`).
     pub q: Option<String>,
     /// Only these actions.
@@ -157,7 +252,7 @@ pub struct Filters {
     pub on_behalf_of: Option<String>,
 }
 
-fn filtered(mut stmt: Select<ai_audit::Entity>, f: &Filters) -> Select<ai_audit::Entity> {
+pub(crate) fn filtered(mut stmt: Select<ai_audit::Entity>, f: &Filters) -> Select<ai_audit::Entity> {
     let some = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
     if let Some(v) = some(&f.member_id) {
         stmt = stmt.filter(ai_audit::Column::MemberId.eq(v));
@@ -170,6 +265,12 @@ fn filtered(mut stmt: Select<ai_audit::Entity>, f: &Filters) -> Select<ai_audit:
     }
     if let Some(v) = some(&f.run_id) {
         stmt = stmt.filter(ai_audit::Column::RunId.eq(v));
+    }
+    if let Some(v) = some(&f.target) {
+        stmt = stmt.filter(ai_audit::Column::Target.eq(v));
+    }
+    if f.board_ai {
+        stmt = stmt.filter(ai_audit::Column::MemberName.eq("Board AI")).filter(ai_audit::Column::MemberId.is_null());
     }
     if let Some(q) = some(&f.q) {
         // `contains` of SQLAlchemy: LIKE '%' || q || '%', with no escaping of % and _

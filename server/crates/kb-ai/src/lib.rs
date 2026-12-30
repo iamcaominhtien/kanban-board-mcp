@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod audit;
+pub mod audit_log;
 pub mod budget;
 pub mod comment_view;
 pub mod config_model;

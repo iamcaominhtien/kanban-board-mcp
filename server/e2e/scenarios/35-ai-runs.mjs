@@ -476,5 +476,18 @@ export default {
       const list = await api('GET', `/projects/${ids.project}/ai/pulls`);
       if (list.status !== 200 || !Array.isArray(list.json) || list.json.length) throw new Error('pulls: ' + list.text.slice(0, 200));
     });
+
+    await s.step('the Log: one ticket, a finished run opened, and from there to the run', async () => {
+      await aiTeamView('Log');
+      const log = p.getByTestId('at-log');
+      await log.getByRole('textbox', { name: 'Ticket' }).fill('ALP-1');
+      const line = log.getByTestId('log-line').filter({ hasText: `${TEAM} finished a run on ALP-1` }).first();
+      await line.click();
+      if (!p.url().includes('log_ticket=ALP-1')) throw new Error('the address does not keep the ticket: ' + p.url());
+      const entry = log.getByTestId('log-entry');
+      await entry.getByText('Around it').waitFor();
+      await entry.getByRole('button', { name: 'Open the run' }).click();
+      await p.getByRole('tab', { name: /^Run history/, selected: true }).waitFor();
+    });
   },
 };

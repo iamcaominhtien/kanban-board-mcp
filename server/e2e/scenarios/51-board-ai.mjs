@@ -371,5 +371,58 @@ export default {
       await p.getByRole('button', { name: /^Board health/ }).click();
       await health().getByText('This project is paused. I look, and I change nothing by myself until it goes on.').waitFor();
     });
+
+    await s.step('the Log says what Board AI did and what was taken back, and keeps the filter on its address', async () => {
+      await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      // the start screen makes the app inert: what is typed under it is lost
+      await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+      const log = p.getByTestId('at-log');
+      await log.getByRole('combobox', { name: 'Who' }).selectOption('board-ai');
+      await log.getByRole('textbox', { name: 'Ticket' }).fill(ids.untagged);
+      const tagged = log.getByTestId('log-line').filter({ hasText: `Board AI added the tag “import” to ${ids.untagged}` });
+      await tagged.getByText('Undone').waitFor();
+      await p.reload();
+      await tagged.click();
+      const entry = log.getByTestId('log-entry');
+      await entry.getByText('It is about the import.').waitFor();
+      await entry.getByText('Tags: added import').waitFor();
+      if (await entry.getByRole('button', { name: 'Undo' }).count()) throw new Error('Undo is offered twice');
+      await p.keyboard.press('Escape');
+      await entry.waitFor({ state: 'detached' });
+    });
+
+    await s.step('the Log: one ticket and one day, a finished run, and from its entry to the run and back', async () => {
+      await api('POST', `/projects/${ids.project}/ai/resume-all`, {});
+      s.server.fake({ FAKE_CLAUDE_MODE: 'v2', FAKE_CLAUDE_JSON_RESULT: 'Done.' });
+      const team = await api('POST', `/projects/${ids.project}/ai/teams`, { name: 'Night team', working_dir: s.server.dirs.repo });
+      await api('POST', `/tickets/${ids.shared}/ai/run`, { team_id: team.id });
+      let finished;
+      for (let i = 0; !finished; i += 1) {
+        if (i === 400) throw new Error('the run did not finish in 40 s');
+        const { entries } = await api('GET', `/projects/${ids.project}/ai/log?ticket=${ids.shared}&action=runs`);
+        finished = entries.find((e) => e.action === 'run_finished');
+        if (!finished) await p.waitForTimeout(100);
+      }
+      await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      // the start screen makes the app inert: what is typed under it is lost
+      await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+      const log = p.getByTestId('at-log');
+      await log.getByTestId('log-line').first().waitFor();
+      // the day of the run by the browser's clock: the server's clock was moved forward above
+      const day = await p.evaluate((at) => new Date(at).toLocaleDateString('en-CA'), finished.created_at);
+      await log.getByRole('combobox', { name: 'Which days' }).selectOption('one');
+      await log.getByLabel('Day', { exact: true }).fill(day);
+      await log.getByRole('textbox', { name: 'Ticket' }).fill(ids.shared);
+      const line = log.getByTestId('log-line').filter({ hasText: `Night team finished a run on ${ids.shared}` });
+      await line.click();
+      const entry = log.getByTestId('log-entry');
+      await entry.getByText('Around it').waitFor();
+      await entry.getByRole('button', { name: 'Open the run' }).click();
+      await p.getByRole('tab', { name: /^Run history/, selected: true }).waitFor();
+      await p.getByRole('tab', { name: 'Log' }).click();
+      await entry.getByText('Around it').waitFor();
+      const kept = await log.getByRole('textbox', { name: 'Ticket' }).inputValue();
+      if (kept !== ids.shared) throw new Error('the filter is gone: ' + JSON.stringify([kept, ids.shared, p.url()]));
+    });
   },
 };

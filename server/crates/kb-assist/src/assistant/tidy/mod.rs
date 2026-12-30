@@ -75,14 +75,30 @@ async fn tell(project_id: &str, id: &str) {
     events::publish(events::INVALIDATE, &[]).await;
 }
 
-/// Writes the change into the log of the AI team.
-async fn note(row: &board_action::Model, result: &str) -> Result<(), DbErr> {
-    let detail = json!({"action_id": row.id, "change": loads(Some(&row.change), json!({}))});
+/// Writes the change into the log of the AI team, with what the log needs to say why: the reason, who proposed it,
+/// its round and, for a member, the names behind the ids.
+async fn note(row: &board_action::Model, result: &str, undoer: Option<&str>) -> Result<(), DbErr> {
+    let change = loads(Some(&row.change), json!({}));
+    let session = database::session();
+    let board = Board::load(&session, &row.project_id).await?;
+    let mut detail = Map::new();
+    detail.insert("action_id".into(), json!(row.id));
+    detail.insert("reason".into(), json!(view::sentence(&loads(Some(&row.reason), Value::Null), &board)));
+    detail.insert("by".into(), json!(row.by));
+    detail.insert("round_id".into(), json!(row.round_id));
+    if matches!(Kind::of(&row.kind), Some(Kind::Assign | Kind::Start)) {
+        for (key, field) in [("old_name", "old"), ("new_name", "new")] {
+            let name = change.get(field).and_then(Value::as_str).and_then(|id| board.members.get(id));
+            detail.insert(key.into(), json!(name.map(|m| m.name.as_str())));
+        }
+    }
+    detail.insert("change".into(), change);
     let entry = audit::Entry {
         member_name: BOARD_AI.to_string(),
-        on_behalf_of: row.decided_by.clone(),
+        // an Undo is its own person's entry, not the one of who said yes
+        on_behalf_of: undoer.map(str::to_string).or_else(|| row.decided_by.clone()),
         target: Some(row.ticket_id.clone()),
-        detail: detail.as_object().cloned().unwrap_or_default(),
+        detail,
         member_id: None,
         run_id: None,
     };
@@ -357,7 +373,7 @@ async fn on_its_own(project_id: &str, round_id: &str, candidate: &Candidate) -> 
     match by_itself(candidate, &reason).await {
         Ok(change) => {
             let row = insert(row_of(project_id, round_id, candidate, state::DONE, &change)).await?;
-            note(&row, "done").await?;
+            note(&row, "done", None).await?;
             Ok(Alone::Done(row.id))
         }
         Err(err) => {
@@ -594,7 +610,7 @@ pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model
         super::checkin::restarted(&claimed.ticket_id, &change, by).await;
     }
     let done = row(id).await?;
-    note(&done, "approved").await?;
+    note(&done, "approved", None).await?;
     if always {
         always_does(&done, kind).await?;
     }
@@ -622,7 +638,7 @@ pub async fn no(id: &str, by: &str) -> Result<board_action::Model, Failed> {
     let claimed = claim(id, by).await?;
     set_state(&claimed, state::REFUSED, None).await?;
     let refused = row(id).await?;
-    note(&refused, "refused").await?;
+    note(&refused, "refused", None).await?;
     tell(&refused.project_id, id).await;
     Ok(refused)
 }
@@ -680,7 +696,8 @@ pub async fn undo(id: &str, by: &str) -> Result<(board_action::Model, Option<Kin
     }
     set_state(&before, state::UNDONE, Some(&change)).await?;
     let undone = row(id).await?;
-    note(&undone, "undone").await?;
+    audit::mark_reverted(&undone.project_id, &format!("board_ai_{}", undone.kind), &undone.ticket_id, id, by).await?;
+    note(&undone, "undone", Some(by)).await?;
     let learned = learn(&undone, kind).await?;
     tell(&undone.project_id, id).await;
     Ok((undone, learned))
