@@ -42,7 +42,7 @@ async fn mcp_tools_and_get_projects() {
     let mcp = s.mcp();
     mcp.initialize().await;
     let tools = mcp.list_tools().await;
-    assert_eq!(tools["tools"].as_array().expect("tools").len(), 14, "{tools}");
+    assert_eq!(tools["tools"].as_array().expect("tools").len(), 15, "{tools}");
     let r = mcp.call_tool("get_projects", json!({})).await;
     assert!(!r.is_error, "{}", r.text);
     assert!(r.text.contains("Alpha"), "{}", r.text);
