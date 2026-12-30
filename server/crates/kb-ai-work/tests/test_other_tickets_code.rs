@@ -548,12 +548,13 @@ async fn test_a_reworded_commit_of_the_other_ticket_stays_its_commit() {
     let _g = common::init().await;
     let (_b, a, own) = two_and_main("oc_reword").await;
     merge_in(&own.folder, &a.branch);
-    let done = std::process::Command::new("git")
+    let done = tokio::process::Command::new("git")
         .args(["-c", "user.email=t@t", "-c", "user.name=T", "rebase", "-q", "-i", "main"])
         .env("GIT_SEQUENCE_EDITOR", "/usr/bin/sed -i s/^pick/reword/")
         .env("GIT_EDITOR", "/usr/bin/sed -i 1s/$/-reworded/")
         .current_dir(&own.folder)
         .status()
+        .await
         .expect("git runs");
     assert!(done.success());
     let log = common::git(&own.folder, &["log", "--format=%s", "main..HEAD"]);
