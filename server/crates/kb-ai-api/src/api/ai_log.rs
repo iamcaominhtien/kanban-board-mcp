@@ -112,12 +112,20 @@ async fn may_change(session: &Session, project_id: &str) -> ApiResult<bool> {
     Ok(!viewer)
 }
 
+/// Whether an entry is a change of Board AI that was made and has an Undo. What a check-in did (an answer to a team,
+/// a restart) cannot be taken back.
+fn may_be_put_back(action: &str, result: &str) -> bool {
+    action.starts_with("board_ai_")
+        && !matches!(action, "board_ai_answer" | "board_ai_restart")
+        && matches!(result, "done" | "approved")
+}
+
 /// Whether a change of Board AI can be taken back from its entry, and why not.
 async fn undo_of(session: &Session, row: &ai_audit::Model) -> ApiResult<Map<String, Value>> {
     let mut out = Map::new();
     let detail = audit::loads_json(Some(&row.detail), None);
-    let made = row.action.starts_with("board_ai_") && matches!(row.result.as_str(), "done" | "approved");
-    let Some(id) = detail.get("action_id").and_then(Value::as_str).filter(|_| made) else { return Ok(out) };
+    let id = detail.get("action_id").and_then(Value::as_str).filter(|_| may_be_put_back(&row.action, &row.result));
+    let Some(id) = id else { return Ok(out) };
     let Some(action) = board_action::Entity::find_by_id(id).one(session).await? else { return Ok(out) };
     let why = match action.state.as_str() {
         "done" if may_change(session, &row.project_id).await? => None,
@@ -180,4 +188,18 @@ async fn get_actions() -> Json<Value> {
     let actions: Vec<Value> =
         audit::ACTIONS.iter().map(|(name, groups)| json!({"name": name, "groups": groups})).collect();
     Json(json!({"actions": actions}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_be_put_back;
+
+    #[test]
+    fn only_a_made_change_that_can_be_taken_back_has_an_undo() {
+        assert!(may_be_put_back("board_ai_tag", "approved"));
+        assert!(!may_be_put_back("board_ai_tag", "refused"));
+        assert!(!may_be_put_back("board_ai_answer", "approved"));
+        assert!(!may_be_put_back("board_ai_restart", "done"));
+        assert!(!may_be_put_back("run_finished", "done"));
+    }
 }

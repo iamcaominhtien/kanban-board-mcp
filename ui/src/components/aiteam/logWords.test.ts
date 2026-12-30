@@ -85,6 +85,8 @@ describe('the sentences of the log', () => {
     ],
     ['board_ai_status', { result: 'done', detail: { change: { new: 'done' } } }, 'Board AI moved KAN-1 to Done'],
     ['board_ai_assign', { result: 'done', detail: { newName: 'Lan', change: {} } }, 'Board AI gave KAN-1 to Lan'],
+    ['board_ai_answer', { result: 'approved' }, 'Board AI answered the team on KAN-1 after your yes'],
+    ['board_ai_restart', { result: 'done' }, 'Board AI stopped the team that did not answer on KAN-1 and let it go on'],
     ['board_ai_start', { result: 'done', detail: { newName: 'Docs', change: {} } }, 'Board AI started Docs on KAN-1'],
     ['board_ai_duplicate', { result: 'done' }, 'Board AI closed KAN-1 as a duplicate'],
     ['board_ai_criteria', { result: 'done' }, 'Board AI wrote the criteria of KAN-1'],

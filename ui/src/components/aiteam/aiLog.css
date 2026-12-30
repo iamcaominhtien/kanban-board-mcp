@@ -63,6 +63,19 @@
   gap: 24px;
   padding: 34px 40px;
 }
+/* floats over the space above the list: what is read does not move when it comes */
+.lg-waiting {
+  position: relative;
+  align-self: stretch;
+  height: 0;
+  margin-bottom: -24px;
+  z-index: 1;
+}
+.lg-waiting > button {
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+}
 .lg-main > section {
   width: 100%;
 }

@@ -77,6 +77,13 @@ function boardVerbs(entry: LogEntry, key: string): { past: string; wish: string 
       return { past: `closed ${key} as a duplicate`, wish: `close ${key} as a duplicate` };
     case 'board_ai_criteria':
       return { past: `wrote the criteria of ${key}`, wish: `write the criteria of ${key}` };
+    case 'board_ai_answer':
+      return { past: `answered the team on ${key}`, wish: `answer the team on ${key}` };
+    case 'board_ai_restart':
+      return {
+        past: `stopped the team that did not answer on ${key} and let it go on`,
+        wish: `restart the team that does not answer on ${key}`,
+      };
     default:
       return { past: `started ${newName} on ${key}`, wish: `start ${newName} on ${key}` };
   }
@@ -159,6 +166,8 @@ const SENTENCES: Record<string, (c: Ctx) => Words> = {
   board_ai_duplicate: (c) => boardWords(c.entry, c.you),
   board_ai_criteria: (c) => boardWords(c.entry, c.you),
   board_ai_start: (c) => boardWords(c.entry, c.you),
+  board_ai_answer: (c) => boardWords(c.entry, c.you),
+  board_ai_restart: (c) => boardWords(c.entry, c.you),
 };
 
 /** The sentence of one entry, for the person `you`. */

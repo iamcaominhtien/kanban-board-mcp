@@ -18,6 +18,7 @@ const ALLOWED: Record<string, string> = {
   board_ai_link: 'links',
   board_ai_comment: 'comments',
   board_ai_priority: 'changes of priority',
+  board_ai_restart: 'stopping a team that does not answer',
 };
 /** What the server answers when an Undo would stop a team and the person was not asked. */
 const ASK_FIRST = 'A team is at work.';

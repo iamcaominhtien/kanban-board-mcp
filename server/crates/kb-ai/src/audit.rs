@@ -83,6 +83,8 @@ pub const ACTIONS: &[(&str, &[&str])] = &[
     ("board_ai_duplicate", &[GROUP_BOARD_AI, GROUP_TICKETS]),
     ("board_ai_criteria", &[GROUP_BOARD_AI, GROUP_TICKETS]),
     ("board_ai_start", &[GROUP_BOARD_AI, GROUP_RUNS]),
+    ("board_ai_answer", &[GROUP_BOARD_AI, GROUP_TICKETS]),
+    ("board_ai_restart", &[GROUP_BOARD_AI, GROUP_RUNS]),
 ];
 
 /// The actions a value of the "What" filter means: the group of that name, or else the value itself.

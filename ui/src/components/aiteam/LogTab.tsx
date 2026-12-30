@@ -428,15 +428,17 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
             </output>
           ) : null}
           {waiting > 0 ? (
-            <button
-              type="button"
-              className="lg-btn"
-              aria-disabled={!online}
-              title={online ? undefined : OFFLINE}
-              onClick={() => online && reload()}
-            >
-              {newWords(waiting)}
-            </button>
+            <div className="lg-waiting">
+              <button
+                type="button"
+                className="lg-btn"
+                aria-disabled={!online}
+                title={online ? undefined : OFFLINE}
+                onClick={() => online && reload()}
+              >
+                {newWords(waiting)}
+              </button>
+            </div>
           ) : null}
           {elsewhere ? <OpenElsewhere projectId={projectId} id={elsewhere} render={card} /> : null}
           {pages.isLoading ? (
