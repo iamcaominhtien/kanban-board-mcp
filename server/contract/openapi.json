@@ -28270,6 +28270,35 @@
     }
    }
   },
+  "/releases/{key}/go/files-fine": {
+   "post": {
+    "summary": "Post Files Fine",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Key"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "409": {
+      "description": "Refused: detail"
+     }
+    }
+   }
+  },
   "/releases/{key}/not-yet": {
    "post": {
     "summary": "Post Not Yet",
