@@ -23,7 +23,7 @@ import argparse, asyncio, base64, json, re, shutil, subprocess, sys, time
 from pathlib import Path
 import common
 common.ensure_deps()
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
 
 W, H, SCALE = 1280, 640, 1.5
 BUSY_GAP, IDLE_GAP = 1 / 30, 1.0   # the least time between two kept frames
@@ -99,6 +99,9 @@ async def pointer_step(page, film: Film, cmd: dict) -> dict:
     await page.wait_for_timeout(500)
     if (now := await element.bounding_box()) and abs(now["x"] - box[0]) + abs(now["y"] - box[1]) > 2:
         x, y, box = await point_at(page, film, cmd["target"])   # the page moved it while the hand travelled
+    # the click below goes to a point: Playwright's own trial click checks that the target is what lies there
+    try: await element.click(trial=True, timeout=5000)
+    except PlaywrightTimeout: raise ValueError(f"{cmd['target']} is covered: the click would press what lies on it") from None
     film.event(do="click", x=x, y=y, box=box, target=cmd["target"])
     await page.mouse.down()
     await page.wait_for_timeout(90)

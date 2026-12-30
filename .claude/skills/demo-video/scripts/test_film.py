@@ -8,7 +8,8 @@ import common
 
 SCRIPTS = Path(__file__).parent
 PAGE = """<!doctype html><meta charset="utf-8"><h1>Notes</h1><input id="note" aria-label="New note"><button>Add</button>
-<ul id="list"><li>first</li></ul><p id="end"></p><script>
+<ul id="list"><li>first</li></ul><p id="end"></p>
+<div style="position:fixed;right:0;bottom:0"><button onclick="end.textContent='pressed'">Close</button><div style="position:absolute;inset:0"></div></div><script>
 document.querySelector('button').onclick=()=>{const li=document.createElement('li');li.textContent=note.value;list.append(li);
 setTimeout(()=>{end.textContent='Saved'},6000);};</script>"""
 
@@ -31,6 +32,9 @@ def film(folder: Path, url: str, port: int = 8797):
         send(port, do="type", target="css:input", text="milk and bread")
         send(port, do="click", target="role:button=Add", settle=0.5)
         send(port, do="mark", name="added")
+        try: said = send(port, do="click", target="role:button=Close")
+        except AssertionError as refused: said = str(refused)
+        assert "covered" in said, f"a click on a covered button answered {said}"
         send(port, do="wait_for", target="text:Saved", timeout=20)
         time.sleep(1.5)
         assert "milk and bread" in send(port, do="look")
@@ -100,7 +104,8 @@ def fake_film(folder: Path, events: list, seconds: int = 400):
 def says_what_was_shortened(folder: Path):
     """The band says what was skipped and what runs faster, shows the film's own time, and the hand reaches a click."""
     import cut
-    fake_film(folder, [{"t": -0.05, "do": "mark", "name": "early"}, {"t": 12, "do": "mark", "name": "goal-set"}, {"t": 13, "do": "click", "x": 100, "y": 50}])
+    fake_film(folder, [{"t": -0.05, "do": "mark", "name": "early"}, {"t": 12, "do": "mark", "name": "goal-set"}, {"t": 13, "do": "click", "x": 100, "y": 50},
+                       {"t": 15, "do": "click", "x": 100, "y": 50}])
     raw = cut.Raw(folder)
     assert raw.time("mark:early") == 0, "a mark set just before the first frame arrived is the film's start"
     assert raw.time("mark:goal-set") == 12 and raw.time("mark:goal-set+2.5") == 14.5
@@ -108,20 +113,21 @@ def says_what_was_shortened(folder: Path):
         try: raw.time(outside)
         except SystemExit: pass
         else: raise AssertionError(f"{outside} is past the end of the film and was taken")
-    shots = [{"from": 10, "to": 16}, {"from": 40, "to": 46}, {"from": 200, "to": 224, "in": 8, "badge": "v1.1"},
+    shots = [{"from": 10, "to": 16}, {"from": 40, "to": 46, "jump": True}, {"from": 200, "to": 224, "in": 8, "badge": "v1.1"},
              {"from": 224, "to": 230, "in": 4}, {"from": 230, "to": 236, "in": 5}]
     sc = {"intro": {"title": "t", "say": ""}, "outro": {"say": ""}, "scenes": [{"cap": "c", "say": "", "shots": shots}]}
     edit = cut.Edit(sc, raw, [1.0, 1.0, 1.0])
     at = lambda shot, after: edit.state(edit.shots[shot].start + after)
     assert at(0, 0.5)["fast"] is None
     assert at(1, 0.5)["fast"] == "Bỏ qua 24 giây", at(1, 0.5)["fast"]
-    assert at(2, 0.5)["fast"] == "Bỏ qua 3 phút", at(2, 0.5)["fast"]
+    assert at(2, 0.5)["fast"] == "Bỏ qua 2 phút", at(2, 0.5)["fast"]   # 154 s: never more than was skipped
     assert at(2, 2.5)["fast"] == "Tua nhanh ×3", at(2, 2.5)["fast"]
     assert at(2, 6.5)["fast"] == "v1.1", at(2, 6.5)["fast"]
     assert at(3, 2.5)["fast"] == "Tua nhanh ×1,5", at(3, 2.5)["fast"]
     assert at(4, 2.5)["fast"] == "Tua nhanh ×1,2", at(4, 2.5)["fast"]   # never "×1"
     assert at(0, 0.5)["clock"] == "Giờ thật 05:13", at(0, 0.5)["clock"]
     assert at(0, 3.0)["cursor"], "no hand at the click"
+    assert at(1, 0.5)["cursor"] is None, "the hand rests on a screen the click was not made on"
 
 def main():
     common.ensure_deps()
@@ -144,8 +150,8 @@ def main():
         assert events.count("click") == 2 and "type" in events, events
         assert "milk and bread" not in (tmp / "raw/events.jsonl").read_text(), "what was typed is in the log"
         first = next((tmp / "raw/frames").glob("*.jpg"))
-        from PIL import Image
-        assert Image.open(first).size == (1920, 960), f"frames of {Image.open(first).size}"
+        frame = subprocess.run([common.ffmpeg_exe(), "-i", str(first)], capture_output=True, text=True).stderr
+        assert "1920x960" in frame, f"frames are not 1920x960: {frame}"
         subprocess.run([sys.executable, str(SCRIPTS / "cut.py"), str(SCRIPTS.parent / "scenarios/smoke-film.json"),
                         "--raw", str(tmp / "raw"), "--out", str(tmp / "out")], check=True)
         video = tmp / "out/smoke-film.mp4"

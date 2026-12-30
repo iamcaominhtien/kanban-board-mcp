@@ -71,7 +71,8 @@ pays, and give it a throwaway board of its own (step 2 above: `--run --account-f
 1. **Record** from the first click: `python3 "${CLAUDE_SKILL_DIR}/scripts/record.py" --url <the app's URL> --out <new folder>
    --port 8765 --zone <time zone>`, in the background (it films until `stop`). Drive it one command at a time:
    `curl -s 127.0.0.1:8765 -d '{"do": "click", "target": "role:button=Approve"}'`. The commands are in the top of
-   `record.py`; `mark` names a moment and `note` keeps the place of a thing, both for the edit. It keeps a frame when the
+   `record.py`; `mark` names a moment and `note` keeps the place of a thing, both for the edit. A click on a disabled or
+   covered target is refused, so close the dialog (or name the button inside it) and send it again. It keeps a frame when the
    screen changes (one a second at most while you wait), so an hour of waiting stays small. End with
    `{"do": "stop"}` and wait for the recorder to exit. Keep the film's folder: it is not in the repository, and without
    it the video cannot be cut again.

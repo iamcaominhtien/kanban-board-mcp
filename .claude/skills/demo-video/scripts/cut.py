@@ -108,7 +108,7 @@ def corner(shot: "Shot", since: float, skipped: float) -> str:
     """What the corner of the band says `since` seconds into a shot: what was skipped before it, then how much
     faster it runs, then its badge; None when the shot is shown as it happened."""
     skip = speed = None
-    if skipped >= 10: skip = f"Bỏ qua {round(skipped / 60)} phút" if skipped >= 60 else f"Bỏ qua {round(skipped)} giây"
+    if skipped >= 10: skip = f"Bỏ qua {int(skipped // 60)} phút" if skipped >= 60 else f"Bỏ qua {round(skipped)} giây"
     if shot.speed >= 1.2 and since < shot.length:
         times = round(shot.speed) if shot.speed >= 3 else round(shot.speed * 2) / 2
         if times < 1.5: times = round(shot.speed, 1)   # a 1.2× shot is never "×1"
@@ -197,7 +197,8 @@ class Edit:
             place = (before[0] + (x - before[0]) * k, before[1] + (y - before[1]) * k)
             before = (x, y)
             if 0 <= t - when < 0.55: ripple, press = (*to_stage(x, y), (t - when) / 0.55), 0.82 if t - when < 0.12 else 1.0
-            if t - when > 2.5: place = None   # an idle hand leaves the picture
+            # an idle hand leaves the picture, and so does one whose screen a jump has left
+            if t - when > 2.5 or any(shot.jump and when < shot.start <= t for shot in self.shots): place = None
         if not place: return None, ripple
         sx, sy = to_stage(*place)
         return (sx, sy, press), ripple
