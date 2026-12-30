@@ -3,7 +3,7 @@
 //! goes into a commit stays in the history and is pushed with it, also after a later commit deleted the file. For the
 //! same reason the commits of a branch are read before it joins a release or goes out.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kb_db::entities::ai_worktree;
@@ -337,21 +337,65 @@ fn settings_of_secrets(path: &str) -> bool {
     (env || kept) && !words
 }
 
+/// What the name of a setting says its value is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Password,
+    OtherSecret,
+    Plain,
+}
+
+fn key_of(name: &str) -> Key {
+    // a name that ends like this says where or how long, not the secret itself
+    const ABOUT: [&str; 20] = [
+        "name", "url", "uri", "path", "file", "dir", "length", "expiry", "expires", "ttl", "required", "enabled",
+        "type", "endpoint", "header", "field", "prefix", "minutes", "seconds", "days",
+    ];
+    const OTHER: [&str; 7] = ["secret", "token", "apikey", "privatekey", "accesskey", "appkey", "encryptionkey"];
+    let name = name.to_ascii_lowercase();
+    if ABOUT.iter().any(|end| name.ends_with(end)) {
+        return Key::Plain;
+    }
+    let joined: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    let word = name.split(['_', '.', '-']).any(|part| part == "pass" || part == "pwd");
+    if word || joined.contains("password") || joined.contains("passwd") {
+        Key::Password
+    } else if OTHER.iter().any(|other| joined.contains(other)) {
+        Key::OtherSecret
+    } else {
+        Key::Plain
+    }
+}
+
+/// Whether `value` is one a person set for real: not read from elsewhere, encrypted or left to be filled in.
+fn real_value(value: &[u8]) -> bool {
+    const ELSEWHERE: [&str; 6] = ["$", "{", "<", "enc[", "!", "*"];
+    const TO_FILL: [&str; 8] = ["your", "changeme", "change_me", "change-me", "example", "xxx", "dummy", "replace"];
+    let lower = String::from_utf8_lossy(value).to_ascii_lowercase();
+    // an address without a login is no secret
+    let page = (lower.starts_with("http://") || lower.starts_with("https://")) && !lower.contains('@');
+    value.len() > 3
+        && !page
+        && !["true", "false", "null", "none"].contains(&lower.as_str())
+        && !ELSEWHERE.iter().chain(&TO_FILL).any(|start| lower.starts_with(start))
+}
+
 /// Whether a line gives a password, a token or a key a value of its own: not a name of a variable to read it from.
 fn assigns_secret(content: &[u8]) -> bool {
     static LINE: std::sync::LazyLock<regex::bytes::Regex> = std::sync::LazyLock::new(|| {
-        pattern(concat!(
-            r#"(?im)(^|[{,])\s*(export\s+)?["']?[\w.\-]*(password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key)"#,
-            r#"[\w.\-]*["']?\s*[:=]\s*["']?([^\s"',]+)|://[^/\s:@]+:([^@\s$\{<]+)@"#
-        ))
+        pattern(r#"(?m)(?:^|[{,])\s*(?:export\s+)?["']?([\w.\-]+)["']?\s*[:=]\s*["']?([^\s"',]+)"#)
     });
-    LINE.captures_iter(content).any(|found| {
-        let Some(value) = found.get(4).or_else(|| found.get(5)) else { return false };
-        let value = value.as_bytes();
-        // read from elsewhere, encrypted, or left to be filled in
-        let elsewhere: [&[u8]; 6] = [b"$", b"{", b"<", b"ENC[", b"!", b"*"];
-        value.len() > 3 && !elsewhere.iter().any(|start| value.starts_with(start))
-    })
+    static LOGIN: std::sync::LazyLock<regex::bytes::Regex> =
+        std::sync::LazyLock::new(|| pattern(r#"://[^/\s:@"']*:([^@\s/"']+)@"#));
+    let in_an_address = LOGIN.captures_iter(content).any(|found| real_value(&found[1]));
+    in_an_address
+        || LINE.captures_iter(content).any(|found| {
+            let kind = key_of(&String::from_utf8_lossy(&found[1]));
+            let value = &found[2];
+            // digits alone are a count beside a token, and a password beside a password
+            let count = kind == Key::OtherSecret && value.iter().all(u8::is_ascii_digit);
+            kind != Key::Plain && !count && real_value(value)
+        })
 }
 
 /// Whether the text holds a key of a known service, or a login; `path` is the file's, in small letters.
@@ -575,10 +619,19 @@ pub(crate) async fn new_in(dir: &str) -> Result<Vec<String>, Error> {
     Ok(new)
 }
 
-/// What the commit `rev` holds, as paths; nothing when there is no such commit.
+/// What the commit `rev` holds: each path with the id of its content. Nothing when there is no such commit.
+async fn blobs_of(repo: &str, rev: &str) -> Result<HashMap<String, String>, Error> {
+    let out = git_try(repo, &["ls-tree", "-r", "-z", rev]).await?;
+    let entry = |line: &str| {
+        let (about, path) = line.split_once('\t')?;
+        Some((path.to_string(), about.rsplit(' ').next()?.to_string()))
+    };
+    Ok(out.stdout.split('\0').filter_map(entry).collect())
+}
+
+/// What the commit `rev` holds, as paths.
 async fn paths_of(repo: &str, rev: &str) -> Result<HashSet<String>, Error> {
-    let out = git_try(repo, &["ls-tree", "-r", "-z", "--name-only", rev]).await?;
-    Ok(out.stdout.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
+    Ok(blobs_of(repo, rev).await?.into_keys().collect())
 }
 
 /// One new file as [`held`] looks at it; the content only when the path alone does not decide.
@@ -598,22 +651,24 @@ fn read(root: &Path, path: String, decided: bool) -> NewFile {
 }
 
 /// Of `new`, the files that are one of `followed` under another name: the same content, and the old one gone.
-async fn renamed(dir: &str, followed: &HashSet<String>, new: &[String]) -> Result<HashSet<String>, Error> {
-    let gone: Vec<&String> =
-        followed.iter().filter(|path| Path::new(dir).join(path).symlink_metadata().is_err()).collect();
-    let mut old = HashSet::new();
-    for path in gone {
-        let was = git_try(dir, &["rev-parse", "--verify", "-q", &format!("HEAD:{path}")]).await?;
-        old.insert(was.stdout.trim().to_string());
-    }
+async fn renamed(dir: &str, followed: &HashMap<String, String>, new: &[&String]) -> Result<HashSet<String>, Error> {
+    let root = Path::new(dir);
+    let gone = followed.iter().filter(|(path, _)| root.join(path).symlink_metadata().is_err());
+    let old: HashSet<&str> = gone.map(|(_, id)| id.as_str()).collect();
     let mut same = HashSet::new();
     if old.is_empty() {
         return Ok(same);
     }
-    for path in new {
-        let file = git_try(dir, &["hash-object", "--", path]).await?;
-        if file.returncode == 0 && old.contains(file.stdout.trim()) {
-            same.insert(path.clone());
+    // only a plain file: git refuses the whole call for a folder, and follows a link out of this one
+    let is_file = |path: &str| root.join(path).symlink_metadata().is_ok_and(|meta| meta.is_file());
+    let files: Vec<&String> = new.iter().copied().filter(|path| is_file(path)).collect();
+    for some in files.chunks(AT_ONCE) {
+        let mut args = vec!["hash-object", "--"];
+        args.extend(some.iter().map(|path| path.as_str()));
+        let ids = git_try(dir, &args).await?;
+        if ids.returncode == 0 {
+            let moved = some.iter().zip(ids.stdout.lines()).filter(|(_, id)| old.contains(id));
+            same.extend(moved.map(|(path, _)| (*path).clone()));
         }
     }
     Ok(same)
@@ -625,11 +680,14 @@ pub(crate) async fn held_in(dir: &str) -> Result<Vec<(String, Held)>, Error> {
     if new.is_empty() {
         return Ok(Vec::new());
     }
-    let followed = paths_of(dir, "HEAD").await?;
-    let moved = renamed(dir, &followed, &new).await?;
+    let followed = blobs_of(dir, "HEAD").await?;
+    let profiles = profiles(new.iter().map(String::as_str));
+    // what goes with a profile or with the dependencies is not read at all
+    let decided = |path: &str| of_profile(path, &profiles) || cached(&path.to_lowercase());
+    let read_these: Vec<&String> = new.iter().filter(|path| !decided(path)).collect();
+    let moved = renamed(dir, &followed, &read_these).await?;
     let root = PathBuf::from(dir);
     tokio::task::spawn_blocking(move || {
-        let profiles = profiles(new.iter().map(String::as_str));
         let files: Vec<NewFile> = new
             .into_iter()
             .filter(|path| !moved.contains(path))
@@ -638,7 +696,7 @@ pub(crate) async fn held_in(dir: &str) -> Result<Vec<(String, Held)>, Error> {
                 read(&root, path, decided)
             })
             .collect();
-        held(&files, &Followed::of(followed.iter().map(String::as_str)))
+        held(&files, &Followed::of(followed.keys().map(String::as_str)))
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))
@@ -986,6 +1044,15 @@ mod tests {
             (".env.production", "DB_PASSWORD=hunter2"),
             ("config/credentials.json", r#"{"password": "hunter2"}"#),
             ("app/.env.staging", "DATABASE_URL=postgres://app:hunter2@db/app"),
+            (".env.production", "DB_PASS=hunter2"),
+            (".env.production", "SMTP_PASS=hunter22"),
+            (".env.production", "MYSQL_PWD=hunter2"),
+            (".env.production", "REDIS_URL=redis://:hunter2@redis:6379/0"),
+            (".env.production", "DATABASE_URL=postgres://app:p$ss@db/x"),
+            (".env.production", "APP_KEY=base64:dGhlIGtleSBvZiB0aGUgYXBwbGljYXRpb24="),
+            (".env.production", "DB_PASSWORD=12345678"),
+            (".env.production", "SECRET_KEY=s3cr3t-value"),
+            (".env.production", "PASSWORD_PRODUCTION=hunter2"),
         ] {
             assert!(says_secret(path, line.as_bytes()), "{path}");
         }
@@ -995,6 +1062,17 @@ mod tests {
             ("secrets.yaml", "password: ENC[AES256_GCM,data:abc]"),
             ("locales/en/credentials.json", r#"  "password": "Password""#),
             ("src/login.py", "password = \"hunter2\""),
+            (".env.production", "MAX_TOKENS=4096"),
+            (".env.production", "ACCESS_TOKEN_EXPIRE_MINUTES=1440"),
+            (".env.production", "TOKEN_REQUIRED=true"),
+            (".env.production", "PASSWORD_RESET_URL=https://a.example/reset"),
+            (".env.production", "TOKEN_ENDPOINT=https://auth.example/token"),
+            (".env.production", "API_KEY=your-api-key"),
+            (".env.production", "DB_PASSWORD=changeme"),
+            (".env.production", "COMPASS_URL=nothing-secret"),
+            (".env.production", "REDIS_URL=redis://cache:6379/0"),
+            (".env.production", "PROXY=http://proxy.example:8080/a@b"),
+            ("k8s/secrets.yaml", "  secretName: app-tls"),
         ] {
             assert!(!says_secret(path, line.as_bytes()), "{path}");
         }
@@ -1016,6 +1094,17 @@ mod tests {
         put(repo, "other.bin", "c\0d");
         let held = held_in(repo.to_str().expect("a path")).await.expect("read");
         assert_eq!(held, [("other.bin".to_string(), Held::Binary)]);
+    }
+
+    #[tokio::test]
+    async fn what_is_among_the_dependencies_is_never_read_as_a_renamed_file() {
+        let folder = repository();
+        let repo = folder.path();
+        commit(repo, "model.bin", "a\0b");
+        std::fs::remove_file(repo.join("model.bin")).expect("deleted");
+        put(repo, "node_modules/x/model.bin", "a\0b");
+        let held = held_in(repo.to_str().expect("a path")).await.expect("read");
+        assert_eq!(held, [("node_modules/x/model.bin".to_string(), Held::Built)]);
     }
 
     #[test]
