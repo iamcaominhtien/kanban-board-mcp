@@ -41,6 +41,7 @@ pub mod board_action;
 pub mod board_checkin;
 pub mod board_commit;
 pub mod board_round;
+pub mod board_seen;
 pub mod canvas;
 pub mod canvas_comment;
 pub mod canvas_proposal;
@@ -192,6 +193,7 @@ pub const TABLES: &[&str] = &[
     "board_round",
     "board_action",
     "board_checkin",
+    "board_seen",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -10400,6 +10402,35 @@ pub const META: &[TableMeta] = &[
                 name: "answered_at",
                 kind: "str",
                 nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "board_seen",
+        columns: &[
+            ColumnMeta {
+                name: "project_id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "member_id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "seen_at",
+                kind: "str",
+                nullable: false,
                 primary_key: false,
                 long_text: false,
                 foreign_key: None,

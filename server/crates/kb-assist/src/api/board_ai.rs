@@ -4,7 +4,8 @@
 
 use axum::Json;
 use kb_ai::guard;
-use kb_base::error::{OptionalBody, Path, Query};
+use kb_base::error::{Body, OptionalBody, Path, Query};
+use kb_base::events;
 use kb_base::{ApiError, Routes};
 use kb_db::Session;
 use kb_db::entities::{board_action, board_checkin, project, ticket};
@@ -15,7 +16,9 @@ use serde_json::{Value, json};
 
 use super::{Failure, Res, by};
 use crate::assistant::checkin::{self, view as checkins};
+use crate::assistant::desk;
 use crate::assistant::errors::AssistError;
+use crate::assistant::round::config;
 use crate::assistant::tidy::{self, Failed, view};
 
 /// What somebody who only reads, or an AI, is told.
@@ -28,6 +31,9 @@ const PERSON_ASKS: &str = "Only a person can ask a team.";
 /// The routes of the list and the answers.
 pub fn routes() -> Routes {
     Routes::new()
+        .get("/projects/{project_id}/board-ai", get_desk)
+        .post("/projects/{project_id}/board-ai/visit", post_visit)
+        .post("/projects/{project_id}/board-ai/choose", post_choose)
         .get("/projects/{project_id}/board-ai/actions", get_actions)
         .post("/board-ai/actions/{action_id}/yes", post_yes)
         .post("/board-ai/actions/{action_id}/no", post_no)
@@ -64,6 +70,63 @@ pub(crate) async fn refuse_unless_may_change(session: &Session, project_id: &str
     }
     let why = if guard::current().is_some() { A_PERSON } else { READ_ONLY };
     Err(Failure::Api(ApiError::forbidden(why)))
+}
+
+#[derive(Debug, Deserialize)]
+struct DeskQuery {
+    since: Option<String>,
+}
+
+/// Fails with 404 when there is no such project.
+async fn project_there(session: &Session, project_id: &str) -> Res<()> {
+    if project::Entity::find_by_id(project_id).one(session).await?.is_none() {
+        return Err(no_project());
+    }
+    Ok(())
+}
+
+/// All that the desk of Board AI shows, without AI.
+async fn get_desk(Path(project_id): Path<String>, Query(query): Query<DeskQuery>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    project_there(&session, &project_id).await?;
+    let can_change = may_change(&session, &project_id).await?;
+    let shown = desk::view(&session, &project_id, &by(), query.since.as_deref(), can_change).await?;
+    Ok(Json(shown))
+}
+
+/// A person looks at the desk: where "Done for you" starts for them. A run of a team is no visit.
+async fn post_visit(Path(project_id): Path<String>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    project_there(&session, &project_id).await?;
+    if guard::current().is_some() {
+        return Ok(Json(json!({"since": null})));
+    }
+    let since = desk::visit(&session, &project_id, &by()).await?;
+    Ok(Json(json!({"since": since})))
+}
+
+#[derive(Debug, Deserialize)]
+struct ChooseBody {
+    mode: config::Mode,
+    /// The first look: a choice somebody else made meanwhile stands.
+    #[serde(default)]
+    first: bool,
+}
+
+/// One of the three choices: what Board AI does in this project.
+async fn post_choose(Path(project_id): Path<String>, Body(body): Body<ChooseBody>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    project_there(&session, &project_id).await?;
+    refuse_unless_may_change(&session, &project_id).await?;
+    if !config::choose(&session, &project_id, body.mode, body.first, &by()).await? {
+        let stored = config::stored(&session, &project_id).await?;
+        let taken = json!({
+            "mode": stored.get("mode"), "chosen": stored.get("chosen"), "chosen_by": stored.get("chosen_by"),
+        });
+        return Err(Failure::Api(ApiError::code(409, taken)));
+    }
+    events::publish(events::INVALIDATE, &[]).await;
+    Ok(Json(json!({"ok": true})))
 }
 
 #[derive(Debug, Deserialize)]

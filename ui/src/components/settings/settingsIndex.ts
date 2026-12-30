@@ -217,7 +217,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     section: 'Board AI',
     name: 'Board AI',
     description: 'Answers board-wide requests: chat, ticket drafting and suggestions.',
-    keywords: 'chatbot assistant provider',
+    keywords: 'chatbot assistant provider board health rounds tidy morning note not here only tell me help me',
   },
   {
     id: 'ai-limits',

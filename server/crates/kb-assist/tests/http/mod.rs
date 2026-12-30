@@ -44,6 +44,15 @@ pub struct Fixture {
 /// Start a server with `FAKE_CLAUDE_MODE=assistant` (the autouse fixture of the Python files) and `extra` variables.
 /// None when the Rust server is not built (the test is skipped).
 pub async fn start(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
+    start_with(name, extra, false).await
+}
+
+/// [`start`] with a clock the test can move ([`Server::clock`]); the loops of the server then look once a second.
+pub async fn start_clocked(name: &str) -> Option<Fixture> {
+    start_with(name, &[], true).await
+}
+
+async fn start_with(name: &str, extra: &[(&str, &str)], clock: bool) -> Option<Fixture> {
     if !skip_unless_available(name) {
         return None;
     }
@@ -79,7 +88,7 @@ pub async fn start(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
         ("FAKE_CLAUDE_MODE".into(), "assistant".into()),
     ];
     env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-    let server = Server::start_with(Options { env, ..Options::default() }).await;
+    let server = Server::start_with(Options { env, clock, ..Options::default() }).await;
     let c = server.client();
     Some(Fixture { server, c, repo, tmp: root, ctl, set: Mutex::new(BTreeMap::new()), _dir: dir })
 }

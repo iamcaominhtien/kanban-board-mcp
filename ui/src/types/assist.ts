@@ -681,3 +681,31 @@ export interface CheckinLine {
   /** The run has done something since the newest question, or was started anew. */
   moved: boolean;
 }
+
+/** What Board AI does in a project: the three choices of the first look. */
+export type BoardMode = 'tell' | 'help' | 'off';
+
+/** One answer of a team, under "What the teams say". */
+export interface DeskTeam {
+  id: string;
+  ticketId: string;
+  team: string;
+  at: string;
+  answer: string;
+  blocked: boolean;
+  /** What Board AI asked; empty when nobody had to be asked. */
+  question: string;
+}
+
+/** What the desk of Board AI adds to the findings and the suggestions: today, the teams and the choice. */
+export interface Desk {
+  day: { text: string[]; byAi: boolean; at: string | null; nextLook: string | null; nextFull: string | null };
+  done: { total: number; since: string };
+  teams: DeskTeam[];
+  mode: BoardMode | null;
+  /** When the choice of the first look was made; null before. */
+  chosen: string | null;
+  chosenBy: string | null;
+  canChange: boolean;
+  noTeam: boolean;
+}

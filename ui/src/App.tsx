@@ -1188,6 +1188,13 @@ export default function App() {
               switchToProject(projectId);
               openDocsPage(pageId);
             }}
+            onOpenBoard={(projectId) => {
+              setSettingsTarget(null);
+              setAiPage(null);
+              setNotifPage(false);
+              setActiveBoard('main');
+              switchToProject(projectId);
+            }}
             onOpenAiTab={(tab, projectId) => {
               setSettingsTarget(null);
               setNotifPage(false);

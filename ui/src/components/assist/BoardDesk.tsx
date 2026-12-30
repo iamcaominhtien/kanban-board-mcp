@@ -1,0 +1,303 @@
+/**
+ * The parts of the page "Board AI" that the Board health panel did not have: the first look with its three choices, the
+ * three lines of the day, what the teams say and the field that asks Board AI (design/detail: firstlook.* and desk.*).
+ */
+import { useState, type FormEvent } from 'react';
+import { assistApi } from '../../api/assist';
+import { extractError } from '../../api/extractError';
+import type { BoardMode, Desk, DeskTeam } from '../../types/assist';
+import { LineIcon } from '../ui/LineIcon';
+import { TicketPill } from './assistUi';
+import { clockText } from './roundText';
+
+interface Choice {
+  mode: BoardMode;
+  name: string;
+  says: string;
+  does: string[];
+  cost: string;
+}
+
+const CHOICES: Choice[] = [
+  {
+    mode: 'tell',
+    name: 'Only tell me',
+    says: 'It looks and suggests. Nothing happens without you.',
+    does: [
+      'Tells you what is stuck and late',
+      'Suggests changes, you say yes or no',
+      'Changes nothing by itself',
+      'Asks no team',
+    ],
+    cost: 'Free. No AI is used.',
+  },
+  {
+    mode: 'help',
+    name: 'Help me',
+    says: 'It does small things you can undo, and asks for the rest.',
+    does: [
+      'Looks every hour, tidies once a day at 08:00',
+      'Adds tags, links tickets, comments on what is missing',
+      'Asks you before anything else',
+      'Each change has Undo',
+      'Asks a team that is quiet how it goes',
+    ],
+    cost: 'Uses your Claude plan once a day, and when you press “Check the board now”. The same for each question to a team.',
+  },
+  {
+    mode: 'off',
+    name: 'Not here',
+    says: 'It leaves this board alone.',
+    does: [
+      'Does not look at this board by itself',
+      'Sends no message in the morning',
+      'You can still press “Check the board now”',
+    ],
+    cost: 'Free.',
+  },
+];
+
+const PROMISE =
+  'It never deletes, merges or changes a goal, whatever you choose. You can change this at any time in Settings › AI › Board AI.';
+
+/** The status of the answer that says somebody else chose first. */
+const TAKEN = 409;
+
+const statusOf = (error: unknown) => (error as { response?: { status?: number } }).response?.status;
+
+/** "Board AI can look after this board": shown once for a project, until somebody chose. */
+export function FirstLook({
+  projectId,
+  canChange,
+  noTeam,
+  onChosen,
+}: {
+  projectId: string;
+  canChange: boolean;
+  noTeam: boolean;
+  /** Reads the desk again: it leads on from the first look. */
+  onChosen: () => Promise<unknown>;
+}) {
+  const [saving, setSaving] = useState<BoardMode | null>(null);
+  const [failed, setFailed] = useState<{ mode: BoardMode; taken: boolean; why: string } | null>(null);
+  const choose = async (mode: BoardMode) => {
+    setSaving(mode);
+    setFailed(null);
+    try {
+      await assistApi.choose(projectId, mode, true);
+      await onChosen();
+    } catch (e) {
+      setFailed({ mode, taken: statusOf(e) === TAKEN, why: extractError(e) });
+    } finally {
+      setSaving(null);
+    }
+  };
+  return (
+    <section className="bh-section" data-testid="first-look">
+      <h3 className="bh-h">Board AI can look after this board</h3>
+      <p>
+        It finds what is stuck, late or missing. You choose how much it may do. Until you choose, it changes nothing.
+      </p>
+      {!canChange && (
+        <p className="bh-name">
+          <LineIcon name="lock" size={13} /> You can read this project, not change it. Somebody who can change it
+          chooses here. Until then Board AI looks and changes nothing.
+        </p>
+      )}
+      {failed?.taken && (
+        <p className="bh-note bh-note-warn" role="alert">
+          Somebody else already chose for this board just now.{' '}
+          <button type="button" className="bh-link" onClick={() => void onChosen()}>
+            Open Board AI
+          </button>
+        </p>
+      )}
+      {failed && !failed.taken && (
+        <p className="bh-note bh-note-bad" role="alert">
+          Couldn&apos;t save your choice. Nothing was changed. {failed.why}{' '}
+          <button type="button" className="bh-link" onClick={() => void choose(failed.mode)}>
+            Try again
+          </button>
+        </p>
+      )}
+      <ul className="bh-choices">
+        {CHOICES.map((c) => (
+          <li key={c.mode} className={c.mode === 'help' ? 'bh-card is-done' : 'bh-card'} data-testid={`card-${c.mode}`}>
+            <div className="bh-top">
+              <h4 className="bh-h">{c.name}</h4>
+              {c.mode === 'help' && <span className="bh-plan">Suggested</span>}
+            </div>
+            <p>{c.says}</p>
+            <ul>
+              {c.does.map((line) => (
+                <li key={line} className="bh-small-text">
+                  {line}
+                </li>
+              ))}
+            </ul>
+            <p className="bh-small-text">{c.cost}</p>
+            {c.mode === 'help' && noTeam && (
+              <p className="bh-name">This project has no AI team, so it asks nobody how it goes until there is one.</p>
+            )}
+            <button
+              type="button"
+              className={c.mode === 'help' ? 'bh-btn bh-btn-main' : 'bh-btn'}
+              aria-label={`Choose: ${c.name}`}
+              aria-disabled={!canChange || !!saving}
+              onClick={() => canChange && !saving && void choose(c.mode)}
+            >
+              {saving === c.mode ? 'Saving' : c.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="bh-small-text">{PROMISE} With the first two, the first round is tomorrow at 08:00.</p>
+    </section>
+  );
+}
+
+/** The greeting by the clock of the person: morning until 12:00, afternoon until 18:00, else evening. */
+export function greeting(now: Date): string {
+  const hour = now.getHours();
+  if (hour < 12) return 'Good morning.';
+  return hour < 18 ? 'Good afternoon.' : 'Good evening.';
+}
+
+/** Today in three lines, with the greeting before the first; one line when all is quiet. */
+export function DayLines({ desk }: { desk: Desk }) {
+  const [first, ...rest] = desk.day.text;
+  return (
+    <section className="bh-day-lines" data-testid="desk-day">
+      <p className="bh-day-first">
+        {greeting(new Date())} {first}
+      </p>
+      {rest.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </section>
+  );
+}
+
+function TeamAnswer({ team, onLeave }: { team: DeskTeam; onLeave: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="bh-row" data-testid="team-answer">
+      <span className="bh-letter" aria-hidden="true">
+        {team.team.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="bh-words">
+        <p className="bh-name">
+          {team.team} · {clockText(new Date(team.at))} · <TicketPill id={team.ticketId} beforeOpen={onLeave} />
+        </p>
+        <p>“{team.answer}”</p>
+        {team.blocked && <p className="bh-wrong">It says it cannot go on.</p>}
+        {team.question && (
+          <button type="button" className="bh-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            How I asked
+          </button>
+        )}
+        {open && <p className="bh-muted">{team.question}</p>}
+      </div>
+    </li>
+  );
+}
+
+/** "What the teams say": the answers of the last day, or why there is none. */
+export function TeamsSay({ desk, onLeave }: { desk: Desk; onLeave: () => void }) {
+  const none = desk.noTeam
+    ? 'This project has no AI team, so there is nobody to ask.'
+    : 'No team was asked in the last day.';
+  return (
+    <section className="bh-card" data-testid="teams-say">
+      <h3 className="bh-h">What the teams say</h3>
+      {desk.teams.length ? (
+        <ul className="bh-rows">
+          {desk.teams.map((team) => (
+            <TeamAnswer key={team.id} team={team} onLeave={onLeave} />
+          ))}
+        </ul>
+      ) : (
+        <p className="bh-muted">{none}</p>
+      )}
+    </section>
+  );
+}
+
+/** The field that opens the chat of Board AI with what was typed. */
+export function AskBar({ onAsk }: { onAsk: (text: string) => void }) {
+  const [text, setText] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onAsk(text.trim());
+    setText('');
+  };
+  return (
+    <form className="bh-ask" onSubmit={submit}>
+      <label className="bh-h" htmlFor="bh-ask-field">
+        Ask Board AI
+      </label>
+      <div className="bh-ask-line">
+        <input
+          id="bh-ask-field"
+          className="bh-ask-field"
+          value={text}
+          placeholder="What is late this week?"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" className="bh-btn">
+          Ask
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** "On this board" in Settings: the three choices of the first look, so that Board AI can be stopped from there. */
+export function OnThisBoard({
+  projectId,
+  mode,
+  canChange,
+  onSaved,
+  onError,
+}: {
+  projectId: string;
+  mode: BoardMode | null;
+  canChange: boolean;
+  onSaved: () => Promise<unknown>;
+  onError: (message: string | null) => void;
+}) {
+  const [picked, setPicked] = useState<BoardMode | null>(null);
+  const choose = async (next: BoardMode) => {
+    onError(null);
+    setPicked(next);
+    try {
+      await assistApi.choose(projectId, next, false);
+      await onSaved();
+    } catch (e) {
+      onError(extractError(e));
+    } finally {
+      setPicked(null);
+    }
+  };
+  return (
+    <section className="bh-section" data-testid="on-this-board">
+      <h3 className="bh-h">On this board</h3>
+      <fieldset className="bh-seg" disabled={!canChange}>
+        <legend className="bh-sr">On this board</legend>
+        {CHOICES.map((c) => (
+          <label key={c.mode}>
+            <input
+              type="radio"
+              name="board-mode"
+              checked={(picked ?? mode) === c.mode}
+              onChange={() => void choose(c.mode)}
+            />
+            <span>{c.name}</span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="bh-small-text">{PROMISE}</p>
+    </section>
+  );
+}

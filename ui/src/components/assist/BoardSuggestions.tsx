@@ -12,7 +12,7 @@ import { useTicket } from '../../api/tickets';
 import { useMembers } from '../../api/members';
 import { useAssist } from './AssistContext';
 import type { BoardAction, BoardActionKind, BoardActions } from '../../types/assist';
-import { clockText } from './roundText';
+import { clockText, dayText } from './roundText';
 import {
   afterNo,
   afterUndo,
@@ -122,8 +122,18 @@ function inPlace(rows: BoardAction[], before: string[], answers: SuggestionAnswe
   return placed;
 }
 
-const doneLately = (data: BoardActions | undefined) =>
-  (data?.items ?? []).filter((i) => i.recent && (i.state === 'done' || i.state === 'undone')).reverse();
+/** When a row was undone, decided or made: what "since your last visit" goes by. */
+const movedAt = (row: BoardAction) => row.undoneAt ?? row.decidedAt ?? row.createdAt;
+
+/** What was done: since `since`, the newest first, or without it what the last full round and the person did. */
+function doneLately(data: BoardActions | undefined, since: string | undefined): BoardAction[] {
+  const rows = (data?.items ?? []).filter((i) => i.state === 'done' || i.state === 'undone');
+  if (!since) return rows.filter((i) => i.recent).reverse();
+  const start = Date.parse(since);
+  return rows
+    .filter((i) => Date.parse(movedAt(i)) >= start)
+    .sort((a, b) => Date.parse(movedAt(b)) - Date.parse(movedAt(a)));
+}
 
 function Key({ id, onLeave }: { id: string; onLeave: () => void }) {
   const ctx = useAssist();
@@ -410,6 +420,12 @@ function useReturnFocus({ returnTo, returned }: SuggestionAnswers) {
   }, [returnTo, returned]);
 }
 
+/** "yesterday at 17:40" */
+function sinceText(since: string): string {
+  const at = new Date(since);
+  return `${dayText(at)} at ${clockText(at)}`;
+}
+
 /** "Needs your yes" and "Done for you"; nothing before the first round, unless Board AI did or asked something. */
 export function SuggestionCards({
   data,
@@ -419,8 +435,14 @@ export function SuggestionCards({
   answers,
   onLeave,
   onSettings,
+  since,
+  logHref,
 }: {
   data: BoardActions | undefined;
+  /** The person's visit before this one: "Done for you" starts there. */
+  since?: string;
+  /** Where "See all in the log" leads. */
+  logHref?: string;
   /** A full round has ended, so "nothing waits" is something to say. */
   checked: boolean;
   /** Everything AI of the project is paused. */
@@ -446,7 +468,7 @@ export function SuggestionCards({
   useEffect(() => {
     placed.current = asks.map((row) => row.id);
   });
-  const done = doneLately(data);
+  const done = doneLately(data, since);
   const canChange = data?.canChange ?? false;
   // what was just refused is said once more, with what follows from a No
   const said = answers.answered;
@@ -523,7 +545,9 @@ export function SuggestionCards({
             <h3 className="bh-h">Done for you</h3>
             <span className="bh-count">{done.filter((i) => i.state === 'done').length}</span>
           </div>
-          <p className="bh-small-text">In the last full round, and your yes since then.</p>
+          <p className="bh-small-text">
+            {since ? `Since ${sinceText(since)}.` : 'In the last full round, and your yes since then.'}
+          </p>
           <ul className="bh-rows">
             {done.map((item) => (
               <DoneRow
@@ -539,6 +563,13 @@ export function SuggestionCards({
           {canChange && done.some((i) => i.state === 'done' && !ofCheckIn(i)) && (
             <p className="bh-small-text bh-keys">
               <kbd>U</kbd> undo
+            </p>
+          )}
+          {logHref && (
+            <p>
+              <a className="bh-why" href={logHref}>
+                See all in the log
+              </a>
             </p>
           )}
         </section>

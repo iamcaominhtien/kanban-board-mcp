@@ -1,4 +1,4 @@
-import { useAssistState, useHealth } from '../../api/assist';
+import { useAssistState, useBoardActions } from '../../api/assist';
 import { SparkleIcon } from '../ai/aiUi';
 import { shortcutLabel, useAssist } from './AssistContext';
 import { featureBlock } from './assistUi';
@@ -45,9 +45,10 @@ export function BoardHealthChip() {
     !!st.data &&
     !!st.data.features.find((f) => f.key === 'health' && f.on) &&
     st.data.boardAi.state !== 'not_configured';
-  const panel = useHealth(ctx?.projectId, enabled);
+  const actions = useBoardActions(enabled ? ctx?.projectId : null);
   if (!ctx || !enabled) return null;
-  const n = panel.data?.needsAction.length ?? 0;
+  // the number is what waits for a yes, as on the page
+  const n = actions.data?.items.filter((i) => i.state === 'suggested').length ?? 0;
   return (
     <button
       type="button"
@@ -64,7 +65,7 @@ export function BoardHealthChip() {
       onClick={() => ctx.setHealthOpen(true)}
       data-testid="board-health-chip"
     >
-      Board health{n ? ` · ${n}` : ''}
+      Board AI{n ? ` · ${n}` : ''}
     </button>
   );
 }
