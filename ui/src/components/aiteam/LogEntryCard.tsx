@@ -111,7 +111,8 @@ function saidFacts(entry: LogEntry): Fact[] {
   return present([
     ['Why', words(d.reason)],
     ['Question', words(d.question)],
-    ['Answer', words(d.answer)],
+    // a check-in of Board AI keeps the team's words with its change
+    ['Answer', words(d.answer) ?? words(changeOf(entry).answer)],
   ]);
 }
 

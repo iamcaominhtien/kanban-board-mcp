@@ -379,4 +379,17 @@ describe('the Log tab', () => {
     await client.invalidateQueries({ queryKey: ['ailog', 'head'] });
     await waitFor(() => expect(lines()[0]).toContain('Done'));
   });
+
+  it('shows the words of the team that a check-in kept', async () => {
+    const said = {
+      ...priority,
+      action: 'board_ai_answer',
+      result: 'refused',
+      detail: { reason: 'I asked at 08:00. It answered at 08:02:', change: { answer: 'The tests still fail.' } },
+      canUndo: false,
+    };
+    mount({ entries: [said], full: said });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    expect(within(card()).getByText('The tests still fail.')).toBeTruthy();
+  });
 });
