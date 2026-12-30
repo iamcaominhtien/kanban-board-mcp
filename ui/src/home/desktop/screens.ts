@@ -26,6 +26,8 @@ export interface ScreenSetup {
   set_up: boolean;
   hello_shown: boolean;
   connected: boolean;
+  /** A mirrored copy of another screen's picture: not connected, and not drawn or said to be unplugged. */
+  copy?: boolean;
   main: boolean;
   /** The set-up screen this one may be, while that is asked. */
   ask: string | null;

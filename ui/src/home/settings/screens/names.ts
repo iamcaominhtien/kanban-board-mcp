@@ -9,8 +9,9 @@ const USUAL = 136 / 1512;
 /** Orders screens from left to right, and from top to bottom where two stand above each other. */
 export const leftToRight = (a: ScreenSetup, b: ScreenSetup) => a.rect.x - b.rect.x || a.rect.y - b.rect.y;
 
-/** The screens the map draws: the connected ones and those with a setup that are not. */
-export const onMap = (screens: ScreenSetup[]) => screens.filter((s) => s.connected || s.set_up).sort(leftToRight);
+/** The screens the map draws: the connected ones and those with a setup that are not, but no mirrored copy. */
+export const onMap = (screens: ScreenSetup[]) =>
+  screens.filter((s) => !s.copy && (s.connected || s.set_up)).sort(leftToRight);
 
 const look = (s: ScreenSetup) => `${s.match.internal}/${s.match.label}/${s.match.w}x${s.match.h}`;
 
@@ -43,6 +44,29 @@ interface Drawn {
   height: number;
 }
 
+/** Whether two screens of the desk share some height: then they stand beside each other, else one is above. */
+const beside = (a: Placed, b: Placed) =>
+  a.screen.rect.y < b.screen.rect.y + b.screen.rect.height && b.screen.rect.y < a.screen.rect.y + a.screen.rect.height;
+
+/**
+ * Moves apart the boxes that their least size pushed over one another: to the right where the screens stand beside
+ * each other, downwards where one stands above the other. `list` is ordered from left to right.
+ */
+function apart(list: Placed[]): void {
+  list.forEach((one, i) => {
+    for (const before of list.slice(0, i).filter((b) => beside(one, b))) {
+      one.left = Math.max(one.left, before.left + before.width + MAP.gap);
+    }
+  });
+  const downwards = [...list].sort((a, b) => a.screen.rect.y - b.screen.rect.y);
+  downwards.forEach((one, i) => {
+    for (const above of downwards.slice(0, i).filter((b) => !beside(one, b))) {
+      const under = one.left < above.left + above.width && above.left < one.left + one.width;
+      if (under) one.top = Math.max(one.top, above.top + above.height + MAP.gap);
+    }
+  });
+}
+
 /** The screens at `scale`, none smaller than the least box. */
 function drawn(screens: ScreenSetup[], scale: number): Drawn {
   const minX = Math.min(...screens.map((s) => s.rect.x));
@@ -54,13 +78,7 @@ function drawn(screens: ScreenSetup[], scale: number): Drawn {
     width: Math.max(MAP.narrowest, Math.round(screen.rect.width * scale) - MAP.gap),
     height: Math.max(MAP.lowest, Math.round(screen.rect.height * scale) - MAP.gap),
   }));
-  // a screen made wider than its share pushes the ones to its right along
-  list.forEach((one, i) => {
-    for (const before of list.slice(0, i)) {
-      const overlaps = one.top < before.top + before.height && before.top < one.top + one.height;
-      if (overlaps && one.left < before.left + before.width + MAP.gap) one.left = before.left + before.width + MAP.gap;
-    }
-  });
+  apart(list);
   return {
     list,
     width: Math.max(...list.map((p) => p.left + p.width)),

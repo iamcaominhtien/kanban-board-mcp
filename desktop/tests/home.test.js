@@ -119,6 +119,7 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
     BrowserWindow: Window,
     screen,
     book: world_.book,
+    screensChanged: () => (world_.screensTold = (world_.screensTold ?? 0) + 1),
     layer: supported ? layer : null,
     createBridge: (on) => {
       // as the real one: it remembers the screens that asked
@@ -732,7 +733,8 @@ test('a mirrored screen is one box in Settings, not a second one said to be unpl
   await w.timers.pass(0);
   const view = w.home.screens.view(w.windows[0].webContents);
   assert.strictEqual(view.mirrored, true);
-  assert.deepStrictEqual(view.screens.map((s) => s.key), ['s1']);
+  // known to the page by name and setup, and marked as not to be drawn
+  assert.deepStrictEqual(view.screens.map((s) => [s.key, s.copy]), [['s1', false], ['s2', true]]);
   // the setup is kept for when the screens show each their own picture again
   assert.strictEqual(list(w).find((s) => s.key === 's2').layout, 'side');
 });
@@ -748,6 +750,31 @@ test('with no screen at all for a moment, as between two cables, nothing breaks'
   await w.timers.pass(0);
   assert.doesNotThrow(() => w.home.screens.ask(page, []));
   assert.doesNotThrow(() => w.home.screens.view(page));
+});
+
+test('beside two mirrored screens the one asked about is not taken for a copy', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  w.screen.displays = [display(1, 0)];
+  w.screen.emit('display-removed', {}, { id: 2 });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), second({ id: 3 }), second({ id: 4 })];
+  w.screen.emit('display-added', {}, w.screen.displays[1]);
+  await w.timers.pass(0);
+  const view = w.home.screens.view({});
+  const asked = view.screens.find((s) => s.ask)?.ask;
+  assert.strictEqual(asked, 's2');
+  assert.strictEqual(view.screens.find((s) => s.key === asked).copy, false);
+});
+
+test('turning Home off tells a window of its own that the questions are its again', async () => {
+  const w = world();
+  await w.home.turnOn();
+  await ask(w);
+  w.screensTold = 0;
+  await w.home.turnOff();
+  assert.ok(w.screensTold > 0);
 });
 
 test('a screen set to Nothing has no window and keeps its wallpaper', async () => {

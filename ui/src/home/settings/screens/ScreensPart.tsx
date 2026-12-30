@@ -468,7 +468,9 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
     const timer = setTimeout(() => setDone(null), NUMBERS_S * 1000);
     return () => clearTimeout(timer);
   }, [done]);
-  const screen = view.screens.find((s) => s.key === chosen) ?? ownScreen(view);
+  // a mirrored copy has no box: the main screen stands for the picture it shows
+  const screen =
+    view.screens.find((s) => s.key === chosen && !s.copy) ?? view.screens.find((s) => s.main) ?? ownScreen(view);
   if (!screen) return null;
   const run = (ok: boolean, next: Done) => {
     if (!ok) onFail();

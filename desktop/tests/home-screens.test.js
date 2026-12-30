@@ -204,6 +204,14 @@ test('the only screen is not the known one when it has another size', () => {
   assert.equal(only.ask, 's1');
 });
 
+test('the screen a question asks about is not taken for a mirrored copy', () => {
+  const entry = (key, w, used) => ({ key, match: { label: '', internal: false, w, h: 600 }, used });
+  const displays = [1, 2, 3].map((id) => ({ id, label: '', bounds: { x: id === 1 ? 0 : 800, y: 0, width: 800, height: 600 } }));
+  const entries = [entry('s1', 800, 1), entry('s2', 800, 9), entry('s3', 800, 2), entry('s4', 800, 3)];
+  assert.deepEqual(screens.mirroredKeys(displays, 1, entries, ['s1', 's3']), ['s2']);
+  assert.deepEqual(screens.mirroredKeys(displays, 1, entries, ['s1', 's3', 's2']), ['s4']);
+});
+
 test('mirrored screens are one screen', () => {
   const app = book();
   const connected = app.see([laptop(), display(2, 'EPSON PJ', 0, { w: 1512, h: 982 })], 1);

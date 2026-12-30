@@ -795,6 +795,8 @@ function createDesktopHome(deps) {
       done = false;
       disarm();
       changed();
+      // a window of its own has the calls again
+      screensChanged();
       await detach();
       changed();
       await refreshOtherWallpaper();

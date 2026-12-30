@@ -242,23 +242,21 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     const list = entries();
     const primary = mainKey();
     const displays = screen.getAllDisplays();
-    const copies = screens.mirroredKeys(
-      displays,
-      primaryId(),
-      list,
-      connected.map((c) => c.key),
-    );
-    const drawn = list.filter((entry) => !copies.includes(entry.key));
+    // nor the screen a question is about: the page needs its name to ask
+    const taken = connected.flatMap((c) => [c.key, c.ask]);
+    const copies = screens.mirroredKeys(displays, primaryId(), list, taken);
     return {
       key,
       main: key === primary,
       mirrored: displays.length > connected.length,
-      screens: drawn.map((entry) => {
+      screens: list.map((entry) => {
         const conn = connected.find((c) => c.key === entry.key);
         const bounds = conn?.display.bounds;
         return {
           ...screens.effective(entry, list),
           connected: Boolean(conn),
+          // shows a mirrored picture of another: known by name and setup, but not drawn, and not said to be unplugged
+          copy: copies.includes(entry.key),
           main: entry.key === primary,
           ask: conn?.ask ?? null,
           inset: insetOf(conn?.display),

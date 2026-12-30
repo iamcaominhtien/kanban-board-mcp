@@ -182,6 +182,17 @@ describe('the part "Screens"', () => {
     return made;
   };
 
+  it('draws no box for a mirrored copy, and still knows it by name', async () => {
+    const laptop = setup('s1', { connected: false, main: false, copy: true });
+    const tv = setup('s2', { name: 'TV', main: true, same_as: 's1' });
+    // the window the app opens may stand for the copy
+    await openPanel(viewOf([laptop, tv], { key: 's1', mirrored: true }));
+    expect([...document.querySelectorAll('.mon')].map((box) => box.getAttribute('title'))).toEqual(['TV']);
+    expect(screen.getByRole('heading', { name: 'Setup of TV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Same as: Built-in/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Forget this screen' })).toBeNull();
+  });
+
   it('says in words why "Copy from…" and "Same as" are off', async () => {
     await openPanel(viewOf([setup('s1'), setup('s2', { set_up: false, name: 'TV' })]));
     expect(screen.getByText('Copy from is off: no other screen is set up.')).toBeTruthy();
@@ -426,6 +437,22 @@ describe('screens the app does not tell of', () => {
 });
 
 describe('the map', () => {
+  it('keeps what stands above another above it, though the boxes are higher than their share', () => {
+    const at = (key: string, x: number, y: number, width = 1920, height = 1080) =>
+      setup(key, { rect: { x, y, width, height } });
+    const boxes = (screens: ScreenSetup[]) =>
+      Object.fromEntries(placed(onMap(screens)).list.map((p) => [p.screen.key, p]));
+    const stack = boxes([at('s1', 0, 0), at('s2', 0, 1080)]);
+    expect(stack.s2.left).toBe(stack.s1.left);
+    expect(stack.s2.top).toBeGreaterThanOrEqual(stack.s1.top + stack.s1.height);
+    const grid = boxes([0, 1, 2, 3, 4, 5].map((i) => at(`s${i + 1}`, (i % 3) * 1920, i < 3 ? 0 : 1080)));
+    expect([grid.s4.left, grid.s5.left, grid.s6.left]).toEqual([grid.s1.left, grid.s2.left, grid.s3.left]);
+    expect(grid.s4.top).toBeGreaterThanOrEqual(grid.s1.top + grid.s1.height);
+    const desk = boxes([at('s1', 204, 1080, 1512, 982), at('s2', 0, 0)]);
+    expect(desk.s1.top).toBeGreaterThanOrEqual(desk.s2.top + desk.s2.height);
+    expect(desk.s1.left).toBeLessThan(desk.s2.left + desk.s2.width);
+  });
+
   it('draws six screens inside the room of the panel, none narrow, low or on another', () => {
     const at = (key: string, x: number, y: number, width: number, height: number) =>
       setup(key, { rect: { x, y, width, height } });

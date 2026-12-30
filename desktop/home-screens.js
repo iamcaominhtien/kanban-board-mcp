@@ -75,7 +75,7 @@ function unmirrored(displays, primaryId) {
  * The keys of the screens that are there but show a copy of another's picture: they are drawn with that one, and are
  * not said to be unplugged.
  *
- * @param {string[]} here - the keys of the screens with a picture of their own
+ * @param {string[]} here - the keys that cannot be copies
  */
 function mirroredKeys(displays, primaryId, entries, here) {
   const shown = unmirrored(displays, primaryId);
