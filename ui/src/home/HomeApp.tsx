@@ -711,6 +711,9 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
                 // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
                 called:
                   called.holding ||
+                  // also while the caller still runs in, and while a list of the call is open
+                  called.view.caller !== null ||
+                  called.panel !== null ||
                   called.view.card !== null ||
                   called.view.row.length > 0 ||
                   (called.view.calm?.again === true && called.onlyPutOff),
