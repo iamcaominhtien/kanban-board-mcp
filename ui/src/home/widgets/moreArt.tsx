@@ -527,7 +527,7 @@ export function brush(part: number, state: Stroke, paint?: Drawings) {
         strokeLinecap="round"
         strokeDasharray="22 9"
       />
-      {paint && (state === 'working' || state === 'waits') ? (
+      {paint && (state === 'working' || state === 'waits' || state === 'own') ? (
         paint.tip(tip, Number(wave(tip)), state === 'waits')
       ) : (
         <Tip x={tip} state={state} />

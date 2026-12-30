@@ -9,6 +9,7 @@ import { createElement } from 'react';
 import table from './colours.json';
 import { DRAWINGS } from './drawings';
 import { aboutIn, ITEMS, matching } from '../arrange/catalog';
+import { brush } from '../widgets/moreArt';
 import { Card } from '../Card';
 import type { CardView } from '../cards';
 import { PaintingContext } from './context';
@@ -144,6 +145,22 @@ describe('the drawings', () => {
       const paint = id as keyof typeof DRAWINGS;
       expect(at(paint, 0), id).not.toBe(at(paint, 1));
       expect(at(paint, 1), id).not.toContain('NaN');
+    }
+  });
+});
+
+describe('the marker at the tip of a ticket', () => {
+  const marked = (state: 'working' | 'own', d: (typeof DRAWINGS)[keyof typeof DRAWINGS]) => {
+    const { container, unmount } = render(createElement('svg', null, brush(0.5, state, d)));
+    // the two states differ in the colour of their stroke only
+    const html = container.innerHTML.replace(/var\(--paint-indigo\)|var\(--blue\)/g, 'stroke');
+    unmount();
+    return html;
+  };
+
+  it('is the painting own marker on the ticket of your Claude Code too', () => {
+    for (const d of Object.values(DRAWINGS)) {
+      expect(marked('own', d)).toBe(marked('working', d));
     }
   });
 });
