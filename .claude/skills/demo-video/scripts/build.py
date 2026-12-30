@@ -280,18 +280,7 @@ async def main(a):
     total = end + 0.4
     audio.mix(total, [(t, nar[i]) for i, t in voice_ev], sfx, audio.music(total + 2, sc.get("bpm", 76)), "mix.wav")
     final = out_dir / (sc.get("name", "demo") + ".mp4")
-    video, rate = ["-c:v", "copy"], "192k"
-    if sc.get("max_mb"):
-        # A file that has to fit: encode again, in two passes, at the bit rate that fills 95% of the limit (1 MB = 1,000,000 bytes).
-        rate = "96k"
-        bits = int(sc["max_mb"] * 8_000_000 * 0.95 / total) - 96_000
-        if bits < 100_000: sys.exit(f"max_mb {sc['max_mb']} is too small for {round(total)} s of video; the frames are in {work}")
-        video = ["-t", f"{total:.3f}", "-c:v", "libx264", "-b:v", str(bits), "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
-                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-        subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", *video, "-pass", "1", "-an", "-f", "null", os.devnull], check=True)
-        video += ["-pass", "2"]
-    subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", "-i", "mix.wav", "-map", "0:v", "-map", "1:a", *video, "-c:a", "aac",
-                    "-b:a", rate, "-movflags", "+faststart", "-shortest", str(final)], check=True)
+    common.finish_video(out_dir / "work" / "silent.mp4", out_dir / "work" / "mix.wav", final, total, sc.get("max_mb"))
     size = final.stat().st_size / 1e6
     voice = "no voice, captions only: the voice service was not reached" if audio.TTS_OFF else "with narration"
     print("wrote", final, f"({round(end, 1)} s, {size:.1f} MB, {voice})", flush=True)

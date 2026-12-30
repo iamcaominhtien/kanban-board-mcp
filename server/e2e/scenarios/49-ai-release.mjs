@@ -1047,13 +1047,13 @@ export default {
     await s.step("release page: a ticket set aside, one ticket, forty tickets all in", async () => {
       const read = new RegExp(`/releases/${goalRelease}$`);
       const look = async (name, change, check) => {
-        await p.route(read, async (route) => {
+        await p.route(read, s.guard(async (route) => {
           if (route.request().method() !== "GET") return route.continue();
           const res = await route.fetch();
           const body = await res.json();
           change(body);
           await route.fulfill({ response: res, json: body });
-        });
+        }));
         await openRelease(goalRelease);
         await check(releasePage());
         await s.shot(name);
