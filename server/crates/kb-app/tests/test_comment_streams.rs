@@ -477,6 +477,25 @@ async fn answer(server: &Server, thread: &str) {
     server.mcp().call_tool("docs_write", reply).await.json();
 }
 
+/// Waits until the file says that an AI was handed these threads: a board killed before that has lost it, and how
+/// long the write takes depends on the machine.
+#[cfg(unix)]
+async fn handed_on_disk(home: &Path, threads: &[&str]) {
+    let file = home.join("config/comment-queue.json");
+    let end = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let text = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+        let saved: Value = serde_json::from_str(&text).unwrap_or_default();
+        let targets: Vec<&Value> = saved["targets"].as_object().into_iter().flat_map(|t| t.values()).collect();
+        let on = |id: &&str| targets.iter().any(|t| t["handed"].as_array().is_some_and(|h| h.contains(&json!(id))));
+        if threads.iter().all(on) {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < end, "not saved: {text}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Longer than the file takes to follow a change.
 async fn saved() {
     tokio::time::sleep(Duration::from_millis(700)).await;
@@ -523,7 +542,7 @@ async fn what_an_ai_has_and_has_not_answered_outlives_a_crash() {
     let answered = comment(&c, &id, "answered").await;
     let open = comment(&c, &id, "read, not answered").await;
     assert_eq!(send_to_listener(&server, &id, &listen).await.len(), 2);
-    saved().await;
+    handed_on_disk(home.path(), &[&answered, &open]).await;
     end(server, "-KILL").await;
 
     // the AI lived on: more is written, then it answers what it had
