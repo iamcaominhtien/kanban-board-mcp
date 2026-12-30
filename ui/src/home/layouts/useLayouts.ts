@@ -1,6 +1,6 @@
 /** Which layout Home shows, what stands open over it, and a layout Claude proposed. Nothing moves by itself. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { HomeSettings, Layout } from '../settings';
+import { SETTINGS_KEY, type HomeSettings, type Layout } from '../settings';
 import type { Proposal } from './useWish';
 
 /** What the header opens. */
@@ -50,6 +50,16 @@ export function useLayouts(settings: HomeSettings) {
     setCurrent(start);
     clear();
   }, [start, clear]);
+
+  // another window's change would be undone with the kept layout
+  useEffect(() => {
+    if (!kept) return undefined;
+    const changed = (e: StorageEvent) => {
+      if (e.key === SETTINGS_KEY) setKept(null);
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [kept]);
 
   useEffect(() => {
     if (open || !focus.current) return;

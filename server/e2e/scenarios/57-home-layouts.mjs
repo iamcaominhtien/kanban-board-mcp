@@ -92,6 +92,7 @@ export default {
       if ((await stored())?.own?.['board-shelf']) throw new Error('a preview was stored');
       await button('Put back').click();
       same(await places(), before, 'after Put back');
+      await p.locator('[data-focus="layouts"]:focus').waitFor();
     });
     await s.step('"Keep" stores it, and "Put back" after it gives the old layout again', async () => {
       await ask('I want to see my tokens');
@@ -124,11 +125,22 @@ export default {
     await s.step('"Start with" opens Home in that layout after a reload', async () => {
       await button('Settings, Home and lock screen').click();
       const settings = p.getByRole('dialog', { name: 'Settings, Home & lock screen' });
-      await settings.getByRole('button', { name: 'Start with: Board and shelf' }).click();
+      const start = settings.getByRole('button', { name: 'Start with: Board and shelf' });
+      await start.click();
+      const [row, list] = [await start.boundingBox(), await p.getByRole('listbox').boundingBox()];
+      if (list.y > row.y + row.height || list.y + list.height < row.y) throw new Error('the list is not beside its row');
       await p.getByRole('option', { name: 'Shelf', exact: true }).click();
       await settings.getByRole('button', { name: 'Done' }).click();
       await home();
       await columns().waitFor({ state: 'hidden' });
+    });
+    await s.step('a website on another computer cannot ask a wish', async () => {
+      const wish = { wish: 'tokens', grid: { cols: 6, rows: 2 }, widgets: [] };
+      const refused = await p.request.post(`${s.server.base}/api/home/wish`, {
+        headers: { origin: 'http://evil.example' },
+        data: wish,
+      });
+      same(String(refused.status()), '403', 'a foreign origin');
     });
     await s.step('without a Claude account the field is off and says why', async () => {
       s.server.fake({ FAKE_CLAUDE_MODE: 'logged_out', FAKE_CLAUDE_ACCOUNTS: '0' });

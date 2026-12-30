@@ -50,6 +50,15 @@ function useNote() {
   return { note, setNote };
 }
 
+/** Tab goes round the panel's controls: nothing behind a modal panel is reached. */
+function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
+  const all = [...(panel?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+  const [first, last] = [all[0], all[all.length - 1]];
+  if (document.activeElement !== (e.shiftKey ? first : last)) return;
+  e.preventDefault();
+  (e.shiftKey ? last : first)?.focus();
+}
+
 /** The panel behind the gear. */
 export function SettingsPanel(props: SettingsPanelProps) {
   const { settings, change, projects, unreadable, onRead, onDone } = props;
@@ -72,6 +81,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
   };
 
   const onKey = (e: KeyboardEvent) => {
+    // the question of B10 over the panel answers its own keys
+    if (e.defaultPrevented) return;
+    if (e.key === 'Tab') return keepInside(e, root.current);
     if (e.key !== 'Escape') return;
     e.preventDefault();
     onDone();

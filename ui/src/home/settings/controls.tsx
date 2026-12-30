@@ -1,5 +1,5 @@
 /** The rows of Home's settings: a name with its help, and a choice or a switch. */
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 /** One row: a name, what it does, and its control. */
 export function Row({ name, help, children }: { name: string; help: string; children: ReactNode }) {
@@ -41,11 +41,22 @@ interface ListProps<T> {
   options: Option<T>[];
   onChoose: (value: T) => void;
   onClose: () => void;
+  /** The button the list belongs to. */
+  anchor: HTMLElement | null;
 }
 
 /** The list of a choice over the panel: arrows move, Enter chooses, Escape and Tab close it. */
-function List<T extends string | number>({ name, value, options, onChoose, onClose }: ListProps<T>) {
+function List<T extends string | number>({ name, value, options, onChoose, onClose, anchor }: ListProps<T>) {
   const root = useRef<HTMLDivElement>(null);
+  // beside its own row, and inside the panel
+  useLayoutEffect(() => {
+    const list = root.current;
+    const panel = list?.offsetParent as HTMLElement | null | undefined;
+    if (!list || !anchor) return;
+    const scrolled = anchor.closest('.settings-body')?.scrollTop ?? 0;
+    const lowest = panel ? panel.clientHeight - list.offsetHeight : Infinity;
+    list.style.top = `${Math.max(0, Math.min(anchor.offsetTop - scrolled, lowest))}px`;
+  }, [anchor]);
   useEffect(() => {
     const chosen = root.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     (chosen ?? root.current?.querySelector('button'))?.focus();
@@ -144,6 +155,7 @@ export function Choice<T extends string | number>({ name, value, options, words,
             onChoose(next);
           }}
           onClose={close}
+          anchor={button.current}
         />
       )}
     </>

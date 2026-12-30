@@ -442,3 +442,94 @@ describe('the suggestion', () => {
     expect(samePlaces([a], [{ ...a, col: 1 }])).toBe(false);
   });
 });
+
+describe('what the tester found', () => {
+  it('offers no "Put back" once another window changed the settings', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    await wish('tokens');
+    await press('Keep');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SETTINGS_KEY }));
+    });
+    expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
+
+  it('shows no ticket twice when a layout has more places than tickets', async () => {
+    const doing = (key: string, working: boolean): HomeTicket => ({ ...ticket(key, working), status: 'in-progress' });
+    data = snapshot({ columns: columns([doing('KAN-1', true), doing('KAN-2', false)]) });
+    await open();
+    await chooseLayout('Side');
+    const tiles = [...document.querySelectorAll('.place[data-key^="ticket"]')].map((e) => e.textContent ?? '');
+    expect(tiles).toHaveLength(3);
+    expect(tiles.filter((t) => t.includes('Title of KAN-1'))).toHaveLength(1);
+  });
+
+  it('gives the focus back to "Layouts" once the header is in reach again', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    await wish('tokens');
+    const reached: boolean[] = [];
+    const real = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.focus === 'layouts') reached.push(this.closest('[inert]') === null);
+      real.call(this);
+    });
+    await press('Put back');
+    expect(reached).toEqual([true]);
+  });
+
+  it('says something over a proposal that came with no note', async () => {
+    api.post.mockResolvedValue({ data: { ...answer, note: '' } });
+    await open();
+    await wish('tokens');
+    expect(screen.getByText("Claude's layout for your wish.")).toBeTruthy();
+  });
+
+  it('keeps Tab in the settings from Done to the last switch and back', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    const done = screen.getByRole('button', { name: 'Done' });
+    const last = screen.getByRole('switch', { name: 'Ask AI for a layout' });
+    done.focus();
+    fireEvent.keyDown(done, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(done);
+  });
+
+  it('gives the focus back to Reset after Cancel', async () => {
+    await open();
+    await press('Layouts');
+    await press('Reset');
+    await press('Cancel');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reset' }));
+  });
+
+  it('opens the list of a choice beside its own row', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(300);
+    await press(/^Start with:/);
+    expect(screen.getByRole('listbox', { name: 'Start with' }).style.top).toBe('300px');
+  });
+
+  it('has the rows of Home on the desktop with the others under "Computer"', async () => {
+    const view = { supported: true, on: false, displays: 'main', startWithComputer: false, introduced: true };
+    const desktop = {
+      get: vi.fn().mockResolvedValue(view),
+      set: vi.fn().mockResolvedValue({ ...view, on: true }),
+      onChange: vi.fn(() => () => {}),
+    };
+    window.electronAPI = { homeDesktop: desktop, platform: 'linux', getBackendPort: vi.fn() } as never;
+    try {
+      await open();
+      await press('Settings, Home and lock screen');
+      await press('Home on the desktop', 'switch');
+      expect(desktop.set).toHaveBeenCalledWith({ on: true });
+      expect(screen.getByRole('button', { name: /^Other displays:/ })).toBeTruthy();
+    } finally {
+      delete window.electronAPI;
+    }
+  });
+});

@@ -1,10 +1,11 @@
 //! A wish for Home in words: whether one can be asked here, and the layout Claude proposes. It stores nothing.
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use kb_ai_run::{accounts, cli};
 use kb_base::Routes;
 use kb_base::error::Body;
+use kb_base::origin::local_page;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -66,7 +67,12 @@ struct Wish {
 }
 
 /// `POST /api/home/wish`: asks Claude once and answers `{places, note}`, a layout that fits the grid.
-async fn post_wish(Body(body): Body<Wish>) -> Res<(StatusCode, Json<Value>)> {
+async fn post_wish(headers: HeaderMap, Body(body): Body<Wish>) -> Res<(StatusCode, Json<Value>)> {
+    // every origin passes the app's CORS, and this route spends the person's plan
+    let origin = headers.get(header::ORIGIN).map(|value| value.to_str().unwrap_or_default());
+    if !local_page(origin) {
+        return Err(refusal(403, "foreign_origin", "A wish can only be asked from this computer."));
+    }
     let wish = body.wish.trim();
     if wish.is_empty() || wish.chars().count() > home_layout::WISH_MAX {
         return Err(refusal(422, "bad_wish", "Say what you want to see, in 500 characters at most."));

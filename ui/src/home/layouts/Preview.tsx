@@ -20,7 +20,7 @@ export function Preview(props: { box: Box; note: string; onKeep: () => void; onP
     <output className="panel preview" style={{ left: Math.round((box.width - 720) / 2) }}>
       <p>
         <b>Preview</b>
-        {note}
+        {note || "Claude's layout for your wish."}
       </p>
       <span className="btns">
         <button type="button" className="bt bt-sand" onClick={onPutBack}>

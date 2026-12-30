@@ -472,9 +472,10 @@ function Menu({ box, layouts, arranging, data, places, now, settings, read }: Me
 function Proposed({ box, layouts, arranging }: Pick<MenuProps, 'box' | 'layouts' | 'arranging'>) {
   const { proposal } = layouts;
   if (!proposal) return null;
+  // the focus goes back once the header is in reach again
   const done = () => {
     layouts.clear();
-    document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
+    layouts.close('layouts');
   };
   return (
     <Preview

@@ -157,6 +157,21 @@ async fn test_the_wish_routes_answer_a_layout_or_say_why_not() {
     huge["grid"] = json!({"cols": 3000, "rows": 3000});
     f.c.post("/api/home/wish", huge).await.assert_status(422);
 
+    // a page of another website must not spend the plan: a "simple" request skips the preflight
+    f.by_skill(&json!({"home-layout": layout(&[at("tokens", "2x1", 0, 1)])}));
+    let body = serde_json::to_vec(&wish("tokens on top")).unwrap();
+    for (origin, status) in [
+        ("http://evil.example", 403),
+        ("http://localhost.evil.example", 403),
+        ("null", 200),
+        ("file://", 200),
+        ("http://localhost:5173", 200),
+    ] {
+        let headers = [("origin", origin), ("content-type", "text/plain")];
+        let answered = f.c.request("POST", "/api/home/wish", &headers, Some(body.clone())).await;
+        answered.assert_status(status);
+    }
+
     f.fake(&[("FAKE_CLAUDE_MODE", "logged_out")]);
     let signed_out = f.c.get("/api/home/wish").await;
     assert_eq!(

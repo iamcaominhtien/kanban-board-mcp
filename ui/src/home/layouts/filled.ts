@@ -13,5 +13,5 @@ function ticketKeys(snapshot: HomeSnapshot | null): string[] {
 /** The places with each automatic Ticket given the ticket of now; one there is none for stays, empty. */
 export function filled(places: readonly Place[], snapshot: HomeSnapshot | null): Place[] {
   const keys = ticketKeys(snapshot);
-  return places.map((place) => (place.auto === undefined ? place : { ...place, ticket: keys[place.auto] }));
+  return places.map((place) => (place.auto === undefined ? place : { ...place, ticket: keys[place.auto] ?? '' }));
 }

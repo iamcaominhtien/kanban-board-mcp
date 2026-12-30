@@ -112,11 +112,15 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
   useLeave(root);
   const [asked, setAsked] = useState(false);
   const off = useWishOff(true, props.askAi);
+  /** "Cancel" gave the menu back: "Reset" gets the focus again. */
+  const cancelled = useRef(false);
   const wish = useWish({ box, places: props.places, waiting: props.waiting, onProposal: props.onProposal });
 
   // the focus goes to the first control, also when "Try again" or a question gave way to the menu
   useEffect(() => {
-    if (!asked) root.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    if (asked) return;
+    root.current?.querySelector<HTMLButtonElement>(cancelled.current ? '[data-reset]' : 'button')?.focus();
+    cancelled.current = false;
   }, [asked, unreadable]);
 
   const close = useRef(onClose);
@@ -158,6 +162,11 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
     const done = props.onReset();
     const name = KINDS[current].name;
     wish.setLine(done ? { text: `${name} is as it was at first.` } : { text: "Couldn't save Home.", bad: true });
+  };
+
+  const cancel = () => {
+    cancelled.current = true;
+    setAsked(false);
   };
 
   return (
@@ -216,14 +225,14 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
               <button type="button" className="bt bt-sand" onClick={props.onArrange}>
                 Arrange widgets
               </button>
-              <button type="button" className="bt bt-sand" onClick={() => setAsked(true)}>
+              <button type="button" className="bt bt-sand" data-reset onClick={() => setAsked(true)}>
                 Reset
               </button>
             </div>
           </>
         )}
       </div>
-      {asked && <ResetQuestion name={KINDS[current].name} onReset={reset} onCancel={() => setAsked(false)} />}
+      {asked && <ResetQuestion name={KINDS[current].name} onReset={reset} onCancel={cancel} />}
     </div>
   );
 }

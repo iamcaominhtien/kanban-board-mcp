@@ -1,56 +1,69 @@
 /**
- * What the settings say about this computer: only in the desktop app, once it can put Home behind the icons (B10).
+ * What the settings say about this computer: only in the desktop app, where Home can go behind the icons (B10).
  * "Other displays" is its `displays` of the `home` preference: `main` leaves the painting on the others, `all` shows
- * Home on each. B10 adds its own rows here ("Home on the desktop", start with the computer); B20 replaces the row.
+ * Home on each. B20 replaces that row.
  */
-import { useEffect, useState } from 'react';
-import { Choice, Row } from './controls';
-
-type Displays = 'main' | 'all';
-
-/** The part of B10's `homeDesktop` this row uses. */
-interface Desktop {
-  get: () => Promise<{ supported: boolean; displays: Displays }>;
-  set: (change: { displays: Displays }) => Promise<{ displays: Displays }>;
-}
-
-const desktopOf = (): Desktop | undefined => (window.electronAPI as { homeDesktop?: Desktop } | undefined)?.homeDesktop;
+import { useState } from 'react';
+import { DesktopQuestion } from '../desktop/DesktopQuestion';
+import { useDesktopView } from '../desktop/useDesktop';
+import { WORDS, type DesktopView } from '../desktop/view';
+import { Choice, Row, Switch } from './controls';
 
 /** The rows only the desktop app has. */
 export function ComputerRows({ onFail }: { onFail: () => void }) {
-  const [displays, setDisplays] = useState<Displays | null>(null);
-  useEffect(() => {
-    let live = true;
-    desktopOf()
-      ?.get()
-      .then((view) => live && view.supported && setDisplays(view.displays))
-      // no row for what cannot be read
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (!displays) return null;
-  const choose = (next: Displays) => {
-    desktopOf()
-      ?.set({ displays: next })
-      .then((view) => setDisplays(view.displays))
-      .catch(onFail);
+  const view = useDesktopView();
+  const [asking, setAsking] = useState(false);
+  // where the system cannot do it there is nothing, not even a greyed row
+  if (!view?.supported) return null;
+  const set = (change: Partial<DesktopView>) => {
+    window.electronAPI?.homeDesktop?.set(change).catch(onFail);
+  };
+  const turn = (on: boolean) => {
+    if (on && !view.introduced) setAsking(true);
+    else set({ on });
   };
   return (
     <>
       <h3 className="panel-h">Computer</h3>
+      <Row name={WORDS.name} help={WORDS.help}>
+        <Switch name={WORDS.name} on={view.on} onTurn={turn} />
+      </Row>
+      {view.otherWallpaper && (
+        <p role="alert" className="set-help">
+          {WORDS.otherWallpaper}
+        </p>
+      )}
+      {view.on && view.clickNote && <output className="set-help">{WORDS.clickNote}</output>}
+      {view.on && (
+        <Row name={WORDS.startName} help={WORDS.startHelp}>
+          <Switch
+            name={WORDS.startName}
+            on={view.startWithComputer}
+            onTurn={(startWithComputer) => set({ startWithComputer })}
+          />
+        </Row>
+      )}
       <Row name="Other displays" help="The board shows on the main one.">
         <Choice
           name="Other displays"
-          value={displays}
+          value={view.displays}
           options={[
             { value: 'main', words: 'Picture' },
             { value: 'all', words: 'Same as main' },
           ]}
-          onChoose={choose}
+          onChoose={(displays) => set({ displays })}
         />
       </Row>
+      {asking && (
+        <DesktopQuestion
+          saved
+          onYes={() => {
+            setAsking(false);
+            set({ on: true });
+          }}
+          onNo={() => setAsking(false)}
+        />
+      )}
     </>
   );
 }

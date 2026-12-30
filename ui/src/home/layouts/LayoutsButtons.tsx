@@ -29,8 +29,8 @@ export function LayoutsButtons(props: {
           style={{ left: box.right - GEAR - GAP - LAYOUTS_WIDE, top: TOP }}
           onClick={onLayouts}
         >
-          <svg className="i-18 i-sun" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="currentColor" />
+          <svg className="i-18 i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z" strokeWidth="2" strokeLinejoin="round" />
           </svg>
           Layouts
         </button>
@@ -44,7 +44,7 @@ export function LayoutsButtons(props: {
         style={{ left: box.right - GEAR, top: TOP }}
         onClick={onSettings}
       >
-        <svg className="i-18 i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+        <svg className="i-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
           <circle cx="12" cy="12" r="3.2" strokeWidth="2.2" />
           <path
             d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"

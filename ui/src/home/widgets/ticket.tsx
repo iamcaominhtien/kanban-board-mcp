@@ -39,7 +39,9 @@ const NAMES: Record<string, string> = {
 
 /** The ticket asked for, wherever it stands on the board; else the first an AI is at. */
 function chosen(props: WidgetProps): Listed | undefined {
-  if (!props.ticket) return listed(props.snapshot, 'in-progress', 'review').find(({ ticket }) => ticket.worker);
+  // '' is a place of a layout that has no ticket left to show
+  if (props.ticket === undefined)
+    return listed(props.snapshot, 'in-progress', 'review').find(({ ticket }) => ticket.worker);
   const all = listed(props.snapshot, 'in-progress', 'review', 'testing', 'todo', 'done', 'backlog');
   return all.find(({ ticket }) => ticket.key === props.ticket);
 }
