@@ -425,6 +425,8 @@ export function AssistDock() {
   const chatFeature = state?.features.find((f) => f.key === 'chat');
   const chatOff = chatFeature ? !chatFeature.on : false;
   const messages = chat.data?.messages ?? [];
+  // no chat yet, one that has loaded, or one that could not be: nothing said in it is about to show
+  const welcomes = !sending && (!ctx.chatId || !!chat.data || chat.isError);
   const placeholder =
     scope === 'ticket'
       ? 'Ask about this ticket…'
@@ -686,8 +688,8 @@ export function AssistDock() {
               </div>
             )}
             <FadeAway>
-              {/* not while a chat loads: it would leave again over what was said in it */}
-              {!messages.length && (!ctx.chatId || chat.data) && !notConfigured && !chatOff && !loadFailed && (
+              {/* not while a chat loads or a question is on its way: it would leave again over what was said */}
+              {!messages.length && welcomes && !notConfigured && !chatOff && !loadFailed && (
                 <Welcome
                   scope={scope}
                   about={scope === 'ticket' && ctx.ticketId ? ctx.ticketId : ctx.projectName}
