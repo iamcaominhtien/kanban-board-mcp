@@ -690,7 +690,9 @@ function createDesktopHome(deps) {
     settings: () => openSettings(),
     pause: () => setPaused(true),
     resume: () => setPaused(false),
-    off: () => void turnOff(),
+    off: () => {
+      turnOff();
+    },
     quit: () => deps.quit(),
   };
 
