@@ -544,6 +544,9 @@ interface HomeAppProps {
   staged?: StagedCall;
 }
 
+/** What says on the screen how much of a call moves. */
+const DESK_CLASS: Record<Movement, string> = { full: 'desk is-live', calm: 'desk is-calm', still: 'desk' };
+
 /** The movement on screen: `still` without a connection, when the pictures of the last reading stand. */
 function useMovement(chosen: Movement, stands: boolean): Movement {
   const allowed = useStill(chosen);
@@ -604,6 +607,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const movement = useMovement(forced ?? settings.movement, state === 'offline' || desk.still);
   // nothing but a character moves by itself with "Calm"
   const still = movement !== 'full';
+  // the call is a character's own doing: it runs in once with "Calm" too
+  const deskClass = DESK_CLASS[movement];
   const cast = useCastLog(data, movement, reading.answers);
   const now = useNow(data);
   const { opening, ask } = useAsk();
@@ -628,10 +633,11 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
     snapshot: sample ? null : data,
     offline: off,
     away: desk.away,
-    dragging: hands.carried !== null || mode === 'arrange',
+    // nothing comes over what stands open either
+    dragging: hands.carried !== null || mode !== 'closed' || layouts.open !== null,
     open: (projectId, ticket) => ask({ command: 'open-ticket', project: projectId, ticket }),
   });
-  const called = staged ? { ...live, view: staged.view, panel: staged.panel, cards: staged.cards, quiet: false } : live;
+  const called = staged ? { ...live, ...staged, holding: staged.holding ?? false, quiet: false } : live;
   const here = useMemo(() => ({ ...cast, calls: called.cards }), [cast, called.cards]);
 
   const boardState = boardStateOf(reading);
@@ -648,7 +654,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
 
   if (desk.painting) {
     return (
-      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+      <main className={deskClass} style={deskStyle(box)}>
         <Painting box={box} />
       </main>
     );
@@ -656,7 +662,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
 
   return (
     <CastContext.Provider value={here}>
-      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+      <main className={deskClass} style={deskStyle(box)}>
         <Painting box={box} />
         {desk.role && (
           <DesktopLine
@@ -751,8 +757,12 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
               places={places}
               shown={{
                 snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
-                // "Your turn" counts what a call asks; "1 waits for later" is still the call
-                called: called.view.card !== null || called.view.row.length > 0 || called.view.calm?.again === true,
+                // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
+                called:
+                  called.holding ||
+                  called.view.card !== null ||
+                  called.view.row.length > 0 ||
+                  (called.view.calm?.again === true && called.onlyPutOff),
                 state: boardState,
                 now,
                 off,

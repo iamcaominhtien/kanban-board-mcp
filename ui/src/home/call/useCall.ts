@@ -9,7 +9,7 @@ import { questionsApi } from '../../api/questions';
 import type { AnswerBody, Question } from '../../types/questions';
 import type { HomeSnapshot } from '../types';
 import type { CallActions, CallPanel } from './CallStage';
-import { NOT_NOW, shortWho, suggestionOf, type Entry } from './entries';
+import { NOT_NOW, questionEntry, shortWho, suggestionOf, type Entry, type Person } from './entries';
 import {
   answered,
   bring,
@@ -17,9 +17,9 @@ import {
   ended,
   endedUnread,
   isNews,
-  notPutOff,
   putOff,
   read,
+  reminds,
   reopened,
   sentForGood,
   showAgain,
@@ -39,6 +39,8 @@ const LATER_MS = 10 * 60_000;
 
 /** What a call makes of the card of a ticket. */
 export interface CardCall {
+  /** Who it is, for a card that has no character of its own left. */
+  person?: Person;
   state?: 'ask' | 'rest';
   /** One wave, then still. */
   once?: boolean;
@@ -139,16 +141,34 @@ function cardsOf(
     if (ticket) cards.set(ticket, { ...cards.get(ticket), ...call });
   };
   for (const key of news) set(key, { tag: 'Ready to read' });
-  for (const q of snapshot?.questions ?? []) if (q.level === 'can_wait') set(q.ticketId, { state: 'ask' });
+  for (const q of snapshot?.questions ?? []) {
+    if (snapshot && q.level === 'can_wait') {
+      set(q.ticketId, { state: 'ask', person: questionEntry(q, snapshot).person });
+    }
+  }
   for (const id of Object.keys(model.later)) {
     const waves = model.wave?.ids.includes(id) === true;
-    set(entries.get(id)?.ticket, { state: waves ? 'ask' : 'rest', once: waves, tag: 'Waits for later' });
+    const entry = entries.get(id);
+    set(entry?.ticket, {
+      state: waves ? 'ask' : 'rest',
+      once: waves,
+      tag: 'Waits for later',
+      person: entry?.person,
+    });
   }
   return cards;
 }
 
 /** How a try to answer ended: the board took it, it did not and can be tried again, or there is nothing to try. */
 type Sent = 'sent' | 'lost' | 'over';
+
+/** Whether the board may have done what was asked though this is all that came back. */
+const unknown = (error: unknown): boolean => {
+  const status = statusOf(error);
+  if (status === undefined) return axios.isAxiosError(error);
+  // somebody was first (409), or a gateway between answered in the board's place
+  return status === 409 || (status >= 502 && status <= 504);
+};
 
 /** Answering, undoing and putting off at the board, and what each leaves behind when it does not work. */
 function useBoard(
@@ -176,17 +196,19 @@ function useBoard(
     [setSending],
   );
 
-  /** What a try that did not work leaves; `text` is what the card says when the question is still to be answered. */
+  /**
+   * What a try that did not work leaves. `text` is what the card says when the question is still to be answered,
+   * `unsure` what it says when the board cannot be asked what is true.
+   */
   const failed = useCallback(
-    async (entry: Entry, error: unknown, text: string): Promise<Sent> => {
-      const status = statusOf(error);
+    async (entry: Entry, error: unknown, text: string, unsure: string = NOTES.unsure): Promise<Sent> => {
       const close = (words: string) => change((m, now) => closed(m, entry.id, words, now));
-      if (status === 403) {
+      if (statusOf(error) === 403) {
         close(NOTES.noRight);
         return 'over';
       }
-      // somebody was first (409), or no word came back: the row says what is true
-      if (status === 409 || (status === undefined && axios.isAxiosError(error))) {
+      // the row says what is true
+      if (unknown(error)) {
         try {
           const why = whyOver(await rowOf(entry));
           if (why) {
@@ -194,7 +216,7 @@ function useBoard(
             return 'over';
           }
         } catch {
-          note(entry.id, NOTES.unsure);
+          note(entry.id, unsure);
           return 'lost';
         }
       }
@@ -259,10 +281,13 @@ function useBoard(
       clear(id);
       change((m, now) => putOff(m, id, now + LATER_MS));
       try {
-        await questionsApi.later(id);
+        const row = await questionsApi.later(id);
+        const at = row.remindAt;
+        if (at) change((m) => reminds(m, id, Date.parse(at)));
       } catch (error) {
-        change((m, now) => notPutOff(m, id, order, now));
-        await failed(entry, error, NOTES.notPutOff);
+        // it comes forward again to say so
+        change((m, now) => (m.later[id] ? bring(m, id, order, now) : m));
+        await failed(entry, error, NOTES.notPutOff, NOTES.notPutOff);
       }
     },
     [change, clear, failed, order],
@@ -342,7 +367,7 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
   const [onTheWay, setOnTheWay] = useState<ReadonlySet<string>>(new Set());
   const [takenBack, keepOpen] = useForAWhile(UNLISTED_MS);
   const unlisted = useMemo(() => new Set([...onTheWay, ...takenBack]), [onTheWay, takenBack]);
-  const { given, entries, news } = useGiven({ snapshot, away, dragging, unlisted });
+  const { given, entries, news, holding } = useGiven({ snapshot, away, dragging, unlisted });
   const { model, now, change } = useModel(given, snapshot !== null);
   const order = useMemo(() => given.open.map((q) => q.id), [given]);
   const board = useBoard(change, order, [onTheWay, setOnTheWay], keepOpen);
@@ -438,5 +463,8 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
     () => new Set([...model.done, ...model.lines.map((l) => l.id)]),
     [model.done, model.lines],
   );
-  return { view, panel, actions, cards, takeCard, answeredHere, justAnswered, quiet: given.quiet };
+  /** Whether all the board asks was put off here: then there is nothing "Your turn" could answer in its place. */
+  const onlyPutOff = (snapshot?.questions ?? []).every((q) => model.later[q.id] !== undefined);
+  const quiet = given.quiet;
+  return { view, panel, actions, cards, takeCard, answeredHere, justAnswered, onlyPutOff, holding, quiet };
 }

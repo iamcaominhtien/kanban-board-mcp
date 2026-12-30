@@ -6,7 +6,6 @@ import {
   DIM_MS,
   EMPTY,
   nextTime,
-  notPutOff,
   putOff,
   read,
   settle,
@@ -84,6 +83,11 @@ describe('a call', () => {
     expect(settle(m, open, 600_000).wave?.ids).toEqual(['a', 'b']);
   });
 
+  it('no longer counts one as put off once it is answered', () => {
+    const off = settle(putOff(first, 'a', 600_000), given(), 0);
+    expect(places(answered(off, line('a', 0), 0)).later).toEqual([]);
+  });
+
   it('forgets one that is over once the board lists it no more, and keeps it while an answer is listed', () => {
     let m = settle(answered(first, line('a', 0), 0), given({ open: ids('b', 'c') }), 0);
     m = settle(m, given({ open: ids('b', 'c'), mine: new Set(['a']) }), 10_000);
@@ -97,11 +101,6 @@ describe('a call', () => {
     expect(off.front).toBe('b');
     const due = settle(off, given(), 600_000);
     expect([places(due), due.wave]).toEqual([{ front: 'b', row: ['a', 'c'], later: [] }, null]);
-  });
-
-  it('brings one back when "Later" did not reach the board', () => {
-    const off = settle(putOff(first, 'a', 600_000), given(), 0);
-    expect(places(notPutOff(off, 'a', ['a', 'b', 'c'], 1))).toEqual({ front: 'b', row: ['a', 'c'], later: [] });
   });
 
   it('swaps the one in front with the one clicked in the row', () => {

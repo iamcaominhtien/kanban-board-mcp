@@ -15,6 +15,8 @@ export interface StagedCall {
   panel: CallPanel;
   look?: CallStageProps['look'];
   cards: Map<string, CardCall>;
+  /** The call waits and "Your turn" counts it. */
+  holding?: boolean;
   /** Questions the board lists, for what "Your turn" says beside the call. */
   asks?: Question[];
 }
@@ -416,9 +418,9 @@ export const CALL_STATES: Record<string, () => StagedCall> = {
     look: { typed: 'Filter bar', focusField: true },
   }),
   // nothing of the call shows: it waits
-  'caller.held_typing': () => staged(),
-  'caller.held_drag': () => staged(),
-  'caller.silent': () => staged({ ...ASKED, around: { quiet: true } }),
+  'caller.held_typing': () => ({ ...staged(), holding: true }),
+  'caller.held_drag': () => ({ ...staged(), holding: true }),
+  'caller.silent': () => ({ ...staged({ ...ASKED, around: { quiet: true } }), holding: true }),
 
   'row.waiting': () => staged(ASKED),
   'row.hover': () => ({ ...staged(ASKED), look: { waiter: 'hover' } }),

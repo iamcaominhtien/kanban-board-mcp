@@ -61,6 +61,12 @@ describe('ring', () => {
     },
   );
 
+  it('leaves the minute to the toasts when it cannot tell whether sound is off', async () => {
+    http.get.mockRejectedValue(new Error('offline'));
+    await ring();
+    expect(claimQuestionSound()).toBe(true);
+  });
+
   it('does not ask the desktop app when a toast has sounded within the minute', async () => {
     const homeCallSound = vi.fn(() => Promise.resolve(true));
     window.electronAPI = { homeCallSound } as unknown as Window['electronAPI'];

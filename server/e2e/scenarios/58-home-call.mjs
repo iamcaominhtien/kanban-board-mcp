@@ -93,6 +93,28 @@ export default {
       const at = await p.locator('.desk').first().evaluate((desk) => `${desk.scrollLeft},${desk.scrollTop}`);
       if (at !== '0,0') throw new Error(`Home was scrolled to ${at}`);
     };
+    /** A ticket card is lifted when pointed at, and never over the question. */
+    const staysOnTop = async () => {
+      const spot = await p.evaluate(() => {
+        for (const el of document.querySelectorAll('.tk-cast, .tk-face')) {
+          const box = el.getBoundingClientRect();
+          const at = { key: el.dataset.key, x: box.left + 6, y: box.top + 6 };
+          if (el.contains(document.elementFromPoint(at.x, at.y))) return at;
+        }
+        return null;
+      });
+      if (!spot) throw new Error('no card with a character can be pointed at');
+      await p.mouse.move(spot.x, spot.y);
+      const [lifted, asking] = await p.evaluate(
+        (key) =>
+          [`.tk[data-key="${key}"]`, 'section.call-ask'].map((selector) =>
+            Number(getComputedStyle(document.querySelector(selector)).zIndex),
+          ),
+        spot.key,
+      );
+      if (!(lifted < asking)) throw new Error(`${spot.key} is drawn at ${lifted}, the question at ${asking}`);
+      await p.mouse.move(0, 0);
+    };
     const nothingBlocks = async () => {
       await card.waitFor({ state: 'detached' });
       // the chip and the other widgets take a click again
@@ -124,6 +146,7 @@ export default {
       await p.getByText('sent in', { exact: false }).first().waitFor();
       await asks('Keep only the filters the board knows?');
       await shot('next');
+      await staysOnTop();
       await pick('Only known ones');
       await asks('Use a code in place of the name?');
       await pick('Use a code');

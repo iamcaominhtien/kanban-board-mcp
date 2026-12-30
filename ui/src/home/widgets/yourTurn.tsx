@@ -501,7 +501,6 @@ function Counted({ open, ...props }: WidgetProps & { open: readonly Question[] }
       name="Your turn"
       tone="cream"
       what="your questions"
-      title={first?.text}
       empty={false}
       onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
       openLabel="Open Your turn"

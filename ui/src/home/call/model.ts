@@ -46,6 +46,8 @@ export interface Line {
   fromAll: boolean;
   /** Undo did not reach the board. */
   failed?: boolean;
+  /** A reading of the board has not asked it: asked again, it was taken back elsewhere. */
+  taken?: boolean;
 }
 
 /** What is remembered of a question put off, also over a reload. */
@@ -75,7 +77,7 @@ export interface Model {
   cheer: { id: Id; until: number } | null;
   lockUntil: number;
   /** The one in front is over without your answer. `words` is empty while the reason is read. */
-  ended: { id: Id; words: string; until: number; failed: boolean } | null;
+  ended: { id: Id; words: string; until: number; failed: boolean; taken?: boolean } | null;
   /** How often a sound was due. */
   chime: number;
   /** The reminder wave of the cards that fell due together. */
@@ -183,6 +185,25 @@ function placeArrivals(m: Model, given: Given): Model {
   return { ...m, later, row: sorted(row, order), silent, done };
 }
 
+/**
+ * What the board stopped asking and now asks again was taken back elsewhere: its line or its "answered by" card goes,
+ * and it is a question again.
+ */
+function placeReturns(m: Model, given: Given): Model {
+  const open = new Set(given.open.map((q) => q.id));
+  const back = (over: { id: Id; taken?: boolean }) => over.taken === true && open.has(over.id);
+  const lines = m.lines.filter((line) => !back(line));
+  const returned = m.lines.length - lines.length;
+  const marked = lines.map((line) => (line.taken || open.has(line.id) ? line : { ...line, taken: true }));
+  let ended = m.ended;
+  if (ended && back(ended)) ended = null;
+  else if (ended && !ended.taken && !open.has(ended.id)) ended = { ...ended, taken: true };
+  // the line was all that kept it out: without it the board's list places it again
+  const lineGone = returned > 0 ? new Set(m.lines.filter(back).map((line) => line.id)) : null;
+  const done = lineGone ? m.done.filter((id) => !lineGone.has(id)) : m.done;
+  return { ...m, lines: marked, ended, done };
+}
+
 /** Two reminder times this close are the same one: the clock of the page and that of the board differ a little. */
 const SAME_REMINDER_MS = 60_000;
 
@@ -214,9 +235,9 @@ function placeDepartures(m: Model, given: Given, now: number): Model {
   const next: Model = { ...m, later, row: m.row.filter((id) => !gone(id)), done };
   const id = m.front;
   if (id === null || !gone(id) || m.ended?.id === id) return next;
-  // yours elsewhere, or news that was read: it leaves without a word
-  if (given.mine.has(id) || isNews(id)) return { ...next, front: null, done: [...next.done, id] };
-  if (given.quiet) return { ...next, front: null, done: [...next.done, id] };
+  // yours elsewhere, news that was read, or a screen that must stay quiet: it leaves without a word, and calls again
+  // if the board asks it again
+  if (given.mine.has(id) || isNews(id) || given.quiet) return { ...next, front: null };
   return { ...next, ended: { id, words: '', until: now + 60_000, failed: false } };
 }
 
@@ -262,7 +283,8 @@ const standing = (m: Model): boolean => m.front !== null || m.cheer !== null || 
 
 /** The state after time and the board's newest answer. */
 export function settle(m: Model, given: Given, now: number): Model {
-  let next = placeDepartures(placeReminders(placeArrivals(m, given), given, now), given, now);
+  let next = placeArrivals(placeReturns(m, given), given);
+  next = placeDepartures(placeReminders(next, given, now), given, now);
   next = expire(next, given, now);
   if (given.quiet) {
     // what stands comes back without a run, a dim or a sound
@@ -293,11 +315,15 @@ export function nextTime(m: Model, now: number): number | null {
   return times.length > 0 ? Math.min(...times) : null;
 }
 
+const withoutLater = (later: Record<Id, Later>, id: Id): Record<Id, Later> =>
+  Object.fromEntries(Object.entries(later).filter(([key]) => key !== id));
+
 /** An answer was taken by the board: a line with Undo, and the one in front cheers. */
 export function answered(m: Model, line: Line, now: number): Model {
   const front = m.front === line.id;
   return {
     ...m,
+    later: withoutLater(m.later, line.id),
     front: front ? null : m.front,
     row: m.row.filter((id) => id !== line.id),
     lines: [line, ...m.lines.filter((l) => l.id !== line.id)],
@@ -325,28 +351,23 @@ export function putOff(m: Model, id: Id, due: number): Model {
   return { ...m, front: null, ended: null, dimUntil: 0, later: { ...m.later, [id]: { due, waved: false } } };
 }
 
-/** "Later" did not reach the board: it is in front again. */
-export function notPutOff(m: Model, id: Id, order: Id[], now: number): Model {
-  if (!m.later[id]) return m;
-  const later = { ...m.later };
-  delete later[id];
-  const next = { ...m, later };
-  return next.front === null ? comeIn(next, id, 'pop', now) : { ...next, row: sorted([...next.row, id], order) };
-}
-
 /** It cannot be answered here any more: in front, its card says why for 3 s; else it just goes. */
 export function closed(m: Model, id: Id, words: string, now: number): Model {
   if (m.front === id) return { ...m, dimUntil: 0, ended: { id, words, until: now + ENDED_MS, failed: false } };
-  return { ...m, row: m.row.filter((x) => x !== id), done: [...m.done, id] };
+  return { ...m, row: m.row.filter((x) => x !== id), later: withoutLater(m.later, id), done: [...m.done, id] };
 }
 
 /** The board still asks the one that seemed to be over: its card stays. */
 export const reopened = (m: Model, id: Id): Model => (m.ended?.id === id ? { ...m, ended: null } : m);
 
+/** When the board said it will remind of one put off here: that time is this "Later", not another one. */
+export const reminds = (m: Model, id: Id, at: number): Model => ({ ...m, reminders: { ...m.reminders, [id]: at } });
+
 /** What the board was told to remind of is known: its reminder time is not another "Later". */
 const knowing = (m: Model, ids: Id[]): Record<Id, number> => {
   const reminders = { ...m.reminders };
-  for (const id of ids) if (m.later[id]) reminders[id] = m.later[id].due;
+  // the board's own time, once it has said it, stays
+  for (const id of ids) if (m.later[id]) reminders[id] ??= m.later[id].due;
   return reminders;
 };
 

@@ -691,6 +691,215 @@ describe('a call on Home', () => {
     expect(words()).toContain('Question q1?');
   });
 
+  const undoneElsewhere = async () => {
+    asked = [THREE[0]];
+    answering = [];
+    await reread();
+    await wait(1200);
+  };
+
+  it('calls again for one answered elsewhere and taken back with no reading in between', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    asked = [];
+    answering = [question('q1', 'KAN-1', { state: 'answering' })];
+    await reread();
+    expect(card()).toBeNull();
+    await undoneElsewhere();
+    expect(words()).toContain('Question q1?');
+  });
+
+  it('calls again for one answered here and taken back elsewhere, and drops its line', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    await pick(/^Yes to q1/);
+    await reread();
+    await undoneElsewhere();
+    expect(document.querySelector('.call-toast')).toBeNull();
+    expect(words()).toContain('Question q1?');
+  });
+
+  it('gives the card back when the answer is taken back while it says who gave it', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [question('q1', 'KAN-1', { state: 'answering', answeredBy: 'Ha My' })];
+    asked = [];
+    await reread();
+    expect(words()).toContain('Answered by Ha My.');
+    asked = [THREE[0]];
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await wait(500);
+    expect(words()).not.toContain('Answered by');
+    expect(words()).toContain('Question q1?');
+  });
+
+  const focusOn = (name: RegExp) => within(card()!).getByRole('button', { name }).focus();
+
+  it('moves the focus to the Undo of the answer just given, not to an older one', async () => {
+    asked = [THREE[0], question('q2', 'KAN-2', { options: [] })];
+    await open();
+    await wait(1200);
+    focusOn(/^Yes to q1/);
+    await pick(/^Yes to q1/);
+    (document.activeElement as HTMLElement).blur();
+    await wait(2400);
+    const field = answerField();
+    field.focus();
+    fireEvent.change(field, { target: { value: 'Filter bar' } });
+    let take = () => undefined as void;
+    const board = http.post.getMockImplementation()!;
+    http.post.mockImplementationOnce(
+      (path: string) => new Promise((resolve) => (take = () => resolve(board(path) as never))),
+    );
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await wait();
+    take();
+    await wait();
+    expect(posted()).toHaveLength(2);
+    expect(document.activeElement?.closest('.call-toast')?.textContent).toContain('Filter bar');
+  });
+
+  it('does not move the focus later for an answer that did not go', async () => {
+    await open();
+    await wait(1200);
+    await pick(/^Yes to q1/);
+    await wait(2400);
+    http.post.mockRejectedValueOnce(refused(500));
+    focusOn(/^Yes to q2/);
+    await pick(/^Yes to q2/);
+    (document.activeElement as HTMLElement).blur();
+    await wait(1000);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves "Your turn" able to answer what can wait while one is put off', async () => {
+    asked = [THREE[0], question('w1', 'KAN-9', { level: 'can_wait' })];
+    await open();
+    await wait(1200);
+    await press('Later, remind me in 10 min');
+    // its buttons, not only its count: the one that can wait is a step away there
+    expect(screen.getByRole('button', { name: /^Yes to q1/ })).toBeTruthy();
+  });
+
+  it('says it was not put off when the board cannot be reached', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    const board = http.get.getMockImplementation()!;
+    http.get.mockImplementation((path: string) =>
+      path === '/api/home' ? board(path) : Promise.reject(new Error('offline')),
+    );
+    http.post.mockRejectedValueOnce(refused());
+    await press('Later, remind me in 10 min');
+    expect(words()).toContain('It was not put off.');
+  });
+
+  it('keeps one brought back, though the clock of the board is far from this one', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    const remindAt = '2026-10-14T16:00:00Z';
+    http.post.mockResolvedValueOnce({ data: { ...THREE[0], remindAt } });
+    await press('Later, remind me in 10 min');
+    await press(/^KAN-1, .*Waits for later$/);
+    asked = [{ ...THREE[0], remindAt }];
+    await reread();
+    expect(words()).toContain('Question q1?');
+  });
+
+  it('brings one forward again to say that it may not be put off', async () => {
+    http.post.mockRejectedValueOnce(refused(403));
+    await open();
+    await wait(1200);
+    await press('Later, remind me in 10 min');
+    expect(words()).toContain('Question q1?');
+    expect(words()).toContain('Only the owner of this project can answer.');
+  });
+
+  it('reads the row when a gateway could not say what the board did', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [question('q1', 'KAN-1', { state: 'answered', answeredBy: 'Ha My' })];
+    http.post.mockRejectedValueOnce(refused(502));
+    await pick(/^Yes to q1/);
+    expect(words()).toContain('Answered by Ha My.');
+  });
+
+  const tile = () => document.querySelector('.wg-k-your_turn')!;
+  const answers = () => within(tile() as HTMLElement).queryAllByRole('button', { name: /^Yes to/ });
+
+  it('only counts in "Your turn" while the screen is shared', async () => {
+    await open();
+    await wait(1200);
+    act(() => tellState?.({ sharing: true }));
+    await wait();
+    expect(tile().textContent).toContain('waiting for your answer');
+    expect(tile().textContent).not.toContain('Question q1?');
+    expect(tile().innerHTML).not.toContain('Question q1?');
+    expect(answers()).toEqual([]);
+  });
+
+  it('only counts in "Your turn" while words are typed elsewhere on Home', async () => {
+    asked = [];
+    await open();
+    const elsewhere = document.body.appendChild(document.createElement('textarea'));
+    act(() => elsewhere.focus());
+    await wait();
+    asked = [...THREE];
+    await reread();
+    expect(card()).toBeNull();
+    expect(tile().textContent).toContain('waiting for your answer');
+    elsewhere.remove();
+  });
+
+  it('brings nothing over Settings that stands open', async () => {
+    asked = [];
+    await open();
+    await press(/^Settings/);
+    asked = [...THREE];
+    await reread();
+    expect(card()).toBeNull();
+    expect(homeCallSound).not.toHaveBeenCalled();
+  });
+
+  it('keeps the asker on a card whose AI says nothing any more, so the reminder is seen', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    await press('Later, remind me in 10 min');
+    const onCard = () => document.querySelector('[data-cast="ticket:KAN-1"]');
+    expect(onCard()).toBeTruthy();
+    await wait(600_000);
+    expect(onCard()?.className).toContain('pose-ask');
+  });
+
+  it('says that "Later" failed also when others wait', async () => {
+    await open();
+    await wait(1200);
+    http.post.mockRejectedValueOnce(refused(500));
+    await press('Later, remind me in 10 min');
+    await wait(1200);
+    expect(words()).toContain('Question q1?');
+    expect(words()).toContain('It was not put off.');
+  });
+
+  it('lets a question too tall for its card be scrolled with the keyboard', async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('call-scroll') ? 230 : 0;
+    });
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    expect(within(card()!).getByRole('region', { name: 'The whole question' }).getAttribute('tabindex')).toBe('0');
+    tall.mockRestore();
+  });
+
   it('tags the card of a ticket that became ready to read for 6 s, and calls nobody', async () => {
     asked = [];
     await open();

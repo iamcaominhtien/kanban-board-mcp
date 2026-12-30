@@ -96,15 +96,19 @@ export interface CardProps {
 /** A card at `x`, `y`; a click opens its ticket in the app. */
 export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
-  const { cast } = card;
-  const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
+  const call = useCast().calls?.get(card.key);
+  // one who asks keeps its place on the card, though its AI has said nothing for a while
+  const asker = call?.state && call.person ? call.person : null;
+  const cast = card.cast ?? (asker && { role: asker.role, color: asker.team.color, state: 'rest' as const });
+  const team = card.team || (asker?.team.name ?? '');
+  const shown = cast === card.cast ? card : { ...card, cast, team };
+  const who = cast ? nameOf(cast.role, team, cast.state) : undefined;
   const label = cardLabel(card, whole);
   // the card's own words name the team: it is said once
-  const said = cast && nameOf(cast.role, label.includes(card.team) ? '' : card.team, cast.state);
+  const said = cast && nameOf(cast.role, label.includes(team) ? '' : team, cast.state);
   let shape = whole ? ' tk-whole' : '';
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   if (cast && tipLeft) shape += ' tip-left';
-  const call = useCast().calls?.get(card.key);
   const spoken = said ? `${label}. ${said}` : label;
   if (call?.tag) shape += ' tk-called';
   return (
@@ -120,12 +124,12 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
-      {whole ? <Whole card={card} now={now} /> : <Half card={card} />}
+      {whole ? <Whole card={shown} now={now} /> : <Half card={shown} />}
       {cast && (
         <Character
           role={cast.role}
-          team={{ name: card.team, color: cast.color }}
-          state={cast.state}
+          team={{ name: team, color: cast.color }}
+          state={call?.state ?? cast.state}
           size={whole ? 118 : 48}
           subject={`ticket:${card.key}`}
           once={call?.once}

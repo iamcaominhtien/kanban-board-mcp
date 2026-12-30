@@ -10,17 +10,24 @@ const watchPage = (changed: () => void) => {
 };
 const hiddenPage = () => document.visibilityState === 'hidden';
 
-/** Whether a field that takes words has the focus; the field of a call's own card does not count. */
-function typingNow(): boolean {
+/** Where words are being typed: in "Your turn" itself, or elsewhere. */
+type Typing = 'no' | 'your_turn' | 'elsewhere';
+
+/** Which field that takes words has the focus; the field of a call's own card does not count. */
+function typingNow(): Typing {
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || el.closest('.call-ask')) return false;
-  if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
+  if (!(el instanceof HTMLElement) || el.closest('.call-ask')) return 'no';
   const plain = ['', 'text', 'search', 'email', 'url', 'number', 'password'];
-  return el instanceof HTMLInputElement && plain.includes(el.getAttribute('type') ?? '');
+  const field =
+    el instanceof HTMLTextAreaElement ||
+    el.isContentEditable ||
+    (el instanceof HTMLInputElement && plain.includes(el.getAttribute('type') ?? ''));
+  if (!field) return 'no';
+  return el.closest('.wg-k-your_turn') ? 'your_turn' : 'elsewhere';
 }
 
-function useTyping(): boolean {
-  const [typing, setTyping] = useState(false);
+function useTyping(): Typing {
+  const [typing, setTyping] = useState<Typing>('no');
   useEffect(() => {
     // after the focus has landed: one field left for another is still typing
     const read = () => queueMicrotask(() => setTyping(typingNow()));
@@ -115,7 +122,10 @@ export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
   }
 
   const quiet = hidden || away;
-  const busy = typing || dragging;
+  const busy = typing !== 'no' || dragging;
+  // while the call is held "Your turn" only counts: no question on a shared screen, no second way to it. Not under
+  // the hands of one who types an answer there, unless others may see the screen
+  const holding = (snapshot?.questions ?? []).some(calls) && (away || ((busy || hidden) && typing !== 'your_turn'));
   const catching = useCatchingUp(quiet);
   const given = useMemo<Given>(() => {
     const open = fresh.map(({ entry, dueAt }) => ({ id: entry.id, dueAt }));
@@ -130,5 +140,5 @@ export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
     };
   }, [fresh, snapshot, quiet, busy, catching, unlisted]);
 
-  return { given, entries, news };
+  return { given, entries, news, holding };
 }

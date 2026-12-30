@@ -17,10 +17,13 @@ export function inQuietHours(quiet: NotificationSettings['quiet'] | undefined, n
 
 /** Plays the question sound for a call: the desktop app when it can, else this page, when the sound is on. */
 export async function ring(): Promise<void> {
-  // one a minute with the toasts of this browser, whoever plays it
-  if (!claimQuestionSound()) return;
-  // the desktop app knows the setting and the quiet hours, and keeps the minute with its own notices
-  if (await window.electronAPI?.homeCallSound?.()) return;
+  // the desktop app knows the setting and the quiet hours, and keeps the minute with its own notices; the minute of
+  // this browser's toasts is taken first
+  const desktop = window.electronAPI?.homeCallSound;
+  if (desktop) {
+    if (!claimQuestionSound()) return;
+    if (await desktop()) return;
+  }
   let settings: NotificationSettings | undefined;
   try {
     settings = (await client.get<NotificationSettings>('/notifications/settings')).data;
@@ -28,5 +31,7 @@ export async function ring(): Promise<void> {
     return; // whether sound is off is not known: stay silent
   }
   if (settings?.sound === false || inQuietHours(settings?.quiet)) return;
+  // one a minute with those toasts, spent only now that a sound is certain
+  if (!desktop && !claimQuestionSound()) return;
   await playNotificationSound(settings?.soundName ?? 'chime');
 }

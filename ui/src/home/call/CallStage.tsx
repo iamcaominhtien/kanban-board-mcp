@@ -57,7 +57,7 @@ function useWalkOff(ticket: string | null, hidden: boolean, wasPutOff: WasPutOff
   useLayoutEffect(() => {
     const el = ref.current;
     return () => {
-      const desk = el?.closest<HTMLElement>('.desk.is-live');
+      const desk = el?.closest<HTMLElement>('.desk:is(.is-live, .is-calm)');
       if (!el || !desk) return;
       const ghost = el.cloneNode(true) as HTMLElement;
       const card = `[data-key="${CSS.escape(ticket ?? '')}"]`;
@@ -140,7 +140,7 @@ function Option({ option, card, pick }: { option: OptionView; card: CardView; pi
 interface FieldProps {
   card: CardView;
   typed: CallActions['typed'];
-  /** Own words by question: they stay while the field is away, until the board has taken them. */
+  /** Own words by question: they stay while the field is away, also for an answer that is taken back. */
   drafts: Map<string, string>;
   value?: string;
   focused?: boolean;
@@ -211,8 +211,21 @@ function Note({ note }: { note: NonNullable<CardView['note']> }) {
   return <output className="call-note">{note.text}</output>;
 }
 
+/** Whether the text is taller than its place: a count of letters does not tell that of long words or wide scripts. */
+function useOverflows(text: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    setOver(el !== null && el.scrollHeight > el.clientHeight + 1);
+  }, [text]);
+  return [ref, over] as const;
+}
+
 function Card({ card, at, room, lines, actions, drafts, look }: CardProps) {
   const stacked = card.options.length > 3;
+  const [scroll, over] = useOverflows(card.text);
+  const long = card.long || over;
   return (
     <section
       // the focus is in the call while it is in here
@@ -239,9 +252,10 @@ function Card({ card, at, room, lines, actions, drafts, look }: CardProps) {
       </div>
       <p className="call-sub">{card.sub}</p>
       <div
+        ref={scroll}
         className="call-scroll"
         // a long question is reached with the keyboard, to be scrolled with the arrows
-        {...(card.long ? { tabIndex: 0, role: 'region', 'aria-label': 'The whole question' } : {})}
+        {...(long ? { tabIndex: 0, role: 'region', 'aria-label': 'The whole question' } : {})}
       >
         <p className="call-text">{card.text}</p>
       </div>
@@ -315,7 +329,13 @@ const noRepeat = (e: KeyboardEvent<HTMLButtonElement>) => {
 
 function UndoButton({ line, undo, paint }: { line: LineView; undo: CallActions['undo']; paint?: string }) {
   return (
-    <button type="button" className={paint ?? 'bt'} data-undo="" onKeyDown={noRepeat} onClick={() => undo(line.id)}>
+    <button
+      type="button"
+      className={paint ?? 'bt'}
+      data-undo={line.id}
+      onKeyDown={noRepeat}
+      onClick={() => undo(line.id)}
+    >
       Undo
     </button>
   );
@@ -376,7 +396,7 @@ function Lines({
     >
       <h2 className="call-title">{lines.length} answers sent</h2>
       <p className="call-line">Undo within {Math.max(...lines.map((l) => l.seconds))} s</p>
-      <div className="call-rows call-rows-sent">
+      <div className="call-rows call-rows-sent call-rows-more">
         {lines.map((line) => (
           <div key={line.id} className="call-item">
             <p>
@@ -536,20 +556,21 @@ function footAt(at: Places, room: Room, lines: number) {
 }
 
 /**
- * An answer given with the focus in the call takes its button away: the focus then goes to the newest Undo, not to the
- * top of the page. Returns what to call when an answer is given.
+ * An answer given with the focus in the call takes its button away: the focus then goes to the Undo of that answer, not
+ * to the top of the page. Returns what to call with the questions that are being answered.
  */
 function useFocusOnUndo(lines: LineView[]) {
-  const owed = useRef(false);
-  const newest = lines[0]?.id;
+  const owed = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    const free = document.activeElement === document.body;
-    if (!owed.current || !newest || !free) return;
-    owed.current = false;
-    document.querySelector<HTMLButtonElement>('button[data-undo]')?.focus();
+    const line = lines.find((l) => owed.current.has(l.id));
+    if (!line || document.activeElement !== document.body) return;
+    owed.current = new Set();
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[data-undo]')];
+    buttons.find((button) => button.dataset.undo === line.id)?.focus();
   });
-  return useCallback(() => {
-    owed.current = document.activeElement?.closest('[data-call-focus]') !== null;
+  return useCallback((ids: string[]) => {
+    const inCall = document.activeElement?.closest('[data-call-focus]') !== null;
+    owed.current = new Set(inCall ? ids : []);
   }, []);
 }
 
@@ -572,15 +593,15 @@ export function CallStage({ view, panel, room, actions, quiet = false, look = {}
       actions.later(id);
     },
     pick: (id, key) => {
-      answering();
+      answering([id]);
       actions.pick(id, key);
     },
     typed: (id, text) => {
-      answering();
+      answering([id]);
       actions.typed(id, text);
     },
     sendAll: () => {
-      answering();
+      answering(panel?.kind === 'take' ? panel.rows.map((entry) => entry.id) : []);
       actions.sendAll();
     },
   };

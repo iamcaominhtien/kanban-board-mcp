@@ -294,11 +294,16 @@
 .desk .call-toast .bt {
   min-height: var(--size-touch);
 }
-/* clear: the list dims nothing, the veil only takes the click beside it */
+/* a list dims Home while it is open, and the veil takes the click beside it */
 .desk .call-veil {
   position: absolute;
   inset: var(--space-0);
+  background-color: var(--veil);
   z-index: var(--layer-shade);
+}
+/* Home is dimmed for the call already: the two would add up */
+.desk:has(.call-dim:not(.is-off)) .call-veil {
+  background-color: transparent;
 }
 /* a list stands alone: what it was opened from waits out of sight, and takes the focus back when it closes */
 .desk:has(.call-veil) :is(.call-ask, .call-waiter, .call-more, .call-take) {
@@ -416,36 +421,45 @@
   z-index: var(--layer-moving);
 }
 
-/* ---- how it moves: only while Home moves ---- */
-.desk.is-live .call-caller.in-run {
+/* a ticket card pointed at is lifted over its neighbours, never over the question */
+.desk:has(.call-ask) .tk:is(.tk-cast, .tk-face):is(:hover, :focus-visible) {
+  z-index: var(--layer-widget);
+}
+/* the tag stands out above its card */
+.desk .tk.tk-called {
+  overflow: visible;
+}
+
+/* ---- how it moves: while Home moves, and with "Calm" ---- */
+.desk:is(.is-live, .is-calm) .call-caller.in-run {
   animation: call-run var(--ms-700) var(--curve-settle);
   transform-origin: bottom left;
 }
-.desk.is-live .call-caller.in-pop {
+.desk:is(.is-live, .is-calm) .call-caller.in-pop {
   animation: call-pop var(--ms-320) var(--curve-pop) backwards;
 }
-.desk.is-live .call-ask {
+.desk:is(.is-live, .is-calm) .call-ask {
   animation: call-pop var(--ms-320) var(--curve-pop) backwards;
 }
-.desk.is-live .call-caller.in-run ~ .call-ask {
+.desk:is(.is-live, .is-calm) .call-caller.in-run ~ .call-ask {
   animation-delay: var(--ms-350);
 }
-.desk.is-live .call-toast,
-.desk.is-live .call-panel {
+.desk:is(.is-live, .is-calm) .call-toast,
+.desk:is(.is-live, .is-calm) .call-panel {
   animation: call-drop var(--ms-240) var(--curve-out);
 }
-.desk.is-live .call-tag,
-.desk.is-live .call-chip,
-.desk.is-live .call-card-tag {
+.desk:is(.is-live, .is-calm) .call-tag,
+.desk:is(.is-live, .is-calm) .call-chip,
+.desk:is(.is-live, .is-calm) .call-card-tag {
   animation: call-fade var(--ms-180) var(--curve-out);
 }
 /* less motion: nothing runs across the screen, it fades in at its place */
-.desk:not(.is-live) .call-caller,
-.desk:not(.is-live) .call-ask,
-.desk:not(.is-live) .call-dim:not(.is-off) {
+.desk:not(.is-live, .is-calm) .call-caller,
+.desk:not(.is-live, .is-calm) .call-ask,
+.desk:not(.is-live, .is-calm) .call-dim:not(.is-off) {
   animation: call-fade var(--ms-200) linear;
 }
-.desk:not(.is-live) .call-dim {
+.desk:not(.is-live, .is-calm) .call-dim {
   transition: none;
 }
 @keyframes call-run {
