@@ -54,6 +54,7 @@ const line = (over: Partial<CheckinLine> = {}): CheckinLine => ({
   off: null,
   explains: null,
   commandSince: null,
+  moved: false,
   ...over,
 });
 
@@ -104,6 +105,18 @@ describe('what "How it goes" says', () => {
     expect(said.words).toBe(
       `no answer from the Frontend team since ${clock(9, 30)}. Its last step: Ran the tests, ${clock(9, 20)}.`,
     );
+  });
+
+  it('no longer tells the silence once the run has done something since the question', () => {
+    const said = told(line({ checkin: checkin({ state: 'no_answer' }), moved: true }), NOW);
+    expect(said).toMatchObject({ face: 'team', words: 'Ran the tests.' });
+  });
+
+  it('after a silence, tells a step that is newer than what the team last said', () => {
+    const answered = checkin({ state: 'answered', answer: 'Half done.', answeredAt: at(9) });
+    const latest = checkin({ state: 'no_answer' });
+    const lastStep = { text: 'Went on', at: at(9, 40) };
+    expect(told(line({ checkin: latest, answered, lastStep, moved: true }), NOW).words).toBe('Went on.');
   });
 
   it('puts one mark after a last step that ends in a period', () => {
@@ -178,11 +191,23 @@ describe('the section', () => {
     expect(shown.ask).not.toHaveBeenCalled();
   });
 
+  it('leaves the focus where somebody is typing when a press fails', () => {
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.focus();
+    shown.failed = true;
+    render(<HowItGoes ticketId="KAN-1" />);
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
   it('says that a failed press changed nothing, and tries again', () => {
     shown.failed = true;
     render(<HowItGoes ticketId="KAN-1" />);
     expect(screen.getByRole('alert').textContent).toContain('Nothing was changed.');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // the button goes with the message: the focus stays in the section
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ask the team' }));
     expect(shown.ask).toHaveBeenCalledTimes(1);
   });
 

@@ -189,6 +189,7 @@ function AskButtons({
         type="button"
         className="bh-btn bh-btn-main"
         data-key="y"
+        data-leads={words ? true : undefined}
         aria-label={`${yes}: ${title}`}
         title={words ? undefined : whyNot(online, noTeam)}
         aria-disabled={!words && (held || noTeam)}

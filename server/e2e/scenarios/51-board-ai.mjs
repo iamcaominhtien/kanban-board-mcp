@@ -38,7 +38,7 @@ export default {
       await p.getByRole('button', { name: 'Board health' }).click();
       const d = health();
       await d.getByText(/Not checked yet · Board AI · Alpha/).waitFor();
-      await d.getByText(/No round yet\. The first is (tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
+      await d.getByText(/No round yet\. The first is (today|tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
       await d.getByText('Nothing to show yet').waitFor();
       await d.getByText('Press “Check the board now” when you do not want to wait.').waitFor();
       await d.getByRole('button', { name: 'Close' }).click();

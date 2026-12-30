@@ -98,25 +98,33 @@ async fn team_of(session: &Session, ticket: &ticket::Model) -> Result<Option<Str
     Ok(found.filter(|m| m.kind == "ai").map(|m| m.name))
 }
 
-/// Whether the team that cannot go on still waits for words on the ticket.
-async fn waits(session: &Session, project_id: &str, ticket_id: &str) -> Result<bool, DbErr> {
-    let open = board_action::Entity::find()
-        .filter(board_action::Column::ProjectId.eq(project_id))
+/// Whether the team of `run` still waits for words on the ticket: asked, it said that it cannot go on, no person has
+/// written since, and the owner did not say No to the suggestion. Also on a ticket a release holds, which gets no
+/// suggestion, and after the release let go of it. `answered`: the newest check-in of the run that has words.
+async fn waits(
+    session: &Session,
+    run: &ai_run::Model,
+    ticket_id: &str,
+    answered: Option<&board_checkin::Model>,
+) -> Result<bool, DbErr> {
+    let Some(row) = answered.filter(|r| !r.question.is_empty() && r.blocked == Some(true)) else { return Ok(false) };
+    let Some(since) = super::at(row.answered_at.as_deref()) else { return Ok(false) };
+    if super::heard_since(session, run, since).await? {
+        return Ok(false);
+    }
+    let refused = board_action::Entity::find()
+        .filter(board_action::Column::ProjectId.eq(run.project_id.as_str()))
         .filter(board_action::Column::TicketId.eq(ticket_id))
         .filter(board_action::Column::Kind.eq(Kind::Answer.word()))
-        .filter(board_action::Column::State.eq(tidy::state::SUGGESTED))
+        .filter(board_action::Column::State.eq(tidy::state::REFUSED))
         .all(session)
         .await?;
-    for row in open {
-        if super::still_fits(&row).await? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(!refused.iter().any(|a| tidy::change_of(a).get("checkin_id") == Some(&json!(row.id))))
 }
 
 /// What a ticket's "How it goes" shows; None for a ticket that is gone. `off` says why "Ask the team" cannot be
-/// pressed: `outside`, `no_run`, `waits` or `limit`.
+/// pressed: `outside`, `no_run`,
+/// `not_started`, `waits` or `limit`.
 ///
 /// # Errors
 ///
@@ -152,7 +160,11 @@ pub async fn line(session: &Session, ticket_id: &str) -> Result<Option<Value>, D
         Some(run) => member::Entity::find_by_id(run.member_id.as_str()).one(session).await?.map(|m| m.name),
         None => team_of(session, &ticket).await?,
     };
-    let waits = going.is_some() && waits(session, &ticket.project_id, ticket_id).await?;
+    let closed = matches!(ticket.status.as_str(), "done" | "wont_do");
+    let waits = match going.filter(|_| !closed) {
+        Some(run) => waits(session, run, ticket_id, answered).await?,
+        None => false,
+    };
     let off = if outside.is_some() {
         Some("outside")
     } else if going.is_none() {
@@ -164,6 +176,10 @@ pub async fn line(session: &Session, ticket_id: &str) -> Result<Option<Value>, D
     } else {
         limit.is_some().then_some("limit")
     };
+    let moved = latest
+        .zip(run.as_ref())
+        .zip(known.as_ref())
+        .is_some_and(|((row, run), known)| super::moved_since(run, known, &row.asked_at));
     let ticked = known::ticked(&ticket);
     let last_step = known.as_ref().and_then(|k| k.last_step.as_ref());
     Ok(Some(json!({
@@ -182,5 +198,7 @@ pub async fn line(session: &Session, ticket_id: &str) -> Result<Option<Value>, D
         // what explains a quiet now, so that an old "not needed" is not told as if it still held
         "explains": known.as_ref().and_then(known::Known::explains).map(known::Reason::word),
         "command_since": known.as_ref().and_then(|k| k.command.as_ref()).map(|(_, since)| since),
+        // whether the run did something since the newest question: an old silence is then not how it goes
+        "moved": moved,
     })))
 }

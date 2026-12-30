@@ -2,6 +2,7 @@
  * "How it goes" on a ticket a team works on (design/detail: team.ticket.*): what the team last said or did, or what the
  * board knows without asking it, and the button "Ask the team".
  */
+import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys, useCheckinLine } from '../../api/assist';
 import boardAiFace from '../../assets/boardai_work.webp';
@@ -56,10 +57,16 @@ function known(line: CheckinLine, now: Date): string | null {
   return `A command has been running for ${minutes(minutesSince(line.commandSince, now))}.`;
 }
 
+/** Whether the run went on after a silence and has a step newer than what its team last said. */
+function outdated({ checkin, moved, answered, lastStep }: CheckinLine): boolean {
+  if (checkin?.state !== 'no_answer' || !moved || !lastStep) return false;
+  return Date.parse(lastStep.at) > Date.parse(answered?.answeredAt ?? '');
+}
+
 /** The last thing the team said, else the last thing it did. */
 function lastHeard(line: CheckinLine): { when: string; words: string } {
   const answered = line.answered;
-  if (answered?.answer) return { when: clock(answered.answeredAt), words: answered.answer };
+  if (answered?.answer && !outdated(line)) return { when: clock(answered.answeredAt), words: answered.answer };
   if (line.lastStep) return { when: clock(line.lastStep.at), words: sentence(line.lastStep.text) };
   return { when: 'now', words: 'It has no step yet.' };
 }
@@ -85,7 +92,7 @@ export function told(line: CheckinLine, now: Date): Told {
   const who = teamName(line.team ?? '');
   if (!going(line)) return { face: 'team', who, when: clock(line.run?.endedAt), words: ended(line) };
   const latest = line.checkin;
-  if (latest?.state === 'no_answer') return noAnswer(line, latest.askedAt);
+  if (latest?.state === 'no_answer' && !line.moved) return noAnswer(line, latest.askedAt);
   const knows = latest?.state === 'not_needed' ? known(line, now) : null;
   if (knows) return { face: 'team', who, when: 'now', words: knows, note: KNEW };
   const heard: Told = { face: 'team', who, ...lastHeard(line) };
@@ -130,9 +137,19 @@ function Face({ face }: { face: Told['face'] }) {
   );
 }
 
+/**
+ * Takes the focus when it appears: after a press that failed, the next thing to press. Never from somebody who has
+ * moved on, say to the comment they are writing.
+ */
+function takeFocus(button: HTMLButtonElement | null) {
+  const at = document.activeElement;
+  if (at === document.body || at?.closest('.hig')) button?.focus();
+}
+
 /** The section; nothing for a ticket no team or outside AI works or worked on. */
 export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
   const online = useOnline();
+  const askButton = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
   const { data: line, dataUpdatedAt } = useCheckinLine(ticketId);
   const ask = useMutation({
@@ -153,7 +170,16 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
       {ask.isError && (
         <p className="hig-note is-bad" role="alert">
           Couldn&apos;t ask the team. Nothing was changed.{' '}
-          <button type="button" className="hig-link" onClick={() => ask.mutate()}>
+          <button
+            ref={takeFocus}
+            type="button"
+            className="hig-link"
+            onClick={() => {
+              // this button goes with the message: the focus moves on before it does
+              askButton.current?.focus();
+              ask.mutate();
+            }}
+          >
             Try again
           </button>
         </p>
@@ -173,6 +199,7 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
       </div>
       <div className="hig-acts">
         <button
+          ref={askButton}
           type="button"
           className="hig-btn"
           aria-disabled={busy || !!why}

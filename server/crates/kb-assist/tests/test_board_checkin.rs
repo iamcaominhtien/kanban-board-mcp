@@ -8,7 +8,7 @@ use std::sync::Arc;
 use kb_ai::runner_link;
 use kb_ai_run::runs::{self, NewRun};
 use kb_assist::assistant::checkin::{self, state, view};
-use kb_assist::assistant::round::config;
+use kb_assist::assistant::round::{config, rules};
 use kb_assist::assistant::tidy;
 use kb_db::database;
 use kb_db::entities::{
@@ -758,9 +758,15 @@ async fn no_answer_for_15_minutes_suggests_a_restart_and_a_yes_restarts() {
     assert!(why(&found[0]).ends_with("and there was no answer for 15 minutes."), "{}", found[0].reason);
     assert!(kb_ai_run::resources::restarts_of(&run_row(&work.run).await).is_empty(), "not restarted by itself");
 
+    let line = view::line(&database::session(), &work.ticket).await.expect("read").expect("the ticket");
+    assert_eq!(line["moved"], json!(false));
     let row = tidy::yes(&found[0].id, PERSON, false).await.expect("yes");
     assert_eq!(row.state, "done");
     assert!(tidy::undo(&row.id, PERSON).await.is_err(), "a restart cannot be taken back");
+    let said = lines(&work.ticket).await;
+    assert_eq!(said.last(), Some(&(PERSON.to_string(), "restarted".to_string())), "who said yes is on the ticket");
+    let line = view::line(&database::session(), &work.ticket).await.expect("read").expect("the ticket");
+    assert_eq!(line["moved"], json!(true), "the old silence is not told as how it goes now");
     stop().await;
 }
 
@@ -832,6 +838,82 @@ async fn no_restart_is_suggested_when_the_owner_leaves_it_or_a_release_holds_the
     checkin::status(&work.run, "I need the key.", true).await.expect("a late answer");
     assert_eq!(list_of(&read(&work.ticket).await.comments).len(), 1, "the line stands on the ticket");
     assert!(suggestions(&work.ticket, "suggested").await.is_empty(), "the release driver decides about its tickets");
+    assert_eq!(off(&work.ticket).await, json!("waits"), "the ticket says that the team waits");
+    let session = database::session();
+    let held = release_ticket::Entity::find()
+        .filter(release_ticket::Column::TicketId.eq(work.ticket.as_str()))
+        .one(&session)
+        .await
+        .expect("read")
+        .expect("the release ticket");
+    let mut held = held.into_active_model();
+    held.state = Set("moved_out".into());
+    held.update(&session).await.expect("moved out");
+    session.commit().await.expect("commit");
+    assert_eq!(off(&work.ticket).await, json!("waits"), "the release let go, the team still waits");
+    checkin::hear(&work.ticket, "Here is the key.", PERSON).await.expect("heard");
+    assert_eq!(off(&work.ticket).await, Value::Null);
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_run_that_waits_for_a_yes_or_no_gets_one_suggestion() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = silent_for_15_minutes(&pid, "Backend").await;
+    ahead(42 + 130);
+    checkin::look(&pid).await.expect("look");
+    assert_eq!(checkins(&work.run).await.len(), 1, "not asked again while the suggestion waits");
+    checkin::ask_team(&work.ticket, PERSON).await.expect("a person asks anyway");
+    ahead(42 + 147);
+    checkin::sweep().await.expect("sweep");
+    assert_eq!(checkins(&work.run).await[1].state, state::NO_ANSWER);
+    assert_eq!(suggestions(&work.ticket, "suggested").await.len(), 1);
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_question_and_a_missing_answer_leave_a_hung_ticket_stuck() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    ahead(26);
+    checkin::ask_team(&work.ticket, PERSON).await.expect("asked");
+    ahead(42);
+    checkin::sweep().await.expect("sweep");
+    assert_eq!(only(&work.run).await.state, state::NO_ANSWER);
+    let session = database::session();
+    let facts = rules::load(&session, &pid).await.expect("facts");
+    let cfg = config::load(&session, &pid).await.expect("settings");
+    // one minute short of three days after the question: stuck only if neither it nor the silence counts
+    let asked = only(&work.run).await.asked_at;
+    let asked = chrono::DateTime::parse_from_rfc3339(&asked).expect("a time");
+    let found = rules::find(&facts, &cfg, &(asked + chrono::Duration::days(3) - chrono::Duration::minutes(1)));
+    assert!(found.iter().any(|f| f.kind == "stuck" && f.ticket_id.as_deref() == Some(&work.ticket)), "{found:?}");
+    stop().await;
+}
+
+#[tokio::test]
+async fn the_comment_holds_all_of_a_cut_answer() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let long = "done ".repeat(100).trim_end().to_string();
+    let asked = working(&pid, "Backend").await;
+    checkin::ask_team(&asked.ticket, PERSON).await.expect("asked");
+    checkin::status(&asked.run, "All green.", false).await.expect("a short answer");
+    assert!(list_of(&read(&asked.ticket).await.comments).is_empty(), "a short answer needs no comment");
+    ahead(1);
+    checkin::ask_team(&asked.ticket, PERSON).await.expect("asked again");
+    checkin::status(&asked.run, &long, false).await.expect("an answer");
+    let unasked = working(&pid, "Docs").await;
+    checkin::status(&unasked.run, &long, false).await.expect("a line");
+    for work in [&asked, &unasked] {
+        let kept = checkins(&work.run).await.pop().expect("a check-in").answer.expect("an answer");
+        assert!(kept.ends_with('…'));
+        let comments = list_of(&read(&work.ticket).await.comments);
+        assert_eq!(comments.len(), 1);
+        assert!(comments[0].to_string().contains(&long));
+    }
     stop().await;
 }
 

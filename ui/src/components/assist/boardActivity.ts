@@ -101,6 +101,8 @@ function checkinSentence({ from, to }: ActivityEntry, who: string): string {
       return `${theTeam} answered you`;
     case 'no_answer':
       return `${theTeam} did not answer for 15 minutes`;
+    case 'restarted':
+      return `${who} said yes: ${team} goes on`;
     default:
       return `${theTeam} wrote how it goes`;
   }

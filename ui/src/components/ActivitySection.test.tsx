@@ -110,6 +110,8 @@ describe('the lines of a check-in', () => {
     ['answered_person', 'Frontend team', 'The Frontend team answered you'],
     ['no_answer', 'Board AI', 'The Frontend team did not answer for 15 minutes'],
     ['status', 'Frontend team', 'The Frontend team wrote how it goes'],
+    ['restarted', 'An Nguyen', 'An Nguyen said yes: the Frontend team goes on'],
+    ['restarted', 'user', 'You said yes: the Frontend team goes on'],
   ])('says %s by %s as a sentence, without the id of the check-in', (to, actor, words) => {
     show(to, actor);
     expect(document.body.textContent).toContain(words);

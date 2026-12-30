@@ -177,6 +177,19 @@ async fn line(row: &board_checkin::Model, what: &str, actor: &str) {
     }
 }
 
+/// Writes into the Activity of the ticket that `by` said Yes to stopping the team of a check-in.
+pub(super) async fn restarted(ticket_id: &str, change: &Value, by: &str) {
+    let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or_default();
+    let session = database::session();
+    let team = json!(text("team"));
+    let what = json!("restarted");
+    let wrote =
+        svc_tickets::activities::add_line(&session, ticket_id, "checkin", team, what, text("checkin_id"), by).await;
+    if let Err(err) = wrote {
+        tracing::warn!(target: "kanban.ai.checkin", "No line on {ticket_id} about its restart: {err}");
+    }
+}
+
 /// A new row for a look at `run`. `asked_by`: the person who pressed the button.
 fn row_of(run: &ai_run::Model, team: &str, known: &Known, asked_by: Option<&str>) -> board_checkin::Model {
     board_checkin::Model {
@@ -270,6 +283,23 @@ async fn deliver(row: board_checkin::Model, actor: &str) -> Result<board_checkin
     drop_question(&row, reason.unwrap_or(Reason::NotLive)).await
 }
 
+/// Whether a suggestion to stop `run` still waits for its Yes or No.
+async fn restart_waits(run: &ai_run::Model) -> Result<bool, DbErr> {
+    let open = board_action::Entity::find()
+        .filter(board_action::Column::ProjectId.eq(run.project_id.as_str()))
+        .filter(board_action::Column::Kind.eq(Kind::Restart.word()))
+        .filter(board_action::Column::State.eq(tidy::state::SUGGESTED))
+        .all(&database::session())
+        .await?;
+    for action in open.iter().filter(|a| tidy::change_of(a).get("run_id") == Some(&json!(run.id))) {
+        // one that no longer fits is about to go and holds nothing back
+        if still_fits(action).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether Board AI asked, or was told to leave alone, this run in the last [`EVERY_HOURS`].
 async fn asked_lately(session: &Session, run: &ai_run::Model, rows: &[board_checkin::Model]) -> Result<bool, DbErr> {
     let since = ago(EVERY_HOURS * 60);
@@ -299,7 +329,7 @@ async fn look_at(run_id: &str, may_ask: bool) -> Result<bool, DbErr> {
         return Ok(false);
     };
     let rows = of_run(&session, &run.id).await?;
-    if !known::is_quiet(run, &ticket) || asked_lately(&session, run, &rows).await? {
+    if !known::is_quiet(run, &ticket) || asked_lately(&session, run, &rows).await? || restart_waits(run).await? {
         return Ok(false);
     }
     let known = known::gather(&session, run, &ticket).await?;
@@ -491,6 +521,7 @@ async fn suggest_restart(row: &board_checkin::Model) -> Result<(), DbErr> {
         || leaves
         || held
         || moved_since(&run, &known, &row.asked_at)
+        || restart_waits(&run).await?
     {
         return Ok(());
     }
@@ -615,6 +646,13 @@ async fn comment(row: &board_checkin::Model, text: &str) {
     }
 }
 
+/// Puts `text` on the ticket when the check-in keeps only its start.
+async fn keep_whole(row: &board_checkin::Model, text: &str) {
+    if cut(text) != text {
+        comment(row, text).await;
+    }
+}
+
 /// `ai_run(action='status')`: the answer to Board AI's question, or a line nobody asked for.
 ///
 /// # Errors
@@ -634,8 +672,8 @@ pub async fn status(run_id: &str, text: &str, blocked: bool) -> Result<(), Error
     };
     let ticket_id = run.ticket_id.clone().unwrap_or_default();
     let rows = of_run(&session, run_id).await?;
-    // an answer that comes late is still the answer
-    // the newest question, even when a look or a press that asked nothing came after it
+    // the newest question, even when a look or a press that asked nothing came after it; an answer that comes late is
+    // still the answer
     let asked = rows
         .iter()
         .find(|r| !r.question.is_empty())
@@ -651,6 +689,8 @@ pub async fn status(run_id: &str, text: &str, blocked: bool) -> Result<(), Error
             line(&row, if row.asked_by.is_some() { "answered_person" } else { "answered" }, &row.team).await;
             if blocked {
                 suggest_answer(&row, text).await?;
+            } else {
+                keep_whole(&row, text).await;
             }
             drop_suggestions().await?;
             tell(&row).await;
@@ -676,6 +716,7 @@ pub async fn status(run_id: &str, text: &str, blocked: bool) -> Result<(), Error
     let row = insert(&session, row).await?;
     drop(session);
     line(&row, "status", &row.team).await;
+    keep_whole(&row, text).await;
     drop_suggestions().await?;
     tell(&row).await;
     Ok(())

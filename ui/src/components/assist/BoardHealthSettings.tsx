@@ -181,8 +181,8 @@ const CHOICES: [MayChoice, string][] = [
   ['asks', 'Asks me'],
   ['leaves', 'Leaves it'],
 ];
+// said of stopping a team, which is never done by itself
 const NEVER = 'It can ask you, but never does it by itself';
-// stopping a team is never done by itself, so the row does not offer it
 
 const mayKey = (kind: BoardActionKind): MayKey => (kind === 'due_date' ? 'dueDate' : kind);
 

@@ -590,6 +590,9 @@ pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model
         }
     };
     set_state(&claimed, state::DONE, Some(&change)).await?;
+    if kind == Kind::Restart {
+        super::checkin::restarted(&claimed.ticket_id, &change, by).await;
+    }
     let done = row(id).await?;
     note(&done, "approved").await?;
     if always {

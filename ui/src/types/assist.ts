@@ -678,4 +678,6 @@ export interface CheckinLine {
   explains: 'command' | 'question' | 'paused' | 'ended' | null;
   /** Since when the command that still runs has run; null when none does. */
   commandSince: string | null;
+  /** The run has done something since the newest question, or was started anew. */
+  moved: boolean;
 }

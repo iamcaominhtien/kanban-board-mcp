@@ -1696,6 +1696,16 @@ describe('what a check-in suggests', () => {
     expect(api.boardYes).not.toHaveBeenCalled();
   });
 
+  it('does nothing on Y in an answer row, which has no yes', async () => {
+    withActions([answer]);
+    button(/^Answer on the ticket: /).focus();
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'y' });
+    });
+    expect(openTicket).not.toHaveBeenCalled();
+    expect(api.boardYes).not.toHaveBeenCalled();
+  });
+
   it('opens a blocked answer with the words of the team, and offers no Always', async () => {
     withActions([answer]);
     await press(/^Why: /);
