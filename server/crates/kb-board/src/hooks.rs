@@ -124,7 +124,7 @@ pub fn set_comment_hook(hook: Box<dyn CommentHook>) {
 
 /// Who hears comments, when a crate above has registered itself.
 pub fn comments() -> Option<&'static dyn CommentHook> {
-    COMMENTS.get().map(|hook| hook.as_ref())
+    COMMENTS.get().map(Box::as_ref)
 }
 
 static AI_RUNS: OnceLock<Box<dyn AiRunsHook>> = OnceLock::new();

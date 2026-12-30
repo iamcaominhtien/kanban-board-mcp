@@ -5,6 +5,7 @@
 import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys, useCheckinLine } from '../../api/assist';
+import { SEND_NOW } from '../../api/sendNow';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { useOnline } from '../../hooks/useOnline';
 import type { CheckinLine } from '../../types/assist';
@@ -156,6 +157,7 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
   const { data: line, dataUpdatedAt } = useCheckinLine(ticketId);
   const ask = useMutation({
     mutationFn: () => assistApi.askTeam(ticketId),
+    ...SEND_NOW,
     onSettled: () => queryClient.invalidateQueries({ queryKey: assistKeys.checkin(ticketId) }),
   });
   if (!line || (!line.run && !line.outside)) return null;
@@ -172,7 +174,8 @@ export function HowItGoes({ ticketId }: Readonly<{ ticketId: string }>) {
           </span>
         </p>
       )}
-      {ask.isError && (
+      {/* no second try to offer while asking is off */}
+      {ask.isError && !why && (
         <p className="hig-note hig-bad" role="alert">
           <LineIcon name="warning" size={13} />
           <span className="hig-grow">Couldn&apos;t ask the team. Nothing was changed.</span>
