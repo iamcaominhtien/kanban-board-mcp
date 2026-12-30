@@ -10,7 +10,10 @@ export interface Suggestion {
 /** From this hour on the day is over. */
 const EVENING = 19;
 
-const counted = (n: number, one: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+function counted(n: number, one: string): string {
+  const noun = n === 1 ? one : `${one}s`;
+  return `${n.toLocaleString('en-US')} ${noun}`;
+}
 
 /** The tickets a team or an outside AI works on now. */
 export function atWork(snapshot: HomeSnapshot): number {
