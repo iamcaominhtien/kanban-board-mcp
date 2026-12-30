@@ -44,6 +44,8 @@ export interface WaiterView {
 export interface LineView {
   id: Id;
   who: string;
+  /** Who, with the whole name of the team: for the box of many answers. */
+  full: string;
   words: string;
   seconds: number;
   failed?: boolean;
@@ -142,22 +144,25 @@ export function cardOf(m: Model, x: Around, entry: Entry): CardView {
   const off = offReason(m, x, entry.id);
   const failed = x.notes.get(entry.id);
   const news = isNews(entry.id);
-  const long = entry.text.length > LONG;
-  const field = entry.options.length === 0;
+  // while why it is over is read, or could not be read, the card says only that
+  const unread = m.ended?.id === entry.id && (m.ended.failed || !m.ended.words);
+  const options = unread ? [] : entry.options;
+  const long = !unread && entry.text.length > LONG;
+  const field = !unread && entry.options.length === 0;
   return {
     id: entry.id,
     who: entry.person.who,
     sub: entry.sub,
-    text: entry.text,
+    text: unread ? '' : entry.text,
     long,
-    options: entry.options.map((o) => ({
+    options: options.map((o) => ({
       key: o.key,
       label: o.label,
       cost: costOf(o.cost, o.suggested),
       paint: o.suggested && !news ? 'yes' : 'no',
     })),
     field: field && !off,
-    tall: long || entry.options.length > 3,
+    tall: long || options.length > 3,
     later: !news,
     note: off ?? (failed ? { text: failed, bad: true } : null),
     off: off !== null,
@@ -205,6 +210,7 @@ const linesOf = (m: Model, now: number): LineView[] =>
   m.lines.map((l) => ({
     id: l.id,
     who: l.who,
+    full: l.full ?? l.who,
     words: l.words,
     seconds: Math.max(1, Math.ceil((l.endsAt - now) / 1000)),
     failed: l.failed,

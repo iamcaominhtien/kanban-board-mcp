@@ -63,4 +63,15 @@ describe('the states of the call', () => {
     const missing = (wordsOf.get(id) ?? []).filter((w) => !NOTES.has(w) && WIDGET[id] !== w && !text.includes(w));
     expect(missing).toEqual([]);
   });
+
+  it.each(['call.caller.loading', 'call.caller.read_failed'])('%s shows the note and no question yet', async (id) => {
+    await open(id);
+    expect(document.body.textContent).not.toContain('Try once more');
+    expect(document.querySelector<HTMLElement>('.call-scroll')?.hidden).toBe(true);
+  });
+
+  it('names the whole team in the box of many answers', async () => {
+    await open('call.take_all.sent_many');
+    expect(document.querySelector('.call-sent .call-item b')?.textContent).toBe('PM, Frontend team');
+  });
 });

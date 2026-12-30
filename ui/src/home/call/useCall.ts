@@ -86,6 +86,7 @@ function whyOver(row: Question | undefined): string | null {
 const lineOf = (entry: Entry, words: string, endsAt: number, fromAll: boolean): Line => ({
   id: entry.id,
   who: shortWho(entry.person.who),
+  full: entry.person.who,
   words,
   endsAt,
   fromAll,

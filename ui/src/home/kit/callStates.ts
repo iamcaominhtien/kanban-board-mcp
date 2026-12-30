@@ -254,6 +254,7 @@ const lineOf = ([id, seconds]: [string, number], fromAll: boolean): Line => {
   return {
     id,
     who: entry.person.who.replace(/ team$/, ''),
+    full: entry.person.who,
     words: choice.label,
     endsAt: NOW + seconds * 1000,
     fromAll,

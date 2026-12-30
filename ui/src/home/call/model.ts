@@ -40,6 +40,8 @@ export interface Line {
   id: Id;
   /** "PM, Frontend: Leave it for 5.13" in its two parts. */
   who: string;
+  /** The same with the whole name of the team. */
+  full?: string;
   words: string;
   endsAt: number;
   /** It was sent by "Send all": nobody steps forward while one of these runs. */

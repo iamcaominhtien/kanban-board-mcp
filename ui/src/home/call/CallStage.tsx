@@ -261,6 +261,7 @@ function Card({ card, at, room, lines, actions, drafts, look }: CardProps) {
       <div
         ref={scroll}
         className="call-scroll"
+        hidden={!card.text}
         // a long question is reached with the keyboard, to be scrolled with the arrows
         {...(long ? { tabIndex: 0, role: 'region', 'aria-label': 'The whole question' } : {})}
       >
@@ -407,7 +408,7 @@ function Lines({
         {lines.map((line) => (
           <div key={line.id} className="call-item">
             <p>
-              <b>{line.who}</b>
+              <b>{line.full}</b>
               {line.failed ? "Couldn't undo. Try again." : line.words}
             </p>
             <UndoButton line={line} undo={actions.undo} paint="bt bt-sand" />

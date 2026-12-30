@@ -973,7 +973,7 @@ body:has(.desk) {
   justify-content: center;
   min-width: var(--space-0);
   min-height: var(--size-touch);
-  padding: var(--space-0) var(--space-12);
+  padding: var(--space-0) var(--space-6);
   border-radius: var(--radius-14);
   background-color: var(--night);
   color: var(--cream);
