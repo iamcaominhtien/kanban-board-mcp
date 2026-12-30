@@ -51,6 +51,8 @@ struct Commit {
     kept: (String, String, String),
     /// The files it changed; none for a merge.
     files: Vec<String>,
+    /// When it was made on a branch, in seconds: a rebase and an amend move this on, the author date of `kept` stays.
+    committed: i64,
 }
 
 impl Commit {
@@ -163,7 +165,7 @@ async fn graph(repo: &str, from: &[String], without: &[String]) -> Result<HashMa
     let mut found = HashMap::new();
     // in pieces: a command line holds only so much, on Windows 32 thousand characters
     for some in from.chunks(AT_ONCE) {
-        let format = "--format=%x01%H%x00%P%x00%ae%x00%at%x00%s";
+        let format = "--format=%x01%H%x00%P%x00%ct%x00%ae%x00%at%x00%s";
         let mut args = vec!["log", "--ignore-missing", "--no-renames", "--name-only", format];
         args.extend(some.iter().map(String::as_str));
         args.push("--not");
@@ -172,13 +174,13 @@ async fn graph(repo: &str, from: &[String], without: &[String]) -> Result<HashMa
         let all = lines(repo, &args).await?.join("\n");
         for record in all.split('\u{1}').skip(1) {
             let mut said = record.lines();
-            let mut parts = said.next().unwrap_or_default().splitn(5, '\0');
+            let mut parts = said.next().unwrap_or_default().splitn(6, '\0');
             let mut next = || parts.next().unwrap_or_default().to_string();
-            let (id, parents) = (next(), next());
+            let (id, parents, committed) = (next(), next(), next().parse().unwrap_or_default());
             let kept = (next(), next(), next());
             let parents = parents.split_whitespace().map(str::to_string).collect();
             let files = said.filter(|file| !file.is_empty()).map(str::to_string).collect();
-            found.insert(id, Commit { parents, kept, files });
+            found.insert(id, Commit { parents, kept, files, committed });
         }
     }
     Ok(found)
@@ -627,7 +629,8 @@ async fn squashed_in(known: &Known<'_>, new: &HashSet<String>, found: &mut Other
 }
 
 /// Adds the tickets whose whole work is in the files of the branch though their commits are not: after a squash, a soft
-/// reset or a fixup, however the commit is called.
+/// reset or a fixup, however the commit is called. Files the branch had before that ticket wrote them did not come from
+/// there, and files the release holds already go nowhere new.
 async fn in_other_files(
     known: &Known<'_>,
     logs: &HashMap<String, Log>,
@@ -637,6 +640,7 @@ async fn in_other_files(
 ) -> Result<(), Error> {
     let (repo, tip) = (known.look.repo, known.look.tips[0].as_str());
     let none = Log::new();
+    let delivered: Vec<String> = bases.iter().chain(&known.look.had).cloned().collect();
     for (key, full, now) in &known.refs.tickets {
         // the folder of a release is no ticket's work
         if !full.contains("/ai/") || found.tickets.contains_key(key) {
@@ -650,17 +654,40 @@ async fn in_other_files(
         for state in states.into_iter().take(MOST_STATES) {
             // something that ticket itself wrote, and that the branch does not have as a commit
             let under = reach(&known.graph, state, new);
-            if !under.iter().any(|id| known.originals.contains(id) && known.made.get(id) == Some(key)) {
-                continue;
-            }
+            let theirs = under.iter().filter(|id| known.originals.contains(*id) && known.made.get(*id) == Some(key));
+            let written = theirs.filter_map(|id| known.graph.get(id)?.kept.1.parse::<i64>().ok()).max();
+            let Some(written) = written else { continue };
             let has_it = merging(repo, tip, state).await? == Merging::Nothing;
-            if has_it && changes_something(repo, bases, state).await? && !in_files(repo, bases, state).await? {
+            if has_it
+                && changes_something(repo, bases, state).await?
+                && !in_files(repo, &delivered, state).await?
+                && !had_first(known, state, written).await?
+            {
                 found.tickets.entry(key.clone()).or_default().push(state.clone());
                 break;
             }
         }
     }
     Ok(())
+}
+
+/// Whether a commit made on the branch before `written`, in seconds, has the files of `state`: the other ticket wrote
+/// them after this one had them. The same second says nothing, and the board holds back.
+async fn had_first(known: &Known<'_>, state: &str, written: i64) -> Result<bool, Error> {
+    let own = |id: &String| matches!(known.how.get(id), Some(How::Own)) || known.in_folder.contains(id);
+    let mut before: Vec<(i64, &String)> = known
+        .graph
+        .iter()
+        .filter(|(id, commit)| commit.committed < written && own(id))
+        .map(|(id, commit)| (commit.committed, id))
+        .collect();
+    before.sort_unstable_by(|a, b| b.cmp(a));
+    for (_, id) in before.into_iter().take(MOST_HEADS) {
+        if merging(known.look.repo, id, state).await? == Merging::Nothing {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Takes out what got to the base branch in another way than by its commits: with a squash merge, or with a release.

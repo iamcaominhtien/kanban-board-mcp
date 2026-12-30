@@ -46,6 +46,26 @@ fn commit(dir: &Path, file: &str, text: &str, message: &str) -> String {
     tip(dir, "HEAD")
 }
 
+/// [`commit`] with the time it was made, seconds after the start of 2030: two commits of one second say nothing of
+/// which came first.
+fn commit_at(dir: &Path, second: u32, file: &str, message: &str) {
+    common::write_files(dir, &[(file, file)]);
+    common::git(dir, &["add", "-A"]);
+    git_at(dir, second, &["commit", "-qm", message]);
+}
+
+fn git_at(dir: &Path, second: u32, args: &[&str]) {
+    let date = format!("{} +0000", 1_893_456_000 + second);
+    let done = std::process::Command::new("git")
+        .args(["-c", "user.email=t@t", "-c", "user.name=T"])
+        .args(args)
+        .envs([("GIT_AUTHOR_DATE", &date), ("GIT_COMMITTER_DATE", &date)])
+        .current_dir(dir)
+        .status()
+        .expect("git runs");
+    assert!(done.success(), "git {args:?}");
+}
+
 fn merge_in(dir: &Path, branch: &str) {
     common::git(dir, &["merge", "-q", "--no-edit", branch]);
 }
@@ -705,4 +725,65 @@ async fn test_work_amended_or_rebased_off_the_branch_is_the_tickets_own() {
     common::git(&own.folder, &["checkout", "-q", "-B", &own.branch]);
     common::git(&own.folder, &["branch", "-qD", "tmp"]);
     assert_goes(&b, &own, "e.txt").await;
+}
+
+#[tokio::test]
+async fn test_the_ticket_whose_work_was_squashed_into_a_new_branch_goes() {
+    let _g = common::init().await;
+    let b = board("oc_first").await;
+    let a = b.fresh("A").await;
+    let own = b.fresh("B").await;
+    commit_at(&a.folder, 10, "a.txt", "A: add a");
+    common::git(&own.folder, &["merge", "-q", "--squash", &a.branch]);
+    git_at(&own.folder, 20, &["commit", "-q", "-m", "B: start"]);
+    commit_at(&own.folder, 30, "b.txt", "B: add b");
+    assert_holds(&own, &a, "a squash is all it has of A").await;
+    assert_eq!(card(&a).await, None, "A took nothing");
+    // also after a rebase of A, which makes its commit anew
+    commit(&b.repo, "m.txt", "m", "main moves");
+    git_at(&a.folder, 40, &["rebase", "-q", "main"]);
+    assert_eq!(card(&a).await, None);
+    assert_eq!(merge(&a).await["merged"], true);
+    assert_goes(&b, &own, "b.txt").await;
+}
+
+#[tokio::test]
+async fn test_the_same_change_made_twice_holds_only_the_later_ticket_until_the_first_is_in() {
+    let _g = common::init().await;
+    let b = board("oc_twice").await;
+    let a = b.fresh("A").await;
+    let own = b.fresh("B").await;
+    commit_at(&a.folder, 10, "ci.txt", "A: fix the lint");
+    commit_at(&a.folder, 11, "a.txt", "A: add a");
+    commit_at(&own.folder, 20, "ci.txt", "B: fix the lint");
+    commit_at(&own.folder, 21, "b.txt", "B: add b");
+    // the board cannot tell who took from whom, only who had it first
+    assert_holds(&own, &a, "it has the same file, later").await;
+    assert_eq!(card(&a).await, None);
+    assert_eq!(merge(&a).await["merged"], true);
+    assert_goes(&b, &own, "b.txt").await;
+}
+
+#[tokio::test]
+async fn test_a_ticket_that_starts_from_its_release_joins_after_an_earlier_one_rewrote_a_commit() {
+    let _g = common::init().await;
+    let b = board("oc_amended").await;
+    let t1 = common::ticket(&b.pid, "T1", "todo").await;
+    let t2 = common::ticket(&b.pid, "T2", "todo").await;
+    let (key, team) = release(&b, &[&t1, &t2]).await;
+    let first = b.folder_for(&t1).await;
+    run(&b, &team, &first, |folder| {
+        commit(folder, "a.txt", "a", "work");
+        common::git(folder, &["commit", "-q", "--amend", "-m", "work, reworded"]);
+    })
+    .await;
+    releases::join(&key, &first.id, ME, Asker::Person, Some("Fine.")).await.expect("joins");
+    let second = b.folder_for(&t2).await;
+    assert!(second.folder.join("a.txt").exists(), "it starts from the release branch");
+    run(&b, &team, &second, |folder| {
+        commit(folder, "b.txt", "b", "work 2");
+    })
+    .await;
+    releases::join(&key, &second.id, ME, Asker::Person, Some("Fine.")).await.expect("joins too");
+    assert_eq!(state_of(&key, &second.id).await, "in");
 }
