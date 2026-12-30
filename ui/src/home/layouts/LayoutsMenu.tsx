@@ -1,0 +1,209 @@
+/** The Layouts menu: the suggestion, the six layouts, the wish to AI, "Arrange widgets" and "Reset". */
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react';
+import type { Box, Place } from '../layout';
+import { LAYOUTS, type Layout } from '../settings';
+import { useLeave } from '../useLeave';
+import { loading as skeleton } from '../arrange/Gallery';
+import { KINDS } from './layouts';
+import type { Suggestion } from './suggest';
+import { Thumb } from './Thumb';
+import { useWish, useWishOff, WISH_MAX, type Proposal } from './useWish';
+
+export interface LayoutsMenuProps {
+  box: Box;
+  current: Layout;
+  suggestion: Suggestion | null;
+  /** The places on screen: what a wish starts from. */
+  places: readonly Place[];
+  waiting: number;
+  /** The layouts are still being read. */
+  loading: boolean;
+  /** The layouts cannot be read from this computer. */
+  unreadable: boolean;
+  onRead: () => void;
+  askAi: boolean;
+  onChoose: (layout: Layout) => void;
+  onProposal: (proposal: Proposal) => void;
+  onArrange: () => void;
+  /** Puts the layout on screen back to its first places; `false` when it could not be stored. */
+  onReset: () => boolean;
+  onClose: () => void;
+}
+
+/** "Reset Board and shelf?": Reset has the focus, Escape is Cancel. */
+function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () => void; onCancel: () => void }) {
+  const reset = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    reset.current?.focus();
+  }, []);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    onCancel();
+  };
+  return (
+    <>
+      <div className="veil" />
+      <div className="panel panel-ask" role="dialog" aria-label={`Reset ${name}?`} aria-modal="true" onKeyDown={onKey}>
+        <h2 className="panel-title">Reset {name}?</h2>
+        <p className="ask-line">Its widgets go back to their first places. Other layouts keep theirs.</p>
+        <div className="btns btns-end">
+          <button type="button" className="bt bt-sand" onClick={onCancel}>
+            Cancel
+          </button>
+          <button ref={reset} type="button" className="bt" onClick={onReset}>
+            Reset
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The wish: a field, its button and what it costs; off with the reason when Claude cannot be asked. */
+function WishForm({ off, wish }: { off: string | null | undefined; wish: ReturnType<typeof useWish> }) {
+  const [words, setWords] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    wish.send(words);
+  };
+  return (
+    <form onSubmit={submit}>
+      <label className="field-label" htmlFor="home-wish">
+        Or say what you want to see
+      </label>
+      <div className="field-row">
+        <input
+          className="field"
+          id="home-wish"
+          value={words}
+          maxLength={WISH_MAX}
+          placeholder="I want to see tokens and reviews"
+          disabled={Boolean(off)}
+          onChange={(e) => {
+            setWords(e.target.value);
+            if (!e.target.value) wish.setLine(null);
+          }}
+        />
+        {!off && (
+          <button type="submit" className="bt" aria-disabled={wish.asking} disabled={off === undefined}>
+            {wish.asking ? 'Asking…' : 'Ask AI'}
+          </button>
+        )}
+      </div>
+      <div className="foot">{off ?? 'Uses your Claude plan.'}</div>
+    </form>
+  );
+}
+
+/** The menu under "Layouts". */
+export function LayoutsMenu(props: LayoutsMenuProps) {
+  const { box, current, suggestion, unreadable, onClose } = props;
+  const root = useRef<HTMLDivElement>(null);
+  useLeave(root);
+  const [asked, setAsked] = useState(false);
+  const off = useWishOff(true, props.askAi);
+  const wish = useWish({ box, places: props.places, waiting: props.waiting, onProposal: props.onProposal });
+
+  // the focus goes to the first control, also when "Try again" or a question gave way to the menu
+  useEffect(() => {
+    if (!asked) root.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [asked, unreadable]);
+
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const outside = (e: Event) => {
+      const target = e.target as Element;
+      if (root.current?.parentElement?.contains(target) || target.closest?.('[data-focus="layouts"]')) return;
+      close.current();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (wish.asking) wish.stop();
+    else onClose();
+  };
+  // Tab leaves a menu and closes it
+  const onBlur = (e: FocusEvent) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && !asked && !root.current?.contains(next)) onClose();
+  };
+  const reset = () => {
+    setAsked(false);
+    const done = props.onReset();
+    const name = KINDS[current].name;
+    wish.setLine(done ? { text: `${name} is as it was at first.` } : { text: "Couldn't save Home.", bad: true });
+  };
+
+  return (
+    <div>
+      <div
+        ref={root}
+        className="panel panel-layouts"
+        role="dialog"
+        aria-label="Layouts"
+        style={{ left: box.right - 568, top: 108, height: Math.min(720, box.height - 150) }}
+        onKeyDown={onKey}
+        onBlur={onBlur}
+      >
+        {props.loading && skeleton}
+        {!props.loading && unreadable && (
+          <div className="line line-bad" role="alert">
+            <span className="grow">Couldn&apos;t read your layouts.</span>
+            <button type="button" className="bt bt-sand" onClick={props.onRead}>
+              Try again
+            </button>
+          </div>
+        )}
+        {!props.loading && !unreadable && (
+          <>
+            {suggestion && (
+              <button type="button" className="suggest" onClick={() => props.onChoose(suggestion.layout)}>
+                <b>
+                  Suggested now: {KINDS[suggestion.layout].name} <span aria-hidden="true">→</span>
+                </b>
+                {suggestion.why}
+              </button>
+            )}
+            {wish.line && (
+              <div className={wish.line.bad ? 'line line-bad' : 'line'} role={wish.line.bad ? 'alert' : 'status'}>
+                <span className="grow">{wish.line.text}</span>
+              </div>
+            )}
+            <div className="tiles">
+              {LAYOUTS.map((layout) => (
+                <button
+                  key={layout}
+                  type="button"
+                  className="tile"
+                  aria-pressed={layout === current}
+                  aria-label={`${KINDS[layout].name}. ${KINDS[layout].sub}`}
+                  onClick={() => props.onChoose(layout)}
+                >
+                  <Thumb layout={layout} />
+                  <b>{KINDS[layout].name}</b>
+                  <span className="tile-sub">{KINDS[layout].sub}</span>
+                </button>
+              ))}
+            </div>
+            <WishForm off={off} wish={wish} />
+            <div className="foot">
+              <button type="button" className="bt bt-sand" onClick={props.onArrange}>
+                Arrange widgets
+              </button>
+              <button type="button" className="bt bt-sand" onClick={() => setAsked(true)}>
+                Reset
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {asked && <ResetQuestion name={KINDS[current].name} onReset={reset} onCancel={() => setAsked(false)} />}
+    </div>
+  );
+}

@@ -28939,6 +28939,44 @@
     }
    }
   },
+  "/api/home/wish": {
+   "get": {
+    "tags": [
+     "home"
+    ],
+    "summary": "Get Wish",
+    "description": "Whether a layout can be asked for on this computer.",
+    "operationId": "get_wish",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "home"
+    ],
+    "summary": "Post Wish",
+    "description": "Asks Claude once for a layout that meets a wish; it stores nothing.",
+    "operationId": "post_wish",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/home": {
    "get": {
     "tags": [

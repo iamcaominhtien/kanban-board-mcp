@@ -48,6 +48,12 @@ export interface Box {
   right: number;
   /** Where the column heads stand. */
   head: number;
+  /** Set for a layout without a board: the widgets may stand in this many rows. */
+  free?: number;
+  /** The fewest rows the shelf has, when the layout wants another number than usual. */
+  least?: number;
+  /** Where the column heads stand with the usual shelf, when the layout moved them down. */
+  usual?: number;
 }
 
 function ratioOf(r: number): Ratio {
@@ -109,22 +115,30 @@ const squares = (size: WidgetSize): [number, number] => {
 
 /** The rows of widgets that leave a column room for two half cards: a low window drops the upper ones. */
 export function shelfRows(box: Box, asked: number): number {
+  if (box.free !== undefined) return Math.min(asked, box.free);
+  const head = box.usual ?? box.head;
   let rows = asked;
-  while (rows > 0 && box.head + HEAD_TO_CARDS + 2 * STEP > box.height - BOTTOM - rows * PITCH + GAP) rows -= 1;
+  while (rows > 0 && head + HEAD_TO_CARDS + 2 * STEP > box.height - BOTTOM - rows * PITCH + GAP) rows -= 1;
   return rows;
 }
 
-/** The rows the shelf wants: two, three on an upright screen, more when a widget is put higher (at most 3, or 4). */
+/** The most rows widgets may stand in: 3, 4 on an upright screen, more without a board. */
+export const mostRows = (box: Box): number => box.free ?? (box.ratio === '9x16' ? 4 : 3);
+
+/** The rows of widgets a board-less screen holds under the header. */
+export const freeRows = (box: Box): number => Math.floor((box.height - BOTTOM - 90 + GAP) / PITCH);
+
+/** The rows the shelf wants: two, three on an upright screen, more when a widget is put higher. */
 export function rowsAsked(box: Box, places: readonly Place[]): number {
   const upright = box.ratio === '9x16';
   const used = places.map((p) => p.row + squares(p.size)[1]);
-  return Math.min(upright ? 4 : 3, Math.max(upright ? 3 : 2, ...used));
+  return Math.min(mostRows(box), Math.max(box.least ?? (upright ? 3 : 2), ...used));
 }
 
 /** Whether a place ends inside the columns and rows this window has: what does not fit is not drawn. */
 export function fits(box: Box, place: Place): boolean {
   const [wide, tall] = squares(place.size);
-  return place.col + wide <= box.cols && place.row + tall <= shelfRows(box, box.ratio === '9x16' ? 4 : 3);
+  return place.col + wide <= box.cols && place.row + tall <= shelfRows(box, mostRows(box));
 }
 
 /** The left top corner of a place. */

@@ -1,0 +1,329 @@
+// @vitest-environment jsdom
+/** The ready layouts, the wish and the settings as a person uses them, on a server that only this test answers. */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import HomeApp from '../HomeApp';
+import { loadSettings, SETTINGS_KEY } from '../settings';
+import type { HomeColumn, HomeSnapshot, HomeTicket } from '../types';
+import { samePlaces } from './layouts';
+import { suggestionOf } from './suggest';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../../api/client', () => ({ client: api }));
+vi.mock('../../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
+
+const ticket = (key: string, working = false): HomeTicket => ({
+  key,
+  title: `Title of ${key}`,
+  status: 'todo',
+  priority: 'medium',
+  parent: null,
+  why: 'changed',
+  updatedAt: null,
+  tasksDone: 0,
+  tasksTotal: 0,
+  person: null,
+  worker: working ? ({ state: 'work', name: 'Team' } as unknown as HomeTicket['worker']) : null,
+  note: null,
+  runId: null,
+  startedAt: null,
+  lastStepAt: null,
+});
+
+const STATUSES = ['backlog', 'todo', 'in-progress', 'review', 'testing', 'done'] as const;
+const columns = (tickets: HomeTicket[]): HomeColumn[] =>
+  STATUSES.map((status) => {
+    const own = tickets.filter((t) => t.status === status);
+    return { status, name: status === 'backlog' ? 'Backlog' : status, total: own.length, tickets: own };
+  });
+
+const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
+  at: '2026-10-14T14:32:00Z',
+  project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
+  projects: [
+    { id: 'p1', name: 'KAN', prefix: 'KAN', open: 2, waits: 0 },
+    { id: 'p2', name: 'Kitchen', prefix: 'KIT', open: 1, waits: 0 },
+  ],
+  days: 7,
+  columns: columns([ticket('KAN-1')]),
+  reviews: [],
+  ...over,
+});
+
+let data: HomeSnapshot;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(2026, 9, 14, 14, 32).getTime() });
+  window.innerWidth = 1600;
+  window.innerHeight = 1000;
+  data = snapshot();
+  api.get.mockImplementation((path: string) =>
+    Promise.resolve({
+      status: 200,
+      data: path === '/api/home/wish' ? { ready: true, message: '' } : data,
+      headers: {},
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+async function open() {
+  render(<HomeApp />);
+  await wait();
+}
+
+const press = async (name: string | RegExp, role = 'button') => {
+  fireEvent.click(screen.getByRole(role, { name }));
+  await wait();
+};
+
+const widgets = () => [...document.querySelectorAll<HTMLElement>('.place[data-key]')].map((e) => e.dataset.key!);
+const places = () =>
+  [...document.querySelectorAll<HTMLElement>('.place[data-key]')].map(
+    (e) => `${e.dataset.key} ${e.getAttribute('style')}`,
+  );
+const chooseLayout = async (name: string) => {
+  await press('Layouts');
+  await press(new RegExp(`^${name}\\.`));
+};
+const boardShown = () => screen.queryByRole('button', { name: /^KAN-1,/ }) !== null;
+const stored = () => JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+
+/** Takes a widget off through "Arrange widgets". */
+async function takeOff(name: string) {
+  await press('Layouts');
+  await press('Arrange widgets');
+  await press(`Take off ${name}`);
+  await press('Done');
+}
+
+const wish = async (words: string) => {
+  await press('Layouts');
+  fireEvent.change(screen.getByLabelText('Or say what you want to see'), { target: { value: words } });
+  await press('Ask AI');
+};
+
+const answer = {
+  note: 'Tokens are on top.',
+  places: [{ id: 'tokens', size: '2x1', col: 0, row: 0 }],
+};
+
+describe('the ready layouts', () => {
+  it('changes to Side and back, and leaves Board and shelf as it was', async () => {
+    await open();
+    const before = places();
+    await chooseLayout('Side');
+    expect(boardShown()).toBe(false);
+    await takeOff('Review');
+    expect(widgets()).not.toContain('review');
+    await chooseLayout('Board and shelf');
+    expect(boardShown()).toBe(true);
+    expect(places()).toEqual(before);
+    await chooseLayout('Side');
+    expect(widgets()).not.toContain('review');
+    expect(stored().own.side['16:10'].map((p: { id: string }) => p.id)).not.toContain('review');
+    expect(stored().own['board-shelf']).toBeUndefined();
+  });
+
+  it('keeps the changes of one screen ratio apart from another', async () => {
+    await open();
+    await takeOff('Review');
+    expect(Object.keys(stored().own['board-shelf'])).toEqual(['16:10']);
+    cleanup();
+    window.innerHeight = 900;
+    await open();
+    expect(widgets()).toContain('review');
+  });
+
+  it('resets only the layout on screen, after asking', async () => {
+    await open();
+    await takeOff('Review');
+    await chooseLayout('Side');
+    await takeOff('Overdue');
+    await press('Layouts');
+    await press('Reset');
+    expect(screen.getByRole('dialog', { name: 'Reset Side?' })).toBeTruthy();
+    await press('Cancel');
+    expect(widgets()).not.toContain('overdue');
+    await press('Reset');
+    fireEvent.click(screen.getByRole('dialog', { name: 'Reset Side?' }).querySelector('.bt:not(.bt-sand)')!);
+    await wait();
+    expect(widgets()).toContain('overdue');
+    expect(screen.getByText('Side is as it was at first.')).toBeTruthy();
+    expect(stored().own['board-shelf']['16:10'].map((p: { id: string }) => p.id)).not.toContain('review');
+  });
+
+  it('never moves a widget by itself, also when a suggestion applies', async () => {
+    await open();
+    const before = places();
+    data = snapshot({ questions: [{ id: 'q' }, { id: 'r' }, { id: 's' }] as HomeSnapshot['questions'] });
+    await wait(60_000);
+    expect(places().length).toBe(before.length);
+    await press('Layouts');
+    expect(screen.getByText('3 questions wait for you.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Board and shelf\./ }).getAttribute('aria-pressed')).toBe('true');
+    await press(/^Suggested now: Your turn/);
+    expect(boardShown()).toBe(false);
+  });
+});
+
+describe('a wish', () => {
+  it('shows what Claude proposes and stores nothing until Keep; Put back restores', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    const before = places();
+    await wish('tokens');
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(widgets()).toEqual(['tokens']);
+    expect(stored()?.own).toBeUndefined();
+    await press('Put back');
+    expect(places()).toEqual(before);
+    expect(stored()?.own).toBeUndefined();
+  });
+
+  it('keeps the layout, and Put back after it gives the old one again', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    const before = places();
+    await wish('tokens');
+    await press('Keep');
+    expect(screen.getByText('Kept as your own layout')).toBeTruthy();
+    expect(stored().own['board-shelf']['16:10']).toEqual(answer.places);
+    await press('Put back');
+    expect(places()).toEqual(before);
+    expect(stored().own['board-shelf']['16:10']).toBeUndefined();
+  });
+
+  it('changes nothing and says why when Home cannot draw it', async () => {
+    const detail = 'Home has no calendar widget. Nothing changed.';
+    api.post.mockRejectedValue({ response: { status: 422, data: { detail } } });
+    await open();
+    const before = places();
+    await wish('my calendar');
+    expect(screen.getByText(detail)).toBeTruthy();
+    expect(places()).toEqual(before);
+    expect(stored()?.own).toBeUndefined();
+  });
+
+  it('is off with the reason without a Claude account, and sends nothing', async () => {
+    const message = 'No Claude account on this computer. Sign in with claude to ask.';
+    api.get.mockImplementation((path: string) =>
+      Promise.resolve({
+        status: 200,
+        data: path === '/api/home/wish' ? { ready: false, message } : data,
+        headers: {},
+      }),
+    );
+    await open();
+    await press('Layouts');
+    expect(screen.getByText(message)).toBeTruthy();
+    expect((screen.getByLabelText('Or say what you want to see') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('the settings', () => {
+  const settings = () => press('Settings, Home and lock screen');
+
+  it('follow a new period at once and remember it', async () => {
+    await open();
+    await settings();
+    await press(/^Show changes from:/);
+    await press('30 days', 'option');
+    expect(stored().days).toBe(30);
+    expect(api.get.mock.calls.slice(-1)[0]?.[1]).toMatchObject({ params: { days: 30 } });
+    await press('Done');
+    expect(document.activeElement?.getAttribute('data-focus')).toBe('gear');
+  });
+
+  it('open Home with the layout of "Start with"', async () => {
+    await open();
+    await settings();
+    await press(/^Start with:/);
+    await press('Shelf', 'option');
+    expect(boardShown()).toBe(false);
+    cleanup();
+    await open();
+    expect(boardShown()).toBe(false);
+  });
+
+  it('open Home on the chosen project', async () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ version: 1, days: 7, movement: 'full', project: 'p1', startProject: 'p2' }),
+    );
+    await open();
+    expect(loadSettings().project).toBe('p2');
+  });
+
+  it('leave the Backlog column out when it is turned off', async () => {
+    window.innerHeight = 900;
+    data = snapshot({ columns: columns([ticket('KAN-1'), { ...ticket('KAN-9'), status: 'backlog' }]) });
+    await open();
+    expect(screen.getByRole('button', { name: /^KAN-9,/ })).toBeTruthy();
+    await settings();
+    await press('Backlog column', 'switch');
+    expect(screen.queryByRole('button', { name: /^KAN-9,/ })).toBeNull();
+  });
+
+  it('take the suggestion and the wish out when turned off', async () => {
+    await open();
+    await settings();
+    await press('Suggest a layout', 'switch');
+    await press('Ask AI for a layout', 'switch');
+    await press('Done');
+    await press('Layouts');
+    expect(screen.queryByText(/^Suggested now/)).toBeNull();
+    expect(screen.getByText('Ask AI for a layout is off in Settings.')).toBeTruthy();
+    expect(api.get.mock.calls.map(([path]) => path)).not.toContain('/api/home/wish');
+  });
+
+  it('keep what the version before stored', async () => {
+    const old = {
+      version: 1,
+      project: 'p1',
+      days: 14,
+      movement: 'calm',
+      layout: 'board-shelf',
+      own: { 'board-shelf': { '16:10': [{ id: 'tokens', size: '2x1', col: 0, row: 0 }] } },
+    };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(old));
+    await open();
+    expect(widgets()).toEqual(['tokens']);
+    expect(loadSettings()).toEqual(old);
+    expect(localStorage.getItem('kb.home.v1.bak')).toBeNull();
+  });
+});
+
+describe('the suggestion', () => {
+  const questions = (n: number) => Array.from({ length: n }, () => ({})) as HomeSnapshot['questions'];
+  const working = (n: number) => columns(Array.from({ length: n }, (_, i) => ticket(`KAN-${i}`, true)));
+
+  it.each([
+    ['more than two questions', snapshot({ questions: questions(3) }), 20, true, 'turn'],
+    ['three tickets being worked on', snapshot({ columns: working(3), questions: questions(2) }), 20, true, 'board'],
+    ['a shared screen', snapshot({ questions: questions(1) }), 10, true, 'picture'],
+    ['the evening', snapshot({ questions: questions(1) }), 19, false, 'picture'],
+    ['nothing waiting', snapshot(), 10, false, 'picture'],
+    ['a question and no rule', snapshot({ questions: questions(1) }), 18, false, undefined],
+  ])('follows %s', (_, board, hour, shared, layout) => {
+    expect(suggestionOf(board, hour, shared)?.layout).toBe(layout);
+  });
+
+  it('compares layouts whatever the order', () => {
+    const a = { id: 'tokens', size: '2x1' as const, col: 0, row: 0 };
+    const b = { id: 'apps', size: '1x1' as const, col: 2, row: 0 };
+    expect(samePlaces([a, b], [b, a])).toBe(true);
+    expect(samePlaces([a], [{ ...a, col: 1 }])).toBe(false);
+  });
+});

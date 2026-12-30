@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,6 +16,14 @@ import { Gallery, type GalleryProps } from './arrange/Gallery';
 import { useArrange, type Arrangement, type Scene } from './arrange/useArrange';
 import { useHands } from './arrange/useHands';
 import { canReadLayout } from './arrange/useStoredPlaces';
+import './layouts/layouts.css';
+import { boxFor, KINDS, placesOf } from './layouts/layouts';
+import { LayoutsButtons } from './layouts/LayoutsButtons';
+import { LayoutsMenu } from './layouts/LayoutsMenu';
+import { Preview } from './layouts/Preview';
+import { suggestionOf } from './layouts/suggest';
+import { useLayouts, useShared } from './layouts/useLayouts';
+import { SettingsPanel } from './settings/SettingsPanel';
 import { HEADER_TAKEN, WidgetsButton } from './arrange/WidgetsButton';
 import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
@@ -24,12 +33,12 @@ import { RestingTeams } from './characters/RestingTeams';
 import { CastContext, useCastLog } from './characters/stage';
 import './home.css';
 import { Header } from './Header';
-import { floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, type Box } from './layout';
+import { designCols, floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, type Box } from './layout';
 import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
 import { placesAsked } from './places';
-import { useHomeSettings, type Movement } from './settings';
+import { ratioKey, useHomeSettings, type HomeSettings, type Movement } from './settings';
 import { Shelf } from './Shelf';
 import './tokens.css';
 import type { HomeColumn, HomeSnapshot, Period } from './types';
@@ -140,10 +149,12 @@ interface LineProps {
   onShowNow: () => void;
   /** Set while the layout could not be stored: stores it. */
   onSave?: () => void;
+  /** Set after "Keep": takes the kept layout back. */
+  onKeptBack?: () => void;
 }
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
-function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow, onSave }: LineProps) {
+function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow, onSave, onKeptBack }: LineProps) {
   // one key for each kind of line: a new one rises while the old one fades
   if (reading.state === 'offline' && reading.since !== null) {
     return <Line key="offline">Not connected since {clock(reading.since)}</Line>;
@@ -167,6 +178,16 @@ function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow
     );
   }
   if (opening) return <Line key="opening">{opening}</Line>;
+  if (onKeptBack) {
+    return (
+      <Line key="kept">
+        Kept as your own layout
+        <button type="button" onClick={onKeptBack}>
+          Put back
+        </button>
+      </Line>
+    );
+  }
   if (otherWaits || !waiting) return null;
   return (
     <Line key="waiting" hold={hold}>
@@ -328,6 +349,8 @@ interface TopRowProps {
   box: Box;
   /** "Widgets" stands at the right, so the row ends before it. */
   offered: boolean;
+  /** "Layouts" and the gear; `null` on the page of asked widgets. */
+  buttons: Omit<Parameters<typeof LayoutsButtons>[0], 'box' | 'layouts'> | null;
   /** There is no project to name, or no board: the chip leaves its place empty. */
   bare: boolean;
   header: Omit<Parameters<typeof Header>[0], 'box'>;
@@ -336,7 +359,7 @@ interface TopRowProps {
 }
 
 /** The project and, in one row with it, what there is to say: a long name pushes the rest along. Then "Widgets". */
-function TopRow({ box, offered, bare, header, lines, onWidgets }: TopRowProps) {
+function TopRow({ box, offered, buttons, bare, header, lines, onWidgets }: TopRowProps) {
   const across = box.right - box.left;
   return (
     <>
@@ -348,6 +371,7 @@ function TopRow({ box, offered, bare, header, lines, onWidgets }: TopRowProps) {
         <Lines {...lines} />
       </div>
       {offered && <WidgetsButton box={box} onOpen={onWidgets} />}
+      {buttons && <LayoutsButtons box={box} layouts={offered} {...buttons} />}
     </>
   );
 }
@@ -373,6 +397,81 @@ function useBoardFacts({ data, columns, box, off, days }: Facts) {
   const period = off && data ? (data.days as Period) : days;
   const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
   return { older, nothing, hidden, period, otherWaits };
+}
+
+/** The project Home shows when it opens, when one was chosen for that. */
+function useStartProject(settings: HomeSettings, change: (c: { project: string }) => void) {
+  const first = useRef(settings.startProject);
+  useEffect(() => {
+    if (first.current) change({ project: first.current });
+  }, [change]);
+}
+
+/** The columns as the settings want them: without Backlog when it is turned off. */
+function useWanted(columns: HomeColumn[], backlog: boolean): HomeColumn[] {
+  return useMemo(() => (backlog ? columns : columns.filter((c) => c.status !== 'backlog')), [columns, backlog]);
+}
+
+interface MenuProps {
+  box: Box;
+  layouts: ReturnType<typeof useLayouts>;
+  arranging: Arrangement;
+  data: HomeSnapshot | null;
+  places: Parameters<typeof Shelf>[0]['places'];
+  now: number;
+  settings: HomeSettings;
+  read: ReturnType<typeof useLayoutRead>;
+}
+
+/** The Layouts menu with what it takes from Home. */
+function Menu({ box, layouts, arranging, data, places, now, settings, read }: MenuProps) {
+  const shared = useShared(true);
+  const suggested = settings.suggest !== false;
+  return (
+    <LayoutsMenu
+      box={box}
+      current={layouts.current}
+      suggestion={suggested ? suggestionOf(data, new Date(now).getHours(), shared) : null}
+      places={places}
+      waiting={data?.questions?.length ?? 0}
+      loading={read.layout === 'loading'}
+      unreadable={read.layout === 'failed'}
+      onRead={read.read}
+      askAi={settings.askAi !== false}
+      onChoose={layouts.choose}
+      onProposal={layouts.propose}
+      onArrange={() => {
+        layouts.close(null);
+        layouts.clear();
+        arranging.enter('arrange');
+      }}
+      onReset={arranging.reset}
+      onClose={() => layouts.close('layouts')}
+    />
+  );
+}
+
+/** The layout Claude proposed, kept or put back. */
+function Proposed({ box, layouts, arranging }: Pick<MenuProps, 'box' | 'layouts' | 'arranging'>) {
+  const { proposal } = layouts;
+  if (!proposal) return null;
+  const done = () => {
+    layouts.clear();
+    document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
+  };
+  return (
+    <Preview
+      box={box}
+      note={proposal.note}
+      onPutBack={done}
+      onKeep={() => {
+        const kept = arranging.keep(proposal.places);
+        done();
+        // what could not be stored is said by the line that offers to try again
+        if (kept.stored) layouts.setKept(kept);
+      }}
+    />
+  );
 }
 
 /** What the gallery covers and what arranging leaves out of reach. */
@@ -415,7 +514,14 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const { project: chosen, days } = settings;
   const reading = useSnapshot({ project: chosen, days, since: away?.since }, status === 'ready', gone);
   const { data, state } = reading;
-  const box = useBox();
+  const windowBox = useBox();
+  const layouts = useLayouts(settings);
+  const { current } = layouts;
+  const defaults = placesOf(current, windowBox.ratio, designCols(windowBox.ratio), data);
+  const stored = settings.own?.[current]?.[ratioKey(windowBox.ratio)];
+  const box = boxFor(windowBox, current, layouts.proposal?.places ?? stored ?? defaults);
+  const { board } = KINDS[current];
+  useStartProject(settings, change);
   const allowed = useStill(forced ?? settings.movement);
   // without a connection the pictures of the last reading stand
   const movement = state === 'offline' ? 'still' : allowed;
@@ -433,8 +539,8 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const showNow = useFocusBoard(held.showNow);
   const appShows = useSyncExternalStore(onStorage, appProject);
   const asked = placesAsked(window.location.search, box.cols, box.ratio === '9x16' ? 4 : 3);
-  const arranging = useArrange({ settings, change, box, snapshot: data, sample: scene });
-  const places = asked ?? arranging.places;
+  const arranging = useArrange({ settings, change, box, snapshot: data, sample: scene, layout: current, defaults });
+  const places = asked ?? layouts.proposal?.places ?? arranging.places;
   const rows = shelfRows(box, rowsAsked(box, places));
   const hands = useHands(box, arranging, asked !== null);
   const layout = useLayoutRead(reading, scene);
@@ -443,9 +549,13 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
   const offered = !noProject && !asked;
-  const covered = outOfReach(mode !== 'closed');
-  const facts = useBoardFacts({ data, columns: held.columns, box, off, days: settings.days });
-  const { older, nothing, hidden, period, otherWaits } = facts;
+  const covered = outOfReach(mode !== 'closed' || layouts.open === 'settings');
+  const columns = useWanted(held.columns, settings.backlog !== false);
+  const facts = useBoardFacts({ data, columns, box, off, days: settings.days });
+  const { older, nothing, period, otherWaits } = facts;
+  // without a board no column is missing from it
+  const hidden = board ? facts.hidden : [];
+  const empty = board && nothing;
 
   return (
     <CastContext.Provider value={cast}>
@@ -456,7 +566,16 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
             <TopRow
               box={box}
               offered={offered}
-              bare={noProject || boardState === 'failed'}
+              buttons={
+                asked
+                  ? null
+                  : {
+                      open: layouts.open === 'layouts',
+                      onLayouts: () => layouts.show('layouts'),
+                      onSettings: () => layouts.show('settings'),
+                    }
+              }
+              bare={noProject || boardState === 'failed' || !board}
               header={{
                 project,
                 projects: data?.projects ?? [],
@@ -477,6 +596,13 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
                 hold: held.handlers,
                 onShowNow: showNow,
                 onSave: mode === 'closed' && arranging.unsaved ? arranging.retry : undefined,
+                onKeptBack: layouts.kept
+                  ? () => {
+                      layouts.kept?.undo();
+                      layouts.clear();
+                      document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
+                    }
+                  : undefined,
               }}
               onWidgets={() => arranging.enter('gallery')}
             />
@@ -484,7 +610,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
         )}
         {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
         <div className={mode === 'arrange' ? 'dimmed' : undefined} {...covered}>
-          {project && nothing && (
+          {project && empty && (
             <Nothing
               box={box}
               days={period}
@@ -495,13 +621,13 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
               onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
             />
           )}
-          {!noProject && !nothing && (
+          {board && !noProject && !empty && (
             <BoardArea
               data={data}
               held={held.handlers}
               ask={ask}
               box={box}
-              columns={held.columns}
+              columns={columns}
               state={boardState}
               rows={rows}
               now={now}
@@ -532,15 +658,31 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
             scene={scene}
           />
         )}
-        {!noProject && !nothing && data && mode !== 'arrange' && (
-          <RestingTeams
+        {board && !noProject && !empty && data && mode !== 'arrange' && (
+          <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
+        )}
+        {layouts.open === 'layouts' && mode === 'closed' && (
+          <Menu
             box={box}
-            snapshot={data}
-            columns={held.columns}
+            layouts={layouts}
+            arranging={arranging}
+            data={data}
             places={places}
-            rows={rows}
-            off={off}
-            ask={ask}
+            now={now}
+            settings={settings}
+            read={layout}
+          />
+        )}
+        <Proposed box={box} layouts={layouts} arranging={arranging} />
+        {layouts.open === 'settings' && (
+          <SettingsPanel
+            settings={settings}
+            change={change}
+            projects={data?.projects ?? []}
+            loading={layout.layout === 'loading'}
+            unreadable={layout.layout === 'failed'}
+            onRead={layout.read}
+            onDone={() => layouts.close('gear')}
           />
         )}
       </main>

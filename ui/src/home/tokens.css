@@ -1,5 +1,17 @@
 /* The names of the design that Home uses, copied from design/detail/tokens.css. Scoped to Home: the app has its own. */
 .desk {
+  --size-30: 30px;
+  --size-50: 50px;
+  --size-133: 133px;
+  --size-148: 148px;
+  --size-220: 220px;
+  --size-560: 560px;
+  --size-568: 568px;
+  --size-700: 700px;
+  --size-720: 720px;
+  --space-30: 30px;
+  --veil: rgba(8, 14, 36, 0.5);
+  --layer-shade: 10;
   --app-blue: #2f6fb0;
   --app-gold: #8a6a0a;
   --app-indigo: #3e489c;
@@ -85,6 +97,7 @@
   --radius-10: 10px;
   --radius-12: 12px;
   --radius-14: 14px;
+  --radius-15: 15px;
   --radius-18: 18px;
   --radius-22: 22px;
   --radius-24: 24px;

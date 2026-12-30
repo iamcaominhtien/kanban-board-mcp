@@ -3,9 +3,19 @@
  * back, and what "Put back" returns to. Every finished step is stored.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { designCols, fits, keyOf, rowsAsked, shelfRows, type Box, type Place, type WidgetSize } from '../layout';
+import {
+  designCols,
+  fits,
+  keyOf,
+  mostRows,
+  rowsAsked,
+  shelfRows,
+  type Box,
+  type Place,
+  type WidgetSize,
+} from '../layout';
 import { defaultPlaces } from '../places';
-import { ratioKey, type HomeSettings } from '../settings';
+import { ratioKey, type HomeSettings, type Layout } from '../settings';
 import type { HomeSnapshot } from '../types';
 import { widgetOf } from '../widgets';
 import { choicesFor, type Choice } from './choices';
@@ -62,6 +72,9 @@ export interface ArrangeOptions {
   snapshot: HomeSnapshot | null;
   /** Set for a page of design states: nothing is read or stored. */
   sample?: Scene;
+  /** The layout on screen, "Board and shelf" without one, and its default places. */
+  layout?: Layout;
+  defaults?: Place[];
 }
 
 /** How a page of design states opens the gallery or arranging. */
@@ -82,7 +95,7 @@ export interface Scene {
 }
 
 /** The squares widgets may stand in: three rows, four on an upright screen, less in a low window. */
-export const gridOf = (box: Box): Grid => ({ cols: box.cols, rows: shelfRows(box, box.ratio === '9x16' ? 4 : 3) });
+export const gridOf = (box: Box): Grid => ({ cols: box.cols, rows: shelfRows(box, mostRows(box)) });
 
 const rowsOf = (box: Box, places: readonly Place[]) => shelfRows(box, rowsAsked(box, places));
 
@@ -118,7 +131,8 @@ const takeOffAt = (places: readonly Place[], index: number): string =>
   places[index] ? `rm:${keyOf(places[index])}` : 'add-widgets';
 
 /** The places shown, what is open, and every step that changes them. */
-export function useArrange({ settings, change, box, snapshot, sample }: ArrangeOptions) {
+export function useArrange(options: ArrangeOptions) {
+  const { settings, change, box, snapshot, sample, layout = 'board-shelf' } = options;
   const ratio = ratioKey(box.ratio);
   const grid = gridOf(box);
   const scene = sample;
@@ -142,8 +156,9 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const store = useStoredPlaces({
     settings,
     change,
+    layout,
     ratio,
-    defaults: scene?.places ?? defaultPlaces(box.ratio, designCols(box.ratio)),
+    defaults: scene?.places ?? options.defaults ?? defaultPlaces(box.ratio, designCols(box.ratio)),
     design: { cols: designCols(box.ratio), rows: grid.rows },
     cols: box.cols,
     onOther,
@@ -151,10 +166,10 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   });
   const { places } = store;
 
-  // another screen ratio has its own places: there is nothing of this one to take back there
-  const lastRatio = useRef(ratio);
-  if (lastRatio.current !== ratio) {
-    lastRatio.current = ratio;
+  // another screen ratio or layout has its own places: there is nothing of this one to take back there
+  const lastRatio = useRef(`${layout} ${ratio}`);
+  if (lastRatio.current !== `${layout} ${ratio}`) {
+    lastRatio.current = `${layout} ${ratio}`;
     history.current = [];
     baseline.current = store.whole;
   }
@@ -330,7 +345,24 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
     return setNote(null);
   };
 
+  /** Stores a layout Claude proposed; returns a way back to what stood before. */
+  const keep = (next: Place[]) => {
+    const before = store.own();
+    const stored = store.save(next);
+    history.current = [];
+    baseline.current = next;
+    return { stored, undo: () => (before ? store.restore(before) : store.forget()) };
+  };
+
+  /** "Reset": the layout on screen gets its first places again. */
+  const reset = () => {
+    history.current = [];
+    return store.forget();
+  };
+
   return {
+    keep,
+    reset,
     mode,
     places,
     unsaved: store.unsaved,

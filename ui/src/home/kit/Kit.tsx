@@ -11,6 +11,7 @@ import '../tokens.css';
 import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
 import { GalleryScene } from './GalleryScene';
+import { LayoutScene } from './LayoutScene';
 import './kit.css';
 import { ANSWERS, NOW, question, STATES, UNFINISHED, type KitState } from './states';
 import { MORE_STATES, UNSTARTED } from './statesMore';
@@ -115,7 +116,9 @@ const BOARD_SAMPLES: readonly KitState[] = (['open_board', 'new_ticket'] as cons
 
 /** The page: a state of the gallery or of arranging is Home itself, everything else the widgets alone. */
 export default function Kit({ only }: { only: string | null }) {
-  return only?.startsWith('gallery.') ? <GalleryScene id={only} /> : <Widgets only={only} />;
+  if (only?.startsWith('gallery.')) return <GalleryScene id={only} />;
+  if (only?.startsWith('layouts.')) return <LayoutScene id={only} />;
+  return <Widgets only={only} />;
 }
 
 /** The widgets, each size and state alone. */

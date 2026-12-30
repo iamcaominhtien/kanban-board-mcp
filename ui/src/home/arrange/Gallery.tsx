@@ -173,7 +173,7 @@ function Unread({ onRead }: { onRead: () => void }) {
   );
 }
 
-const loading = (
+export const loading = (
   <output className="gal-loading">
     <span className="wg-skel" aria-hidden="true">
       <i />

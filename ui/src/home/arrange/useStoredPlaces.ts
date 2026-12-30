@@ -6,11 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Place } from '../layout';
 import { carried, narrowed } from '../places';
-import { loadSettings, SETTINGS_KEY, type HomeSettings, type RatioKey } from '../settings';
+import { loadSettings, SETTINGS_KEY, type HomeSettings, type Layout, type RatioKey } from '../settings';
 import { tidy, type Grid } from './grid';
 
-const storedIn = (settings: HomeSettings, ratio: RatioKey): Place[] | undefined =>
-  settings.own?.['board-shelf']?.[ratio];
+const storedIn = (settings: HomeSettings, layout: Layout, ratio: RatioKey): Place[] | undefined =>
+  settings.own?.[layout]?.[ratio];
 
 const textOf = (places: Place[] | undefined): string => JSON.stringify(places ?? null);
 
@@ -41,11 +41,17 @@ export interface Store {
   save: (places: Place[]) => boolean;
   /** Stores a whole list, to go back to one; `false` when it could not be stored. */
   restore: (whole: Place[]) => boolean;
+  /** What is stored for this layout and ratio; `null` while it has its default places. */
+  own: () => Place[] | null;
+  /** Takes the stored list away, so the default places stand again; `false` when that could not be stored. */
+  forget: () => boolean;
 }
 
 export interface StoreOptions {
   settings: HomeSettings;
   change: (part: Partial<HomeSettings>) => boolean;
+  /** The layout on screen: each keeps its own places. */
+  layout: Layout;
   ratio: RatioKey;
   /** The whole default list of the ratio. */
   defaults: Place[];
@@ -61,7 +67,7 @@ export interface StoreOptions {
 
 /** The places of one ratio and how they are stored. */
 export function useStoredPlaces(options: StoreOptions): Store {
-  const { settings, change, ratio, defaults, design, cols, onOther, sample } = options;
+  const { settings, change, layout, ratio, defaults, design, cols, onOther, sample } = options;
   // what could not be stored, and what a page of states shows instead of the storage; the ref is ahead of the screen
   const [pending, setPending] = useState<Pending>({});
   const held = useRef<Pending>({});
@@ -69,17 +75,19 @@ export function useStoredPlaces(options: StoreOptions): Store {
     held.current = next;
     setPending(next);
   }, []);
-  const stored = sample ? undefined : storedIn(settings, ratio);
+  const stored = sample ? undefined : storedIn(settings, layout, ratio);
   const whole = pending[ratio] ?? tidy(stored ?? defaults);
   const places = narrowed(whole, cols);
 
   /** What the storage held for each ratio when this window last read or wrote it. */
   const seen = useRef<Partial<Record<RatioKey, string>>>({});
-  const shown = useRef<RatioKey>();
-  if (shown.current !== ratio) {
-    shown.current = ratio;
+  const shown = useRef<string>();
+  if (shown.current !== `${layout} ${ratio}`) {
+    // another layout has other places: what was seen of the last one says nothing about it
+    if (shown.current && !shown.current.startsWith(`${layout} `)) seen.current = {};
+    shown.current = `${layout} ${ratio}`;
     // a pending ratio keeps its entry: what another window stored meanwhile is still to be told apart
-    if (!sample && !held.current[ratio]) seen.current[ratio] = textOf(storedIn(loadSettings(), ratio));
+    if (!sample && !held.current[ratio]) seen.current[ratio] = textOf(storedIn(loadSettings(), layout, ratio));
   }
   const other = useRef({ onOther, defaults });
   other.current = { onOther, defaults };
@@ -91,7 +99,7 @@ export function useStoredPlaces(options: StoreOptions): Store {
       const theirs = loadSettings();
       const left = { ...held.current };
       for (const one of new Set([ratio, ...(Object.keys(left) as RatioKey[])])) {
-        const list = storedIn(theirs, one);
+        const list = storedIn(theirs, layout, one);
         if (textOf(list) === seen.current[one]) continue;
         seen.current[one] = textOf(list);
         delete left[one];
@@ -101,7 +109,7 @@ export function useStoredPlaces(options: StoreOptions): Store {
     };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
-  }, [hold, ratio, sample]);
+  }, [hold, layout, ratio, sample]);
 
   /** Writes `lists` over what is stored; those that cannot be written stay pending. */
   const write = useCallback(
@@ -112,18 +120,15 @@ export function useStoredPlaces(options: StoreOptions): Store {
       }
       // from what is stored now, so the layout of another ratio stored by another window stays
       const own = loadSettings().own ?? {};
-      const done = change({
-        layout: 'board-shelf',
-        own: { ...own, 'board-shelf': { ...own['board-shelf'], ...lists } },
-      });
+      const done = change({ own: { ...own, [layout]: { ...own[layout], ...lists } } });
       if (done) {
         const now = loadSettings();
-        for (const one of Object.keys(lists) as RatioKey[]) seen.current[one] = textOf(storedIn(now, one));
+        for (const one of Object.keys(lists) as RatioKey[]) seen.current[one] = textOf(storedIn(now, layout, one));
       }
       hold(done ? {} : lists);
       return done;
     },
-    [change, hold, sample],
+    [change, hold, layout, sample],
   );
 
   const restore = (next: Place[]) => write({ ...held.current, [ratio]: next });
@@ -132,7 +137,22 @@ export function useStoredPlaces(options: StoreOptions): Store {
   const unsaved = !sample && Object.keys(pending).length > 0;
   const onScreen = unsaved && pending[ratio] !== undefined;
 
-  return { places, whole, unsaved, onScreen, save, restore, flush };
+  const own = () => held.current[ratio] ?? storedIn(loadSettings(), layout, ratio) ?? null;
+
+  const forget = () => {
+    const kept = { ...held.current };
+    delete kept[ratio];
+    hold(kept);
+    if (sample) return sample.saves;
+    const all = loadSettings().own ?? {};
+    const ratios = { ...all[layout] };
+    delete ratios[ratio];
+    const done = change({ own: { ...all, [layout]: ratios } });
+    if (done) seen.current[ratio] = textOf(undefined);
+    return done;
+  };
+
+  return { places, whole, unsaved, onScreen, save, restore, flush, own, forget };
 }
 
 /** Whether the stored layout can be read at all. */
