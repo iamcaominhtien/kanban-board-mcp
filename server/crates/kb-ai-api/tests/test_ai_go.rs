@@ -45,7 +45,14 @@ impl Out {
         let cases = b.tickets.iter().map(|key| {
             let wait = if slow.as_ref() == Some(key) { "sleep 45; " } else { "" };
             // in a release named `.._secret` each run also commits a file the board never pushes by itself
-            let extra = if name.ends_with("_secret") { "echo LOCAL=1 > .env; " } else { "" };
+            // and in `.._many_secrets` ten of them, more than the board's sentence names
+            let extra = match name {
+                _ if name.ends_with("_secret") => "echo LOCAL=1 > .env; ",
+                _ if name.ends_with("_many_secrets") => {
+                    "for n in 0 1 2 3 4 5 6 7 8 9; do mkdir -p s$n; echo LOCAL=$n > s$n/.env; done; "
+                }
+                _ => "",
+            };
             format!(
                 "ai/{key}-*) {wait}{extra}echo done > {key}.txt; git add -A -f; \
                  git -c user.email=t@t -c user.name=T commit -qm '{key}' || true\n;;\n"
@@ -188,6 +195,35 @@ async fn test_a_person_who_has_looked_at_held_files_says_they_are_fine() {
     o.ticked().await;
     b.act("go", json!({})).await.assert_status(200);
     assert!(git(&b.repo, &["show", "--name-only", "--format=", "main", "--diff-merges=first-parent"]).contains(".env"));
+}
+
+#[tokio::test]
+async fn test_more_held_files_than_the_sentence_names_are_accepted_as_one_list_that_is_written_down() {
+    let Some(o) = Out::start("go_many_secrets", 1, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || b.state(0).await == "set_aside").await;
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["missing"][0].as_str().is_some_and(|line| line.contains(" and 2 more.")), "{row}");
+    assert_eq!(row["held_files"].as_array().map(Vec::len), Some(10), "{row}");
+
+    let join = format!("/releases/{}/tickets/{}/join", b.key, b.tickets[0]);
+    let body = json!({"accept": true, "reason": "made-up settings"});
+    // a word that cannot be written to the work log does not count
+    let server = &b.f.server;
+    let set = "UPDATE ticket SET work_log = ? WHERE id = ?";
+    common::exec(server, set, &[json!("not a list"), json!(b.tickets[0])]).await;
+    let refused = b.f.c.post(&join, body.clone()).await;
+    assert!(refused.status >= 400, "{}", refused.said());
+    let row = b.view().await["tickets"][0].clone();
+    assert_eq!((&row["accepted"], &row["state"]), (&Value::Null, &json!("set_aside")), "{row}");
+
+    common::exec(server, set, &[json!("[]"), json!(b.tickets[0])]).await;
+    b.f.c.post(&join, body).await.assert_status(200);
+    until(90, async || b.state(0).await == "in").await;
+    let log = o.ticket(&b.tickets[0]).await["work_log"].to_string();
+    for n in 0..10 {
+        assert!(log.contains(&format!("`s{n}/.env`")), "{n}: {log}");
+    }
 }
 
 #[tokio::test]

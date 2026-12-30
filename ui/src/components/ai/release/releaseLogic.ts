@@ -474,12 +474,26 @@ export function stopWords(release: Release): string {
 /** How the board's sentence about files a branch's commits hold begins. */
 const HELD_FILES = 'Commits of this branch hold files that must not be pushed';
 
-/** Whether an accept over these lines is also the person's word that the named files are fine: only when all are named. */
-export const acceptsHeldFiles = (lines: string[]) =>
-  lines.some((line) => line.startsWith(HELD_FILES) && !/ and \d+ more\./.test(line));
+/** How many held files the board's sentence names before it only counts the rest. */
+export const NAMED_FILES = 8;
+
+const heldLines = (lines: string[]) => lines.filter((line) => line.startsWith(HELD_FILES));
+
+/** Whether the board's sentence only counts some of the held files. */
+export const countsMoreFiles = (lines: string[]) => heldLines(lines).some((line) => / and \d+ more\./.test(line));
+
+/**
+ * Whether an accept over these lines is also the person's word that the held files are fine: only when all can be seen,
+ * in the sentence or in `files`.
+ */
+export const acceptsHeldFiles = (lines: string[], files: string[] = []) =>
+  heldLines(lines).length > 0 && (files.length > 0 || !countsMoreFiles(lines));
 
 /** What a window that accepts says when [`acceptsHeldFiles`]. */
-export const ACCEPTING_SAYS_FINE = 'Accepting also says you looked at these files and they are fine to push.';
+export const acceptingSaysFine = (files: string[] = []) => {
+  const which = files.length > NAMED_FILES ? `all ${files.length} files` : 'these files';
+  return `Accepting also says you looked at ${which} and they are fine to push.`;
+};
 
 /** What the window lists that a person accepts a ticket without. */
 export function acceptWithout(t: ReleaseTicket, me: string): string[] {

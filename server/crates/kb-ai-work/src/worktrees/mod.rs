@@ -42,8 +42,7 @@ pub use handover::{
 };
 pub(crate) use handover::{last_run, review_pushes};
 pub(crate) use leftovers::{
-    BOARD_NOTE, Fine, all_named, clear, held_in, in_commits, in_history, looked_at, not_committed, not_said_fine,
-    to_decide,
+    BOARD_NOTE, Fine, clear, held_in, in_commits, in_history, looked_at, not_committed, not_said_fine, to_decide,
 };
 pub(crate) use outputs::{Asked, RUN_ENDED, commit_leftovers, note_board_commit, set_aside};
 pub use outputs::{

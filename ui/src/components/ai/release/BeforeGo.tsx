@@ -220,7 +220,9 @@ function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
         failure={<GoFailed data={data} said={said} onAccept={off ? undefined : () => setAsking(true)} />}
         told={[failureOf(data)?.detail, data.held, said?.text].join('|')}
       />
-      {asking && data.held && <FilesFineWindow said={data.held} onClose={() => setAsking(false)} onAccept={accept} />}
+      {asking && data.held && (
+        <FilesFineWindow said={data.held} files={data.heldFiles} onClose={() => setAsking(false)} onAccept={accept} />
+      )}
     </>
   );
 }

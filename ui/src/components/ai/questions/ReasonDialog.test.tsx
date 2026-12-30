@@ -66,16 +66,19 @@ describe('the window that accepts a ticket into a release', () => {
 
   const accept = (missing: string[]) =>
     render(
-      <ReasonDialog
-        question={question({
-          action: { kind: 'release_ticket', release: 'R-1', version: '5.12', ticket: 'KAN-211', missing },
-        })}
-        option={option('accept', 'Accept anyway', { needsReason: true })}
-        reason=""
-        onReason={vi.fn()}
-        onCancel={vi.fn()}
-        onSend={vi.fn()}
-      />,
+      // the release is not read here: a line that only counts some files then says nothing of them
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+        <ReasonDialog
+          question={question({
+            action: { kind: 'release_ticket', release: 'R-1', version: '5.12', ticket: 'KAN-211', missing },
+          })}
+          option={option('accept', 'Accept anyway', { needsReason: true })}
+          reason=""
+          onReason={vi.fn()}
+          onCancel={vi.fn()}
+          onSend={vi.fn()}
+        />
+      </QueryClientProvider>,
     );
 
   it('says that accepting calls the named files fine', () => {

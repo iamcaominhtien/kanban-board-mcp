@@ -847,21 +847,27 @@ impl<'a> Range<'a> {
         Ok(git(self.repo, &args).await?.stdout)
     }
 
-    /// The blobs the commits give `path`, sorted, each once.
-    async fn blobs(&self, path: &str) -> Result<Vec<String>, Error> {
-        let one = [format!(":(literal){path}")];
-        let log = self.log(&["--raw", "--no-abbrev"], &one).await?;
-        // `:<mode> <mode> <blob> <blob> <letter>\t<path>`; a deletion gives no blob
-        let mut blobs: Vec<String> = log
-            .lines()
-            .filter(|line| line.starts_with(':'))
-            .filter_map(|line| line.split(' ').nth(3))
-            .filter(|blob| blob.bytes().any(|digit| digit != b'0'))
-            .map(str::to_string)
-            .collect();
-        blobs.sort_unstable();
-        blobs.dedup();
-        Ok(blobs)
+    /// The blobs the commits give each of `paths`, sorted, each once.
+    async fn blobs(&self, paths: &[&str]) -> Result<HashMap<String, Vec<String>>, Error> {
+        let mut found: HashMap<String, Vec<String>> = HashMap::new();
+        for some in paths.chunks(AT_ONCE) {
+            let some: Vec<String> = some.iter().map(|path| format!(":(literal){path}")).collect();
+            let log = self.log(&["--raw", "--no-abbrev", "-z"], &some).await?;
+            // `:<mode> <mode> <blob> <blob> <letter>`, then the path; a deletion gives no blob
+            let mut parts = log.split('\0');
+            while let Some(part) = parts.next() {
+                let Some(about) = part.trim_start_matches('\n').strip_prefix(':') else { continue };
+                let (Some(blob), Some(path)) = (about.split(' ').nth(3), parts.next()) else { continue };
+                if blob.bytes().any(|digit| digit != b'0') {
+                    found.entry(path.to_string()).or_default().push(blob.to_string());
+                }
+            }
+        }
+        for blobs in found.values_mut() {
+            blobs.sort_unstable();
+            blobs.dedup();
+        }
+        Ok(found)
     }
 
     /// Of `files`, those a commit added a secret to.
@@ -931,11 +937,9 @@ pub(crate) async fn looked_at(
     held: &[(String, Held)],
 ) -> Result<Vec<Fine>, Error> {
     let range = Range::of(repo, head, not).await?;
-    let mut fine = Vec::with_capacity(held.len());
-    for (path, _) in held {
-        fine.push(Fine { path: path.clone(), blobs: range.blobs(path).await? });
-    }
-    Ok(fine)
+    let paths: Vec<&str> = held.iter().map(|(path, _)| path.as_str()).collect();
+    let mut blobs = range.blobs(&paths).await?;
+    Ok(paths.iter().map(|path| Fine { path: (*path).into(), blobs: blobs.remove(*path).unwrap_or_default() }).collect())
 }
 
 /// `found` of [`in_history`] without the files a person said are fine, for as long as the commits give them nothing
@@ -956,12 +960,6 @@ pub(crate) async fn not_said_fine(
         !one.blobs.is_empty() && one.blobs.iter().all(|blob| said.contains(blob))
     };
     Ok(found.into_iter().zip(now).filter(|(_, now)| !covered(now)).map(|(held, _)| held).collect())
-}
-
-/// Whether the sentence of [`in_commits`] names every one of `held`: nobody says of a file they were not shown that it
-/// is fine.
-pub(crate) fn all_named(held: &[(String, Held)]) -> bool {
-    held.len() <= MOST_NAMED
 }
 
 /// The files of `held` as a part of a sentence, the worst first.

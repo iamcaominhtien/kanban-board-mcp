@@ -327,6 +327,7 @@ async fn ticket_view(
     seen: Option<&driving::Seen>,
 ) -> Result<Value, DbErr> {
     let note = note_of(row);
+    let held_files: Vec<String> = super::joining::shown_and_held(&note).into_iter().map(|one| one.path).collect();
     let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
     let mut now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
     if now.run_id.is_none()
@@ -346,6 +347,8 @@ async fn ticket_view(
         "attempts": row.attempts,
         "reason": reason,
         "missing": note.missing,
+        // every file the row names as holding the ticket back, also those its sentence only counts
+        "held_files": held_files,
         "files": note.files,
         // the word of a person that waits until the ticket can join
         "accepted": note.accept.map(|accept| json!({"by": accept.by, "text": accept.reason})),

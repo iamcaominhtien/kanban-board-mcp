@@ -4,15 +4,8 @@ import { useOpenReleases } from '../../../api/aiReleases';
 import type { Ticket } from '../../../types';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import { openSettingsAt } from '../../aiteam/settingsLink';
-import {
-  ACCEPTING_SAYS_FINE,
-  acceptWithout,
-  acceptsHeldFiles,
-  closeWords,
-  findTickets,
-  REASON_FIRST,
-  stopWords,
-} from './releaseLogic';
+import { acceptWithout, acceptsHeldFiles, closeWords, findTickets, REASON_FIRST, stopWords } from './releaseLogic';
+import { AcceptingFiles } from './HeldFiles';
 import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
 
 /** What every window gets. Its action answers with why it failed, or null when it worked. */
@@ -130,7 +123,7 @@ export function AcceptWindow({
   const { busy, problem, go } = useSend(() => onAccept(reason.trim()));
   const why = reason.trim() ? null : REASON_FIRST;
   // a ticket that is still checked misses nothing yet, but for files that an earlier accept was refused over
-  const checking = ticket.state === 'checking' && !acceptsHeldFiles(acceptWithout(ticket, me));
+  const checking = ticket.state === 'checking' && !acceptsHeldFiles(acceptWithout(ticket, me), ticket.heldFiles);
   const without = checking ? [] : acceptWithout(ticket, me);
   return (
     <Dialog
@@ -157,7 +150,7 @@ export function AcceptWindow({
       ) : (
         <p>It joins release {release.version} without waiting for its checks.</p>
       )}
-      {acceptsHeldFiles(without) && <p>{ACCEPTING_SAYS_FINE}</p>}
+      {acceptsHeldFiles(without, ticket.heldFiles) && <AcceptingFiles files={ticket.heldFiles} />}
       <label className="rl-label">
         <span>Why is it good enough?</span>
         <textarea
@@ -177,9 +170,10 @@ export function AcceptWindow({
 /** "Accept anyway" on a Go that was held back for its files: a person says that they are fine. */
 export function FilesFineWindow({
   said,
+  files,
   onClose,
   onAccept,
-}: Readonly<{ said: string; onClose: () => void; onAccept: () => void }>) {
+}: Readonly<{ said: string; files?: string[]; onClose: () => void; onAccept: () => void }>) {
   return (
     <Dialog
       title="Accept these files anyway?"
@@ -196,7 +190,7 @@ export function FilesFineWindow({
       }
     >
       <p>{said}</p>
-      <p>{ACCEPTING_SAYS_FINE}</p>
+      <AcceptingFiles files={files} />
     </Dialog>
   );
 }

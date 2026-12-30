@@ -175,12 +175,10 @@ async fn nothing_to_keep_out(
         return Ok(());
     }
     let said = crate::worktrees::in_commits(&found);
-    // nobody can call a file fine that the sentence does not name
-    if crate::worktrees::all_named(&found) {
-        let files = crate::worktrees::looked_at(&repo, head, &not, &found).await.map_err(last_look::other)?;
-        let held = HeldBack { said: said.clone(), files };
-        last_look::change(&release.ticket_id, |look| look.held = Some(held)).await?;
-    }
+    // every one of them, also those the sentence only counts: the page lists them where they are accepted
+    let files = crate::worktrees::looked_at(&repo, head, &not, &found).await.map_err(last_look::other)?;
+    let held = HeldBack { said: said.clone(), files };
+    last_look::change(&release.ticket_id, |look| look.held = Some(held)).await?;
     Err(Error::Refused(format!(
         "Not sent. {said} Or close this release and make a new one: each of its tickets is then asked to do that."
     )))
@@ -200,13 +198,13 @@ pub async fn files_fine(key: &str, by: &str) -> Result<(), Error> {
     let Some(held) = last_look::of(&release).held.filter(|_| ready) else {
         return Err(Error::Refused("Press Go first: it names the files that hold the release back.".into()));
     };
-    let paths: Vec<String> = held.files.iter().map(|one| format!("`{}`", one.path)).collect();
+    // written down first: a word that cannot be traced does not count
+    joining::note_who_called_fine(&release.ticket_id, by, &held.files).await?;
     last_look::change(key, |look| {
         look.fine.extend(held.files);
         look.held = None;
     })
-    .await?;
-    joining::note_who_called_fine(&release.ticket_id, by, &paths.join(", ")).await
+    .await
 }
 
 /// Notes what went out: the commit `head` the list had ticked. When the release moved on while it was sent, it does

@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kb_board::tickets::releases as board;
-use kb_board::tickets::{NewWorkLog, add_work_log};
+use kb_board::tickets::{MAX_WORK_LOG_NOTE, NewWorkLog, add_work_log};
 use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
 use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -576,25 +576,58 @@ pub async fn accept(key: &str, ticket_id: &str, by: &str, reason: &str) -> Resul
     ask_to_join(key, ticket_id, by, Some(reason)).await.map(|_| ())
 }
 
-/// Writes on a ticket who said that the files `paths` are fine: in its Activity and in its work log.
-pub(super) async fn note_who_called_fine(ticket_id: &str, by: &str, paths: &str) -> Result<(), Error> {
+/// Writes on a ticket who said that `files` are fine: in its work log, every file by name, and in its Activity.
+pub(super) async fn note_who_called_fine(ticket_id: &str, by: &str, files: &[worktrees::Fine]) -> Result<(), Error> {
     let other = |e: kb_board::tickets::Error| Error::Other(e.to_string());
+    for paths in in_entries(files) {
+        let note = format!("{by} looked at {paths} and said they are fine to push.");
+        let entry = NewWorkLog {
+            author: by,
+            role: "Other",
+            note: &note,
+            kind: "resolved",
+            pinned: false,
+            attachments: None,
+            linked_branch: None,
+            linked_test_case: None,
+        };
+        add_work_log(&database::session(), ticket_id, entry).await.map_err(other)?;
+    }
     let field = format!("Held files, fine by {by}");
-    kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", paths)
+    let said = in_entries(files).join(", ");
+    kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", &said)
         .await
-        .map_err(other)?;
-    let note = format!("{by} looked at {paths} and said they are fine to push.");
-    let entry = NewWorkLog {
-        author: by,
-        role: "Other",
-        note: &note,
-        kind: "resolved",
-        pinned: false,
-        attachments: None,
-        linked_branch: None,
-        linked_test_case: None,
-    };
-    add_work_log(&database::session(), ticket_id, entry).await.map_err(other)?;
+        .map_err(other)
+}
+
+/// The paths of `files` as one or more lists, each short enough for a work log entry.
+fn in_entries(files: &[worktrees::Fine]) -> Vec<String> {
+    // room for the sentence and the name of the person around the list
+    const MOST: usize = MAX_WORK_LOG_NOTE - 500;
+    let mut entries: Vec<String> = Vec::new();
+    for one in files {
+        let path = format!("`{}`", one.path);
+        match entries.last_mut() {
+            Some(last) if last.len() + 2 + path.len() <= MOST => {
+                last.push_str(", ");
+                last.push_str(&path);
+            }
+            _ => entries.push(path),
+        }
+    }
+    entries
+}
+
+/// Refuses while a run of the ticket is at work or waits: a person's word is for the code as it is, not for what a
+/// run still writes.
+async fn no_run(session: &Session, ticket_id: &str) -> Result<(), Error> {
+    let runs = active_runs(session, ticket_id).await?;
+    if runs.iter().any(|run| run.state != "queued") {
+        return refuse("A run is at work on this ticket. Accept it when the run has ended, or stop the run first.");
+    }
+    if !runs.is_empty() {
+        return refuse("A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.");
+    }
     Ok(())
 }
 
@@ -633,16 +666,7 @@ async fn ask_to_join(
             return refuse(format!("{ticket_id} is not in release {}.", release.version));
         };
         next_ticket(now, TicketEvent::Accepted).map_err(refused)?;
-        // the word is for the code as it is, not for what a run still writes
-        let runs = active_runs(&change.session, ticket_id).await?;
-        if runs.iter().any(|run| run.state != "queued") {
-            return refuse("A run is at work on this ticket. Accept it when the run has ended, or stop the run first.");
-        }
-        if !runs.is_empty() {
-            return refuse(
-                "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
-            );
-        }
+        no_run(&change.session, ticket_id).await?;
         let fine = shown_and_held(&note_of(&row));
         let accept = Accept {
             by: by.to_string(),
@@ -650,15 +674,18 @@ async fn ask_to_join(
             given: kb_base::time::now_iso(),
             at: None,
         };
-        let paths: Vec<String> = fine.iter().map(|one| format!("`{}`", one.path)).collect();
+        // written down before it counts; the log is its own transaction, so this one is given up and opened anew
+        if !fine.is_empty() {
+            drop(change);
+            note_who_called_fine(ticket_id, by, &fine).await?;
+            change = Change::open(key).await?;
+            no_run(&change.session, ticket_id).await?;
+        }
         change.note(ticket_id, true, |note| {
             note.accept = Some(accept);
             note.fine.extend(fine);
         })?;
         change.save().await?;
-        if !paths.is_empty() {
-            note_who_called_fine(ticket_id, by, &paths.join(", ")).await?;
-        }
         // what they would say does not matter any more
         checks::stop_all(ticket_id, by).await?;
     }
@@ -673,7 +700,7 @@ async fn ask_to_join(
 /// The files that the row has named as holding the ticket back, as they were when it did, so that the accept of a
 /// person is their word for these. None while the row does not show them: the try then does, and the next accept is for
 /// them.
-fn shown_and_held(note: &Note) -> Vec<worktrees::Fine> {
+pub(super) fn shown_and_held(note: &Note) -> Vec<worktrees::Fine> {
     let Some(named) = &note.named else { return Vec::new() };
     let shows = |line: &String| line.contains(&named.said);
     if note.missing.iter().chain([&note.text]).any(shows) { named.files.clone() } else { Vec::new() }
@@ -916,13 +943,11 @@ impl Try {
             return Ok(());
         }
         let said = worktrees::in_commits(&found);
-        if worktrees::all_named(&found) {
-            let files = worktrees::looked_at(&self.tree.repo, head, &not, &found).await?;
-            let named = HeldBack { said: said.clone(), files };
-            let mut change = Change::open(&self.release.ticket_id).await?;
-            change.note(&self.ticket.id, false, |note| note.named = Some(named))?;
-            change.save().await?;
-        }
+        let files = worktrees::looked_at(&self.tree.repo, head, &not, &found).await?;
+        let named = HeldBack { said: said.clone(), files };
+        let mut change = Change::open(&self.release.ticket_id).await?;
+        change.note(&self.ticket.id, false, |note| note.named = Some(named))?;
+        change.save().await?;
         self.send_back(said)
     }
 
@@ -1293,6 +1318,15 @@ fn in_the_way<T>(seen: Result<T, String>) -> Result<T, Stop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_list_of_files_is_written_in_several_entries_and_none_is_left_out() {
+        let file = |at: usize| worktrees::Fine { path: format!("dist/{}/{at}.js", "x".repeat(90)), blobs: Vec::new() };
+        let files: Vec<worktrees::Fine> = (0..500).map(file).collect();
+        let entries = in_entries(&files);
+        assert!(entries.len() > 1 && entries.iter().all(|one| one.chars().count() < MAX_WORK_LOG_NOTE - 400));
+        assert_eq!(entries.join(", ").matches(".js`").count(), 500);
+    }
 
     #[test]
     fn an_accept_is_the_word_only_for_the_files_the_row_shows() {

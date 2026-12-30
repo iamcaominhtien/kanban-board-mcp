@@ -1313,6 +1313,12 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
         "after_pass": after,
         "failed": look.failed,
         "held": look.held.as_ref().filter(|_| seen.state == ReleaseState::Ready).map(|held| &held.said),
+        "held_files": look
+            .held
+            .iter()
+            .filter(|_| seen.state == ReleaseState::Ready)
+            .flat_map(|held| held.files.iter().map(|one| &one.path))
+            .collect::<Vec<_>>(),
         "closed_pr": look.closed_pr.filter(|_| seen.state == ReleaseState::Ready),
         "ci": if seen.state == ReleaseState::HandedOver { look.ci.clone() } else { Vec::new() },
         "sent": look.sent.as_ref().filter(|_| done),

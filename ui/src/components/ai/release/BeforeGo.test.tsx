@@ -628,6 +628,17 @@ describe('the words of "Not yet"', () => {
 describe('a Go that is held back for its files', () => {
   const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login).';
 
+  it('lists every file in the window when the line only counts some', async () => {
+    const heldFiles = Array.from({ length: 10 }, (_, n) => `s${n}/.env`);
+    show(ready({ held: `${held.slice(0, -1)} and 2 more.`, heldFiles }));
+    await shows('and 2 more.');
+    press('Accept anyway');
+    const window = screen.getByRole('dialog', { name: 'Accept these files anyway?' }).textContent;
+    expect(window).toContain('See all 10 files');
+    expect(window).toContain('s9/.env');
+    expect(window).toContain('you looked at all 10 files and they are fine to push.');
+  });
+
   it('names them by the Go button, and a person accepts them in a window that says what that means', async () => {
     show(ready({ held }));
     await shows(`Not sent. ${held}`);

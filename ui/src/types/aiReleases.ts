@@ -54,6 +54,8 @@ export interface ReleaseTicket {
   reason: TicketReason | null;
   /** What was missing when it was sent back. */
   missing: string[];
+  /** Every file the row names as holding the ticket back, also those its sentence only counts. */
+  heldFiles?: string[];
   /** The files both branches change. */
   files: string[];
   /** The word of a person that takes it as it is, until it has joined. */
@@ -315,6 +317,8 @@ export interface BeforeGo {
   failed: GoFailure | null;
   /** The files the last Go was held back for, in the board's sentence, while a person can accept them. */
   held?: string | null;
+  /** Every one of those files. */
+  heldFiles?: string[];
   /** The pull request that was closed without a merge. */
   closedPr: number | null;
   /** The names of the checks that fail on the pull request. */

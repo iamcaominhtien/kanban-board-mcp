@@ -1289,6 +1289,16 @@ describe('release.ask', () => {
     await shows('Set aside');
     fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
     expect(dialog('Accept KAN-207 anyway?').textContent).not.toContain(fine);
+    cleanup();
+    // unless the row brings them all
+    const heldFiles = Array.from({ length: 11 }, (_, n) => `s${n}/.env`);
+    show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: [many], heldFiles }));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?').textContent;
+    expect(window).toContain('See all 11 files');
+    expect(window).toContain('s10/.env');
+    expect(window).toContain('you looked at all 11 files and they are fine to push.');
   });
 
   it('accept of a ticket still checked after a refusal over held files: the window names them', async () => {

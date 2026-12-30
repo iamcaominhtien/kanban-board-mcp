@@ -550,6 +550,41 @@ describe('the question of the board', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('over more held files than its line names: the window lists them all from the release', async () => {
+    const line =
+      'Commits of this branch hold files that must not be pushed: `s0/.env` (a secret or a login) and 8 more.';
+    const files = Array.from({ length: 9 }, (_, n) => `s${n}/.env`);
+    const asked = boards();
+    await open({ ...asked, action: { ...asked.action, missing: [line] } });
+    http.get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.startsWith('/releases/') ? { tickets: [{ key: 'KAN-211', heldFiles: files }] } : rows,
+      }),
+    );
+    fireEvent.click(button(/Accept anyway/));
+    const dialog = screen.getByRole('dialog', { name: 'Accept KAN-211 anyway?' });
+    await waitFor(() => expect(dialog.textContent).toContain('See all 9 files'));
+    expect(dialog.textContent).toContain('s8/.env');
+    expect(dialog.textContent).toContain('you looked at all 9 files and they are fine to push.');
+  });
+
+  it('accepts nothing before the list of the held files is here', async () => {
+    const line =
+      'Commits of this branch hold files that must not be pushed: `s0/.env` (a secret or a login) and 8 more.';
+    const asked = boards();
+    await open({ ...asked, action: { ...asked.action, missing: [line] } });
+    // the release does not answer
+    http.get.mockImplementation((url: string) =>
+      url.startsWith('/releases/') ? new Promise(() => undefined) : Promise.resolve({ data: rows }),
+    );
+    fireEvent.click(button(/Accept anyway/));
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('The list of held files is not here yet.');
+    fireEvent.click(dialog.querySelector('button:last-child') as HTMLButtonElement);
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
   it('asks for a reason before it sends, and keeps the reason after Cancel', async () => {
     await open(boards());
     fireEvent.click(button(/Accept anyway/));
