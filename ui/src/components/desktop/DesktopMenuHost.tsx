@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAssist } from '../assist/AssistContext';
 import { useToast } from '../Toast';
 import type { HomeAction } from '../../home/actions';
+import { DesktopQuestion } from '../../home/desktop/DesktopQuestion';
 import { emitAppCommand, useAppCommand, type AppCommand } from '../../utils/appCommands';
 import { AboutWindow, KeyboardShortcutsWindow, ReportIssueWindow, WhatsNewWindow } from './DesktopWindows';
 
@@ -44,6 +45,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
   const toast = useToast();
   const assist = useAssist();
   const [open, setOpen] = useState<Window | null>(null);
+  // the page shown before Home goes behind the desktop for the first time (View › Home on the desktop)
+  const [first, setFirst] = useState<'closed' | 'asking' | 'turning'>('closed');
   const latest = useRef({ view, onSettings, onNewTicket, onHome, onView, toast });
   latest.current = { view, onSettings, onNewTicket, onHome, onView, toast };
 
@@ -79,6 +82,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
             },
           });
         }
+        case 'home-desktop-first':
+          return setFirst('asking');
         default: {
           const key = String(msg.command);
           if (WINDOWS.includes(key as Window)) return setOpen(key as Window);
@@ -101,10 +106,17 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
     if (assist && !assist.open) assist.toggle();
   });
 
-  if (!api || !open) return null;
+  if (!api || (!open && first === 'closed')) return null;
   const close = () => setOpen(null);
+  const turnOn = () => {
+    setFirst('turning');
+    void api.homeDesktop?.set({ on: true }).finally(() => setFirst('closed'));
+  };
   return (
     <>
+      {first !== 'closed' && (
+        <DesktopQuestion saved busy={first === 'turning'} onYes={turnOn} onNo={() => setFirst('closed')} />
+      )}
       {open === 'shortcuts' && <KeyboardShortcutsWindow onClose={close} />}
       {open === 'whats-new' && <WhatsNewWindow onClose={close} />}
       {open === 'report-issue' && <ReportIssueWindow onClose={close} />}

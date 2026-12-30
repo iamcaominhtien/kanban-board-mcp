@@ -1,0 +1,11 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Id": "com.kanbanboard.home",
+    "Name": "Kanban Board Home",
+    "Description": "Home of Kanban Board, behind your desktop icons",
+    "License": "MIT"
+  },
+  "X-Plasma-API": "declarativeappletscript",
+  "X-Plasma-MainScript": "ui/main.qml"
+}

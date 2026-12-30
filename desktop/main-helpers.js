@@ -580,8 +580,10 @@ function isAppUrl(url, appUrl) {
  * The page holds its unload while words typed in it are not saved, and Electron then keeps the window open without a
  * word. Asks instead: "Leave" lets it close, "Stay" (also Escape) keeps it and the words.
  */
-function askBeforeLosingDrafts(dialog, win) {
+function askBeforeLosingDrafts(dialog, win, onStay) {
   return (event) => {
+    // a window hidden behind the desktop cannot ask anything
+    if (win.isVisible?.() === false) win.show();
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: ['Stay', 'Leave'],
@@ -592,6 +594,7 @@ function askBeforeLosingDrafts(dialog, win) {
     });
     // cancelling this event overrides the page's hold
     if (choice === 1) event.preventDefault();
+    else onStay?.();
   };
 }
 

@@ -67,6 +67,19 @@ interface Window {
     homeAction?: (action: AppCommandMessage) => void;
     /** The app's page listens for commands now: one that waited for the window is sent. Desktop only. */
     appCommandsReady?: () => void;
+    /** What the system says about the moment, for Home. Desktop only. */
+    getHomeState?: () => Promise<import('../home/desktop/view').SystemState>;
+    onHomeState?: (callback: (state: import('../home/desktop/view').SystemState) => void) => () => void;
+    /** Home on the desktop: the switch and the windows behind the icons. Desktop only. */
+    homeDesktop?: {
+      get: () => Promise<import('../home/desktop/view').DesktopView>;
+      set: (
+        change: Partial<import('../home/desktop/view').DesktopView>,
+      ) => Promise<import('../home/desktop/view').DesktopView>;
+      onChange: (callback: (view: import('../home/desktop/view').DesktopView) => void) => () => void;
+      resume: () => void;
+      acknowledge: () => void;
+    };
     /** The window's zoom (View › Zoom In). Desktop only. */
     getZoomFactor?: () => number;
     /** Versions and system facts, for About and Report an Issue. */

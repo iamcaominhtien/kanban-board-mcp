@@ -7,10 +7,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { client } from '../api/client';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { Answers } from './characters/answers';
+import type { Pace } from './desktop/view';
 import type { HomeSnapshot, Period } from './types';
 
 /** How often the page asks when no event says anything changed. */
 export const POLL_MS = 5000;
+/** How often Home asks while windows cover it behind the desktop. */
+export const SLOW_MS = 60_000;
 /** A server that does not answer in this time is not there. */
 const TIMEOUT_MS = 4000;
 /** A burst of events asks once. */
@@ -89,14 +92,16 @@ function onEvents(onEvent: () => void): () => void {
 }
 
 /**
- * Asks one question again and again until stopped.
+ * Asks one question once, then again and again until stopped.
  * @param question - The project and the period.
  * @param set - Takes what is now to show.
  * @param gone - Called when the asked project is not there any more.
  * @param answers - Told of each answer that changed nothing.
- * @returns `ask` reads again at once, forgetting the last answer's tag; `stop` ends it.
+ * @param pace - How often to ask now: as always, once a minute, or not at all.
+ * @returns `ask` reads again at once, forgetting the last answer's tag; `wake` reads if the pace allows it; `stop`
+ *   ends it.
  */
-function watch({ project, days, since }: Question, set: Show, gone: () => void, answers: Answers) {
+function watch({ project, days, since }: Question, set: Show, gone: () => void, answers: Answers, pace: () => Pace) {
   let live = true;
   let running = false;
   let again = false;
@@ -137,6 +142,13 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
     }
   }
 
+  let asked = 0;
+  /** Whether it is time to ask: never while resting, once a minute while slow. */
+  const due = () => {
+    const now = pace();
+    return now === 'live' || (now === 'slow' && Date.now() - asked >= SLOW_MS);
+  };
+
   async function read() {
     if (!live || document.visibilityState === 'hidden') return;
     if (running) {
@@ -146,6 +158,7 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
     running = true;
     do {
       again = false;
+      asked = Date.now();
       await once();
     } while (again && live);
     running = false;
@@ -153,11 +166,13 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
 
   const soon = () => {
     clearTimeout(burst);
-    burst = setTimeout(() => void read(), BURST_MS);
+    burst = setTimeout(() => due() && void read(), BURST_MS);
   };
   const seen = () => void read();
+  const tick = () => due() && void read();
   document.addEventListener('visibilitychange', seen);
-  const poll = setInterval(seen, POLL_MS);
+  const poll = setInterval(tick, POLL_MS);
+  // also at rest: a page opened while Home is paused (a screen just plugged in) still shows the board
   void read();
   const stopEvents = onEvents(soon);
 
@@ -166,6 +181,7 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
       etag = '';
       void read();
     },
+    wake: seen,
     stop: () => {
       live = false;
       clearInterval(poll);
@@ -181,20 +197,43 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
  * @param question - The project (`null`: the server picks) and the period.
  * @param ready - False while the desktop app is still starting its server.
  * @param onGone - Called when the asked project is not there any more.
+ * @param pace - `slow` while windows cover Home behind the desktop, `rest` while locked or paused.
  */
-export function useSnapshot({ project, days, since }: Question, ready: boolean, onGone: () => void): Reading {
+export function useSnapshot(
+  { project, days, since }: Question,
+  ready: boolean,
+  onGone: () => void,
+  pace: Pace = 'live',
+): Reading {
   const [reading, setReading] = useState<Shown>({ data: null, state: 'loading', since: null });
   const ask = useRef<() => void>(() => undefined);
   const gone = useRef(onGone);
   gone.current = onGone;
   const [answers] = useState(() => new Answers());
+  const paceNow = useRef(pace);
+  paceNow.current = pace;
+  const wake = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!ready) return undefined;
-    const watching = watch({ project, days, since }, setReading, () => gone.current(), answers);
+    const watching = watch(
+      { project, days, since },
+      setReading,
+      () => gone.current(),
+      answers,
+      () => paceNow.current,
+    );
     ask.current = watching.ask;
+    wake.current = watching.wake;
     return watching.stop;
   }, [project, days, since, ready, answers]);
+
+  // shown again, or unlocked: the present state at once
+  const before = useRef(pace);
+  useEffect(() => {
+    if (pace === 'live' && before.current !== 'live') wake.current();
+    before.current = pace;
+  }, [pace]);
 
   const retry = useCallback(() => {
     setReading((r) => (r.state === 'failed' ? { ...r, state: 'loading' } : r));
