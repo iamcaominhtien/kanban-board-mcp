@@ -74,6 +74,7 @@ const CARE = {
   checkedAt: '2026-10-13T08:00:00Z',
   entries: 5,
   nextAt: '2026-10-14T08:00:00Z',
+  failedAt: null,
   broken: null,
   keep: {
     days: null,

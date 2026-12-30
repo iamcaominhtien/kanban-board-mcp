@@ -28,6 +28,8 @@ interface Props {
 interface Said {
   text: string;
   bad?: boolean;
+  /** A choice of this person was kept. */
+  saved?: boolean;
 }
 
 function useSaid() {
@@ -63,7 +65,8 @@ export function useChoice(keep: Keep, actions: KeepActions) {
     setSaid(null);
     try {
       await actions.keep(days, wouldEmpty);
-      setSaid({ text: longer ? 'Saved. What is emptied already does not come back.' : 'Saved.' });
+      const text = longer ? 'Saved. What is emptied already does not come back.' : 'Saved.';
+      setSaid({ text, saved: true });
     } catch (error) {
       // the number that was agreed to is not the number any more: the question comes again, with the new one
       if (isAxiosError(error) && error.response?.status === 409) await ask(days);
@@ -98,6 +101,23 @@ export function useChoice(keep: Keep, actions: KeepActions) {
   return { asked, busy, said, setSaid, choose, yes, no: () => setAsked(null) };
 }
 
+/**
+ * Where the focus goes as the design's states say: to the button of a number just picked or to "Try again", and to the
+ * list of days once a choice is kept.
+ */
+export function useKeepFocus<T extends HTMLElement>(keep: Keep, said: Said | null, picked: number | null) {
+  const box = useRef<T>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (picked !== null) primary.current?.focus();
+  }, [picked]);
+  useEffect(() => {
+    if (said?.bad) primary.current?.focus();
+    if (said?.saved) box.current?.querySelector<HTMLButtonElement>('.lg-pick > button')?.focus();
+  }, [said, keep.days]);
+  return { box, primary };
+}
+
 /** Why the buttons of the days do nothing, or nothing. */
 export function whyOff(care: LogCare, offline: boolean): string {
   if (offline) return 'Not connected';
@@ -107,8 +127,9 @@ export function whyOff(care: LogCare, offline: boolean): string {
 /** What a choice came to. */
 export function SaidLine({ said }: Readonly<{ said: Said | null }>) {
   if (!said) return null;
+  if (!said.bad) return <output className="lg-small lg-strong lg-said">{said.text}</output>;
   return (
-    <p className="lg-small lg-strong" role={said.bad ? 'alert' : 'status'}>
+    <p className="lg-small lg-strong" role="alert">
       {said.text}
     </p>
   );
@@ -136,12 +157,13 @@ export function LogKeep({ care, offline, actions }: Readonly<Props>) {
   const [picked, setPicked] = useState<number | null>(null);
   useTheirChange(keep, you, choice.busy, choice.setSaid);
   const off = whyOff(care, offline);
+  const { box, primary } = useKeepFocus<HTMLElement>(keep, choice.said, picked);
   const question = <Question keep={keep} choice={choice} />;
   if (keep.days === null) {
     const days = picked ?? keep.suggested;
     const label = choice.said?.bad ? 'Try again' : `Empty after ${days} days`;
     return (
-      <section className="lg-care-card is-plan" data-testid="log-keep">
+      <section className="lg-care-card is-plan" data-testid="log-keep" ref={box}>
         <h2 className="lg-h2">Nothing is deleted. Keep for {days} days?</h2>
         <p>
           If you say yes, the text of an entry of this project is emptied for good after {days} days. Who, what and when
@@ -151,6 +173,7 @@ export function LogKeep({ care, offline, actions }: Readonly<Props>) {
         <div className="lg-row">
           <button
             type="button"
+            ref={primary}
             className="lg-btn lg-primary"
             aria-disabled={!!off || choice.busy}
             title={off || undefined}
@@ -168,7 +191,7 @@ export function LogKeep({ care, offline, actions }: Readonly<Props>) {
   }
   const words = keptWords(keep, you);
   return (
-    <section className="lg-care" data-testid="log-keep">
+    <section className="lg-care" data-testid="log-keep" ref={box}>
       <h2 className="lg-h2">{words.title}</h2>
       <p>{words.body}</p>
       <SaidLine said={choice.said} />

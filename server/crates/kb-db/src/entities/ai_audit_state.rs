@@ -3,8 +3,11 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// The id of the only row.
+/// The id of the row about the chain.
 pub const ROW_ID: &str = "1";
+/// The id of a second row that holds only `removed`. A deleted project rewrites it; no entry does, so the list may grow
+/// without slowing the writers down.
+pub const REMOVED_ID: &str = "removed";
 
 /// Where the chain ends, where its check starts and what the last check found.
 ///
@@ -22,10 +25,12 @@ pub struct Model {
     /// The `seq` and the hash of the last entry the check found right: the daily check goes on from here.
     pub good_seq: i32,
     pub good_hash: String,
-    /// never | running | ok | broken | failed
+    /// never | ok | broken
     pub state: String,
     pub checked_at: Option<String>,
     pub checked_entries: Option<i32>,
+    /// When the last check could not be finished; `state`, `checked_at` and `broken` stay as the one before left them.
+    pub failed_at: Option<String>,
     /// JSON: the first wrong place (`seq`, `at`, `project_id`, `fault`).
     pub broken: Option<String>,
     /// The wrong place the admins were told of, so that it is told once.
@@ -35,7 +40,8 @@ pub struct Model {
     /// The day of the server's clock whose daily check, and whose nightly emptying, a process has taken.
     pub check_day: Option<String>,
     pub empty_day: Option<String>,
-    /// JSON: `[first, last, hash of the last]` for each run of entries that went with a deleted project.
+    /// JSON: `[first, last, hash of the last]` for each run of entries that went with a deleted project, in order and
+    /// none next to another (row [`REMOVED_ID`] only).
     pub removed: String,
 }
 
@@ -43,6 +49,27 @@ pub struct Model {
 pub enum Relation {}
 
 impl ActiveModelBehavior for ActiveModel {}
+
+/// A run of entries that went with deleted projects: its first and last number and the hash of the last.
+pub type Removed = (i32, i32, String);
+
+/// The runs of `stored` and `more` in order, those that touch made one.
+pub fn merged(mut stored: Vec<Removed>, more: Vec<Removed>) -> Vec<Removed> {
+    stored.extend(more);
+    stored.sort_by_key(|run| run.0);
+    let mut out: Vec<Removed> = Vec::with_capacity(stored.len());
+    for run in stored {
+        match out.last_mut() {
+            Some((_, last, hash)) if run.0 <= last.saturating_add(1) => {
+                if run.1 > *last {
+                    (*last, *hash) = (run.1, run.2);
+                }
+            }
+            _ => out.push(run),
+        }
+    }
+    out
+}
 
 /// The row of a log that was never checked and whose check starts at its first entry.
 pub fn new() -> ActiveModel {
@@ -58,6 +85,7 @@ pub fn new() -> ActiveModel {
         state: Set("never".to_string()),
         checked_at: Set(None),
         checked_entries: Set(None),
+        failed_at: Set(None),
         broken: Set(None),
         notified: Set(None),
         running_at: Set(None),

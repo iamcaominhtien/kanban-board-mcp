@@ -10539,6 +10539,14 @@ pub const META: &[TableMeta] = &[
                 foreign_key: None,
             },
             ColumnMeta {
+                name: "failed_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
                 name: "broken",
                 kind: "str",
                 nullable: true,

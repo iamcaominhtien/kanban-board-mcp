@@ -140,6 +140,8 @@ export interface Broken {
   endedWith: number | null;
   since: string | null;
   fault: Fault;
+  /** The project of the entry; null when the person cannot open it. */
+  projectId: string | null;
   /** Whether the person asking can open the project of the entry. */
   open: boolean;
   entryId: string | null;
@@ -154,13 +156,14 @@ export interface Keep {
   confirmedAt: string | null;
   wouldEmpty: number;
   firstAt: string | null;
-  emptiedAt: string | null;
 }
 
 /** The check of the log and how long its texts are kept (GET /projects/{id}/ai/log/check). */
 export interface LogCare {
-  state: 'never' | 'running' | 'ok' | 'broken' | 'failed';
+  state: 'never' | 'running' | 'ok' | 'broken';
   checkedAt: string | null;
+  /** When the last check could not be finished; the rest is what the one before found. */
+  failedAt: string | null;
   entries: number | null;
   nextAt: string;
   broken: Broken | null;

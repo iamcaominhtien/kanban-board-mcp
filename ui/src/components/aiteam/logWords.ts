@@ -185,7 +185,11 @@ function changed(entry: LogEntry, key: string): string {
   if (ITEMS[item]) return `changed ${ITEMS[item]} of ${key}`;
   const fields = Array.isArray(entry.detail.fields) ? entry.detail.fields.filter((f) => typeof f === 'string') : [];
   const names = [...new Set(fields.map((f) => FIELD_NAMES[f] ?? f.split('_').join(' ')))];
-  return names.length ? `changed the ${listed(names)} of ${key}` : `changed ${key}`;
+  if (!names.length) return `changed ${key}`;
+  // the first two, then how many more (design/detail/log.md)
+  const [first, second, ...rest] = names;
+  if (rest.length) return `changed the ${first}, the ${second} and ${rest.length} more of ${key}`;
+  return `changed the ${listed(names)} of ${key}`;
 }
 
 const pageName = (entry: LogEntry) => (entry.pageTitle ? `the page “${entry.pageTitle}”` : 'a Docs page');

@@ -21,7 +21,6 @@ const keep = (patch: Partial<Keep> = {}): Keep => ({
   confirmedAt: null,
   wouldEmpty: 0,
   firstAt: new Date(2026, 11, 30).toISOString(),
-  emptiedAt: null,
   ...patch,
 });
 
@@ -30,6 +29,7 @@ const care = (patch: Partial<LogCare> = {}): LogCare => ({
   checkedAt: at(14, 8),
   entries: 4812,
   nextAt: at(15, 8),
+  failedAt: null,
   broken: null,
   keep: keep(),
   canChange: true,
@@ -39,6 +39,7 @@ const care = (patch: Partial<LogCare> = {}): LogCare => ({
 
 const broken = (patch: Partial<Broken> = {}): Broken => ({
   seq: 4310,
+  projectId: 'p1',
   at: at(2, 2, 11),
   until: null,
   endedWith: null,
@@ -189,12 +190,58 @@ describe('the check of the log', () => {
   });
 
   it('keeps the result of before when a check cannot be finished', async () => {
-    mount({ care: care({ state: 'failed' }) });
+    mount({ care: care({ failedAt: at(14, 8, 59) }) });
     const part = await check();
     expect(within(part).getByRole('alert').textContent).toBe(
       "Couldn't finish the check. What you see is the one before.",
     );
     expect(within(part).getByText('Checked today at 08:00')).toBeTruthy();
+  });
+
+  it('goes on naming the wrong entry when a later check cannot be finished', async () => {
+    mount({ care: care({ state: 'broken', broken: broken(), failedAt: at(14, 8, 59) }) });
+    const part = await red();
+    expect(within(part).getByRole('heading').textContent).toBe('One entry was changed');
+    expect(part.textContent).toContain("Couldn't finish the check. What you see is the one before.");
+  });
+
+  it('opens the log of the project that holds the wrong entry', async () => {
+    const assign = vi.fn();
+    const real = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { href: real.href, search: real.search, assign },
+    });
+    try {
+      mount({ care: care({ state: 'broken', broken: broken({ projectId: 'p2' }) }) });
+      await red();
+      fireEvent.click(button('Show it'));
+      const to = new URL(assign.mock.calls[0][0] as string);
+      expect(Object.fromEntries(to.searchParams)).toMatchObject({
+        proj: 'p2',
+        aiteam: 'log',
+        entry: 'aud_4310',
+        wrong: '4310',
+        since: at(2, 0),
+      });
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real });
+    }
+  });
+
+  it('keeps the wrong entry open on the address another project sent the person to', async () => {
+    window.history.replaceState(null, '', '/?entry=aud_4310&wrong=4310');
+    mount({ care: care({ state: 'broken', broken: broken() }), entries: [entry(4310, at(2, 2, 11))] });
+    expect((await screen.findByTestId('log-entry')).textContent).toContain('What is wrong');
+    expect(screen.queryByRole('button', { name: 'Show it' })).toBeNull();
+  });
+
+  it('shows the gap also when no entry before it is on the list', async () => {
+    const missing = broken({ fault: 'missing', at: at(2, 2, 4), until: at(2, 2, 14), entryId: null });
+    mount({ care: care({ state: 'broken', broken: missing }), entries: [entry(4311, at(2, 2, 14))] });
+    await red();
+    fireEvent.click(button('Show it'));
+    expect(await screen.findByTestId('log-gap')).toBeTruthy();
   });
 
   it('is for an admin to start', async () => {
@@ -331,7 +378,7 @@ describe('how long the texts are kept', () => {
     expect(document.activeElement).toBe(listButton());
     pick('30 days');
     expect(screen.getByText('Nothing is deleted. Keep for 30 days?')).toBeTruthy();
-    expect(button('Empty after 30 days')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Empty after 30 days'));
     expect(http.patch).not.toHaveBeenCalled();
   });
 
@@ -351,6 +398,7 @@ describe('how long the texts are kept', () => {
       'You said yes on 14 October. 430 entries are older. Their text is emptied tonight at 03:00. Until then “Keep everything” keeps it. Refusals keep theirs for 365 days.',
     );
     expect(within(part).getByRole('status').textContent).toBe('Saved.');
+    expect(document.activeElement).toBe(listButton());
   });
 
   it('asks again when the number is not the number any more', async () => {
@@ -383,7 +431,7 @@ describe('how long the texts are kept', () => {
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Empty after 90 days' }));
     await screen.findByText("Couldn't save this. Everything stays as it is.");
     expect(screen.getByRole('alert')).toBeTruthy();
-    expect(button('Try again')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Try again'));
   });
 
   it('is for an admin to decide', async () => {
@@ -404,11 +452,6 @@ describe('how long the texts are kept', () => {
     expect(part.textContent).toContain(
       'You said yes on 14 October. The first texts are emptied on 30 December. Refusals keep theirs for 365 days.',
     );
-  });
-
-  it('says since when the texts are gone', async () => {
-    mount({ care: yes({ emptiedAt: at(10, 3) }) });
-    expect((await keepPart()).textContent).toContain('The first texts were emptied on 10 October.');
   });
 
   it('names the other admin who said yes, and the time of today', async () => {

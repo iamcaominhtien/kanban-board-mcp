@@ -6,7 +6,7 @@
 //! old texts) is in [`crate::audit_care`].
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kb_base::secrets::redact_obj;
 use kb_base::{activity, pyjson, pytext, time};
@@ -15,7 +15,9 @@ use kb_db::database;
 use kb_db::entities::{ai_audit, ai_audit_state, ai_run};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, ExprTrait};
-use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
+use kb_db::sea_orm::{
+    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select, SqlErr,
+};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -183,23 +185,36 @@ pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) 
         return None;
     }
     let draft = draft_of(project_id, action, result, entry);
+    let run = draft.run_id.clone().unwrap_or_else(|| "none".to_string());
+    // one limit for the wait for the other writers of this process and for the tries
+    let why = match tokio::time::timeout(GIVE_UP, write_after_the_others(draft)).await {
+        Ok(Ok(stored)) => return Some(stored),
+        Ok(Err(why)) => why.to_string(),
+        Err(_) => format!("the log was busy for {} seconds", GIVE_UP.as_secs()),
+    };
+    tracing::error!("The log entry '{action}' of run {run} was not written: {why}");
+    None
+}
+
+async fn write_after_the_others(draft: ai_audit::Model) -> Result<ai_audit::Model, DbErr> {
     let _guard = LOCK.lock().await;
-    let started = Instant::now(); // real time: how long this took, not what a person sees
     let mut attempt = 1;
     loop {
         match append(draft.clone()).await {
-            Ok(stored) => return Some(stored),
-            Err(why) if attempt >= TRIES || started.elapsed() >= GIVE_UP => {
-                let run = draft.run_id.as_deref().unwrap_or("none");
-                tracing::error!("The log entry '{action}' of run {run} was not written after {attempt} tries: {why}");
-                return None;
-            }
-            Err(_) => {
+            Err(why) if attempt < TRIES && passes(&why) => {
                 tokio::time::sleep(Duration::from_millis(u64::from(attempt) * 5)).await;
                 attempt += 1;
             }
+            done => return done,
         }
     }
+}
+
+/// Whether another try may work: the number was taken, or the database was busy with another writer.
+fn passes(why: &DbErr) -> bool {
+    let said = why.to_string().to_lowercase();
+    matches!(why.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
+        || ["locked", "busy", "deadlock", "could not serialize", "lock wait timeout"].iter().any(|s| said.contains(s))
 }
 
 fn draft_of(project_id: &str, action: &str, result: &str, entry: Entry) -> ai_audit::Model {

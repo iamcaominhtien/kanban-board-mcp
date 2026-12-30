@@ -38,39 +38,12 @@ export function checkOff({ care, empty, offline }: Pick<Props, 'care' | 'empty' 
   return !care.checkedAt && empty ? 'There are no entries yet' : '';
 }
 
-/** The check's part of the right column, red when an entry is wrong. */
-export function LogCheck(props: Readonly<Props>) {
-  const { care, empty, shown, onShow, onCheck } = props;
+/** A check the person starts: busy until the board answers, and whether the request was lost on the way. */
+export function useCheckRequest(care: LogCare, onCheck: () => Promise<unknown>) {
   const [asking, setAsking] = useState(false);
   const [lost, setLost] = useState(false);
-  // of a check the person started from here: when the one before it ran; its result takes the focus
-  const before = useRef<string | null | undefined>(undefined);
-  const again = useRef<HTMLButtonElement>(null);
-  const show = useRef<HTMLButtonElement>(null);
-  const wasShown = useRef(shown);
-  const heading = useRef<HTMLHeadingElement>(null);
   const busy = asking || care.state === 'running';
-  const broken = care.state === 'broken' ? care.broken : null;
-  useEffect(() => {
-    if (before.current === undefined) return;
-    if (busy) {
-      // the red card gave way to the running one, and its button went with it
-      if (document.activeElement === document.body) again.current?.focus();
-      return;
-    }
-    if (care.checkedAt === before.current) return;
-    before.current = undefined;
-    if (broken) (show.current ?? heading.current)?.focus();
-  }, [busy, broken, care.checkedAt]);
-  // what was shown is closed again: back to the button that showed it
-  useEffect(() => {
-    if (wasShown.current && !shown) show.current?.focus();
-    wasShown.current = shown;
-  }, [shown]);
-  const off = checkOff(props);
-  const check = async () => {
-    if (off || busy) return;
-    before.current = care.checkedAt;
+  const run = async () => {
     setAsking(true);
     setLost(false);
     try {
@@ -80,12 +53,62 @@ export function LogCheck(props: Readonly<Props>) {
     }
     setAsking(false);
   };
+  return { busy, run, unfinished: !busy && (lost || !!care.failedAt) };
+}
+
+export const UNFINISHED = "Couldn't finish the check. What you see is the one before.";
+
+/** Where the focus goes when a check ends or what it showed is closed. */
+function useCheckFocus(care: LogCare, busy: boolean, broken: boolean, shown: boolean) {
+  // of a check the person started from here: when the one before it ran; its result takes the focus
+  const before = useRef<{ checkedAt: string | null; failedAt: string | null } | null>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const show = useRef<HTMLButtonElement>(null);
+  const wasShown = useRef(shown);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!before.current) return;
+    if (busy) {
+      // the red card gave way to the running one, and its button went with it
+      if (document.activeElement === document.body) again.current?.focus();
+      return;
+    }
+    const ended = care.checkedAt !== before.current.checkedAt;
+    if (!ended && care.failedAt === before.current.failedAt) return;
+    before.current = null;
+    if (ended && broken) (show.current ?? heading.current)?.focus();
+  }, [busy, broken, care.checkedAt, care.failedAt]);
+  // what was shown is closed again: back to the button that showed it
+  useEffect(() => {
+    if (wasShown.current && !shown) show.current?.focus();
+    wasShown.current = shown;
+  }, [shown]);
+  const started = () => {
+    before.current = { checkedAt: care.checkedAt, failedAt: care.failedAt };
+  };
+  return { again, show, heading, started };
+}
+
+/** The check's part of the right column, red when an entry is wrong. */
+export function LogCheck(props: Readonly<Props>) {
+  const { care, empty, shown, onShow, onCheck } = props;
+  const request = useCheckRequest(care, onCheck);
+  const { busy } = request;
+  const broken = care.state === 'broken' ? care.broken : null;
+  const { again, show, heading, started } = useCheckFocus(care, busy, !!broken, shown);
+  const off = checkOff(props);
+  const check = () => {
+    if (off || busy) return;
+    started();
+    void request.run();
+  };
   const button = (
     <button
       type="button"
       ref={again}
       className="lg-btn"
       aria-disabled={!!off || busy}
+      aria-busy={busy}
       title={off || undefined}
       onClick={check}
     >
@@ -99,12 +122,11 @@ export function LogCheck(props: Readonly<Props>) {
       )}
     </button>
   );
-  const unfinished =
-    lost || care.state === 'failed' ? (
-      <p className="lg-small lg-strong" role="alert">
-        Couldn't finish the check. What you see is the one before.
-      </p>
-    ) : null;
+  const unfinished = request.unfinished ? (
+    <p className="lg-small lg-strong" role="alert">
+      {UNFINISHED}
+    </p>
+  ) : null;
   if (broken && !busy) {
     const words = brokenWords(broken);
     const shows = broken.fault !== 'end' && broken.open;

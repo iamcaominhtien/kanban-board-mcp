@@ -4,9 +4,9 @@ import { useLogCare, useLogCareActions, type LogCare } from '../../api/aiLog';
 import { useOnline } from '../../hooks/useOnline';
 import { DaysList } from './DaysList';
 import { buildLogLink } from './logAddress';
-import { checkOff } from './LogCheck';
+import { UNFINISHED, checkOff, useCheckRequest } from './LogCheck';
 import { brokenWords, checkWords, keptWords } from './logCareWords';
-import { DAYS, Question, SaidLine, useChoice, useTheirChange, whyOff } from './LogKeep';
+import { DAYS, Question, SaidLine, useChoice, useKeepFocus, useTheirChange, whyOff } from './LogKeep';
 import './aiLog.css';
 
 const UNDECIDED = 'Nothing is deleted yet. After your yes, older text is gone for good.';
@@ -30,8 +30,9 @@ function DaysRow({ care, offline, actions }: Readonly<RowProps>) {
   const off = offHere(care, offline, whyOff(care, offline));
   const decided = keep.days !== null;
   const days = keep.days ?? picked ?? keep.suggested;
+  const { box, primary } = useKeepFocus<HTMLLIElement>(keep, choice.said, picked);
   return (
-    <li className="bh-row bh-setting">
+    <li className="bh-row bh-setting" ref={box}>
       <div className="bh-words">
         <p className="bh-name">Keep the text of entries for</p>
         <p className="bh-muted">{decided ? keptWords(keep, care.you).body : UNDECIDED}</p>
@@ -47,6 +48,7 @@ function DaysRow({ care, offline, actions }: Readonly<RowProps>) {
         {decided ? null : (
           <button
             type="button"
+            ref={primary}
             className="lg-btn lg-primary"
             aria-disabled={!!off || choice.busy}
             title={off || undefined}
@@ -63,22 +65,13 @@ function DaysRow({ care, offline, actions }: Readonly<RowProps>) {
 }
 
 function CheckRow({ projectId, care, offline, actions }: Readonly<RowProps>) {
-  const [asking, setAsking] = useState(false);
-  const [lost, setLost] = useState(false);
-  const busy = asking || care.state === 'running';
+  const request = useCheckRequest(care, actions.check);
+  const { busy } = request;
   const broken = care.state === 'broken' && !busy ? care.broken : null;
   const off = offHere(care, offline, checkOff({ care, empty: false, offline }));
   const words = checkWords(busy ? { ...care, state: 'running' } : care, false);
-  const check = async () => {
-    if (off || busy) return;
-    setAsking(true);
-    setLost(false);
-    try {
-      await actions.check();
-    } catch {
-      setLost(true);
-    }
-    setAsking(false);
+  const check = () => {
+    if (!off && !busy) void request.run();
   };
   return (
     <li className="bh-row bh-setting">
@@ -91,20 +84,30 @@ function CheckRow({ projectId, care, offline, actions }: Readonly<RowProps>) {
         ) : (
           <p className="bh-muted">{words.body}</p>
         )}
-        {lost || care.state === 'failed' ? (
+        {request.unfinished ? (
           <p className="bh-wrong" role="alert">
-            Couldn't finish the check. What you see is the one before.
+            {UNFINISHED}
           </p>
         ) : null}
         {care.canChange ? null : <p className="bh-muted">Only an admin of this project can change these two.</p>}
       </div>
       <span className="lg-row">
         {broken ? (
-          <a className="lg-btn lg-primary" href={buildLogLink(projectId, { filters: {}, entry: null })}>
+          <a
+            className="lg-btn lg-primary"
+            href={buildLogLink(broken.projectId ?? projectId, { filters: {}, entry: null })}
+          >
             Open the log
           </a>
         ) : null}
-        <button type="button" className="lg-btn" aria-disabled={!!off || busy} title={off || undefined} onClick={check}>
+        <button
+          type="button"
+          className="lg-btn"
+          aria-busy={busy}
+          aria-disabled={!!off || busy}
+          title={off || undefined}
+          onClick={check}
+        >
           {busy ? <span className="lg-spin" aria-hidden="true" /> : null}
           {busy ? 'Checking the log' : 'Check the log now'}
         </button>

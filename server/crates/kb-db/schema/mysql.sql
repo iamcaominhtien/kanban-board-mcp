@@ -1943,6 +1943,7 @@ CREATE TABLE ai_audit_state (
 	state VARCHAR(255) NOT NULL, 
 	checked_at VARCHAR(255), 
 	checked_entries INTEGER, 
+	failed_at VARCHAR(255), 
 	broken LONGTEXT, 
 	notified VARCHAR(255), 
 	running_at VARCHAR(255), 

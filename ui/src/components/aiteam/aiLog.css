@@ -5,6 +5,7 @@
   background: #fffbee;
   color: #0e1a3a;
   font-size: 15px;
+  line-height: 1.45;
   overflow: hidden;
   container-type: inline-size;
 }
@@ -229,14 +230,15 @@
 }
 .lg-btn {
   font-family: inherit;
-  min-height: 34px;
-  padding: 6px 14px;
+  min-height: 36px;
+  padding: 6px 16px;
   border: 1px solid #eadfbc;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #fff;
   color: #0e1a3a;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
   cursor: pointer;
 }
 .lg-btn:hover {
@@ -253,6 +255,15 @@
   border-color: #0e1a3a;
   background: #0e1a3a;
   color: #fff;
+}
+/* a button that is off has no outline of its own; one that is busy stays as it was */
+.lg-btn[aria-disabled='true'] {
+  border-color: #eadfbc;
+}
+.lg-btn[aria-busy='true'] {
+  border-color: #eadfbc;
+  background: #fff;
+  color: #0e1a3a;
 }
 .lg-link {
   font-family: inherit;
@@ -379,8 +390,8 @@
   }
 }
 
-/* a link that is a button keeps a button's look */
-a.lg-btn {
+/* a link that is a button keeps a button's look, whatever the page around it does with links */
+.lg-row a.lg-btn {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
@@ -436,6 +447,7 @@ a.lg-btn {
   background: #f9d3cc;
   color: #7d1f10;
   font-size: 12px;
+  margin-bottom: 12px;
 }
 .lg-broken-line svg {
   margin-top: 2px;
@@ -446,6 +458,7 @@ a.lg-btn {
 }
 .lg-broken-line a {
   color: inherit;
+  font-size: 13px;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -496,16 +509,12 @@ a.lg-btn {
 .lg-spin {
   content: '';
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #a89c72;
+  border-top-color: #2f55b0;
   border-radius: 50%;
-  color: inherit;
   animation: lg-turn 700ms linear infinite;
-}
-.lg-tick.is-work::before {
-  color: #0e1a3a;
 }
 .lg-btn > .lg-spin {
   margin-right: 8px;
@@ -520,10 +529,18 @@ a.lg-btn {
   position: relative;
   display: inline-flex;
 }
+.lg-pick > .lg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lg-care .lg-pick > .lg-btn {
+  border-color: #45506b;
+}
 .lg-menu {
   position: absolute;
   bottom: calc(100% + 4px);
-  left: 0;
+  right: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -536,8 +553,9 @@ a.lg-btn {
 }
 .lg-menu > button {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
+  gap: 8px;
   min-height: 34px;
   padding: 6px 10px;
   border: 0;
@@ -621,4 +639,8 @@ a.lg-btn {
   .lg-spin {
     animation: none;
   }
+}
+
+.lg-said {
+  display: block;
 }

@@ -7,6 +7,7 @@ use chrono::{DateTime, Days, Duration, Local, NaiveDate, TimeZone, Timelike, Utc
 use kb_base::{pyjson, time};
 use kb_db::Session;
 use kb_db::database;
+use kb_db::entities::ai_audit_state::Removed;
 use kb_db::entities::{ai_audit, ai_audit_state, ai_project_settings};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::Expr;
@@ -73,7 +74,13 @@ pub struct Broken {
 impl Broken {
     /// What tells one wrong place from another, so that its admins are told once.
     pub fn key(&self) -> String {
-        format!("{}:{}", self.seq, pyjson::dumps(&json!(self.fault)))
+        // a lost end that more was written after shows as a gap: the same place
+        let kind = match self.fault {
+            Fault::Changed => "changed",
+            Fault::Swapped => "swapped",
+            Fault::Missing | Fault::End => "gone",
+        };
+        format!("{}:{kind}", self.seq)
     }
 }
 
@@ -118,6 +125,7 @@ fn empty_state() -> ai_audit_state::Model {
         state: "never".to_string(),
         checked_at: None,
         checked_entries: None,
+        failed_at: None,
         broken: None,
         notified: None,
         running_at: None,
@@ -127,46 +135,44 @@ fn empty_state() -> ai_audit_state::Model {
     }
 }
 
-/// A run of entries that went with a deleted project: its first and last number and the hash of the last.
-pub type Removed = (i32, i32, String);
-
-fn removed_of(text: &str) -> Vec<Removed> {
-    serde_json::from_str(text).unwrap_or_default()
+/// The runs of entries that went with deleted projects, in order.
+async fn removed_runs(session: &Session) -> Result<Vec<Removed>, DbErr> {
+    let row = ai_audit_state::Entity::find_by_id(ai_audit_state::REMOVED_ID).one(session).await?;
+    Ok(row.and_then(|row| serde_json::from_str(&row.removed).ok()).unwrap_or_default())
 }
 
 /// The end of a removed run that holds `seq`.
 fn removed_at(removed: &[Removed], seq: i32) -> Option<(i32, &str)> {
-    removed
-        .iter()
-        .find(|(first, last, _)| (*first..=*last).contains(&seq))
-        .map(|(_, last, hash)| (*last, hash.as_str()))
+    let at = removed.partition_point(|(_, last, _)| *last < seq);
+    removed.get(at).filter(|(first, ..)| *first <= seq).map(|(_, last, hash)| (*last, hash.as_str()))
 }
 
 /// The nightly entry that says up to which day texts were emptied.
 struct Cover {
     seq: i32,
     project_id: String,
-    stamp: String,
     before: String,
     refusals_before: String,
 }
 
-async fn covers(session: &Session) -> Result<Vec<Cover>, DbErr> {
+/// The nightly entries by their stamp.
+type Covers = HashMap<String, Vec<Cover>>;
+
+async fn covers(session: &Session) -> Result<Covers, DbErr> {
     let rows = ai_audit::Entity::find().filter(ai_audit::Column::Action.eq(LOG_EMPTIED)).all(session).await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            let detail: Value = serde_json::from_str(&row.detail).ok()?;
-            let text = |key: &str| detail.get(key).and_then(Value::as_str).map(str::to_string);
-            Some(Cover {
-                seq: row.seq,
-                stamp: text("stamp")?,
-                before: text("before")?,
-                refusals_before: text("refusals_before")?,
-                project_id: row.project_id,
-            })
-        })
-        .collect())
+    let mut covers = Covers::new();
+    for row in rows {
+        let Ok(detail) = serde_json::from_str::<Value>(&row.detail) else { continue };
+        let text = |key: &str| detail.get(key).and_then(Value::as_str).map(str::to_string);
+        let (Some(stamp), Some(before), Some(refusals_before)) =
+            (text("stamp"), text("before"), text("refusals_before"))
+        else {
+            continue;
+        };
+        let cover = Cover { seq: row.seq, project_id: row.project_id, before, refusals_before };
+        covers.entry(stamp).or_default().push(cover);
+    }
+    Ok(covers)
 }
 
 fn is_protected(row: &ai_audit::Model) -> bool {
@@ -174,11 +180,11 @@ fn is_protected(row: &ai_audit::Model) -> bool {
 }
 
 /// Whether the nightly job emptied this entry: it is older than the days that were confirmed for it.
-fn stub_is_right(row: &ai_audit::Model, stamp: &str, covers: &[Cover]) -> bool {
+fn stub_is_right(row: &ai_audit::Model, stamp: &str, covers: &Covers) -> bool {
     row.detail == EMPTY
-        && covers.iter().any(|c| {
+        && covers.get(stamp).into_iter().flatten().any(|c| {
             let before = if is_protected(row) { &c.refusals_before } else { &c.before };
-            c.stamp == stamp && c.project_id == row.project_id && c.seq > row.seq && row.created_at < *before
+            c.project_id == row.project_id && c.seq > row.seq && row.created_at < *before
         })
 }
 
@@ -189,7 +195,9 @@ struct Walk {
     /// Time and project of the last entry passed, for a fault that has no entry of its own.
     last: (Option<String>, Option<String>),
     removed: Vec<Removed>,
-    covers: Vec<Cover>,
+    covers: Covers,
+    /// Whether `seq` is an entry that is there, and not the start of the log or the end of a removed run.
+    on_entry: bool,
 }
 
 impl Walk {
@@ -204,6 +212,7 @@ impl Walk {
             let Some((last, hash)) = removed_at(&self.removed, self.seq + 1) else { return };
             self.hash = hash.to_string();
             self.seq = last;
+            self.on_entry = false;
         }
     }
 
@@ -212,12 +221,15 @@ impl Walk {
         self.skip_removed(row.seq);
         if row.seq != self.seq + 1 {
             // a project may have been deleted while the check runs
-            self.removed = removed_of(&state(session).await?.removed);
+            self.removed = removed_runs(session).await?;
             self.skip_removed(row.seq);
         }
         if row.seq != self.seq + 1 {
             let until = Some(row.created_at);
             return Ok(Some(Broken { until, ..self.broken(self.seq + 1, Fault::Missing) }));
+        }
+        if row.prev_hash != self.hash {
+            return Ok(Some(self.link_fault(session, &row).await?));
         }
         let mut fault = self.fault_of(&row);
         if fault == Some(Fault::Changed) && row.emptied_at.is_some() {
@@ -232,13 +244,23 @@ impl Walk {
         self.seq = row.seq;
         self.hash = row.hash;
         self.last = (Some(row.created_at), Some(row.project_id));
+        self.on_entry = true;
         Ok(None)
     }
 
-    fn fault_of(&self, row: &ai_audit::Model) -> Option<Fault> {
-        if row.prev_hash != self.hash {
-            return Some(Fault::Swapped);
+    /// What is wrong when an entry does not follow the one before it. An entry that is whole in itself says that the one
+    /// before was changed and hashed again; two neighbours that changed places are each other's missing link.
+    async fn link_fault(&self, session: &Session, row: &ai_audit::Model) -> Result<Broken, DbErr> {
+        if self.on_entry && digest(&row.prev_hash, row) == row.hash {
+            return Ok(self.broken(self.seq, Fault::Changed));
         }
+        let next = entry_at(session, row.seq.saturating_add(1)).await?;
+        let fault = if next.is_some_and(|next| next.prev_hash == self.hash) { Fault::Swapped } else { Fault::Changed };
+        let (seq, at, project_id) = (row.seq, Some(row.created_at.clone()), Some(row.project_id.clone()));
+        Ok(Broken { seq, at, project_id, fault, until: None, ended_with: None, since: None })
+    }
+
+    fn fault_of(&self, row: &ai_audit::Model) -> Option<Fault> {
         if digest(&self.hash, row) != row.hash {
             return Some(Fault::Changed);
         }
@@ -258,32 +280,38 @@ async fn entry_at(session: &Session, seq: i32) -> Result<Option<ai_audit::Model>
 
 /// The walk as it stands before its first entry, or what is already wrong there.
 async fn start(session: &Session, stored: &ai_audit_state::Model, from: From) -> Result<(Walk, Option<Broken>), DbErr> {
-    let removed = removed_of(&stored.removed);
     let good = from == From::LastGood && stored.good_seq > stored.baseline_seq;
-    let (seq, mut hash) =
-        if good { (stored.good_seq, stored.good_hash.clone()) } else { (stored.baseline_seq, String::new()) };
+    let mut seq = if good { stored.good_seq } else { stored.baseline_seq };
     let at = entry_at(session, seq).await?;
-    let mut last = (None, None);
-    let mut broken = None;
-    if let Some(row) = &at {
-        last = (Some(row.created_at.clone()), Some(row.project_id.clone()));
-    }
-    if good {
-        let still = at.as_ref().map(|row| row.hash.as_str()).or_else(|| removed_at(&removed, seq).map(|r| r.1));
-        if still != Some(hash.as_str()) {
-            let fault = if at.is_some() { Fault::Changed } else { Fault::Missing };
-            let (at, project_id) = last.clone();
-            broken = Some(Broken { seq, at, project_id, fault, until: None, ended_with: None, since: None });
+    // read after the entry: a project deleted meanwhile is in the list then
+    let removed = removed_runs(session).await?;
+    let last = at.as_ref().map_or((None, None), |row| (Some(row.created_at.clone()), Some(row.project_id.clone())));
+    let mut on_entry = at.is_some();
+    let mut fault = None;
+    let hash = match (&at, removed_at(&removed, seq)) {
+        // the daily check holds the last good entry against what was noted of it
+        (Some(row), _) if good => {
+            fault = (row.hash != stored.good_hash).then_some(Fault::Changed);
+            stored.good_hash.clone()
         }
-    } else if seq > 0 {
         // the entry at the baseline is only the link: it is not checked itself
-        hash = match (&at, removed_at(&removed, seq)) {
-            (Some(row), _) => row.hash.clone(),
-            (None, Some((_, removed_hash))) => removed_hash.to_string(),
-            (None, None) => String::new(),
-        };
-    }
-    let walk = Walk { seq, hash, last, removed, covers: covers(session).await? };
+        (Some(row), _) if seq > 0 => row.hash.clone(),
+        // it went with its project: the walk goes on after the whole run
+        (None, Some((end, hash))) if seq > 0 => {
+            seq = end;
+            on_entry = false;
+            hash.to_string()
+        }
+        _ => {
+            fault = good.then_some(Fault::Missing);
+            if good { stored.good_hash.clone() } else { String::new() }
+        }
+    };
+    let broken = fault.map(|fault| {
+        let (at, project_id) = last.clone();
+        Broken { seq, at, project_id, fault, until: None, ended_with: None, since: None }
+    });
+    let walk = Walk { seq, hash, last, removed, covers: covers(session).await?, on_entry };
     Ok((walk, broken))
 }
 
@@ -296,7 +324,7 @@ async fn end_fault(
     if stored.last_seq <= stored.baseline_seq {
         return Ok(None);
     }
-    walk.removed = removed_of(&state(session).await?.removed);
+    walk.removed = removed_runs(session).await?;
     walk.skip_removed(stored.last_seq + 1);
     if walk.seq < stored.last_seq {
         let ended_with = Some(stored.last_seq);
@@ -385,26 +413,44 @@ pub async fn finish_check(from: From) -> Result<Checked, DbErr> {
     let told = stored.notified.clone();
     let mut row = kb_db::edit(stored);
     row.running_at = Set(None);
-    row.checked_at = Set(Some(time::now_iso()));
     let out = match verdict {
         Ok(verdict) => {
             row.state = Set(if verdict.broken.is_some() { BROKEN } else { "ok" }.to_string());
+            row.checked_at = Set(Some(time::now_iso()));
+            row.failed_at = Set(None);
             row.checked_entries = Set(Some(i32::try_from(verdict.entries).unwrap_or(i32::MAX)));
             row.broken = Set(verdict.broken.as_ref().map(|b| pyjson::dumps(&json!(b))));
             row.good_seq = Set(verdict.good.0);
             row.good_hash = Set(verdict.good.1);
+            if verdict.broken.is_none() {
+                // the same place may go wrong again, and is news then
+                row.notified = Set(None);
+            }
             let to_tell = verdict.broken.filter(|b| told.as_deref() != Some(b.key().as_str()));
-            row.notified = Set(to_tell.as_ref().map(Broken::key).or(told));
             Ok(Checked { to_tell })
         }
+        // what the check before found still stands
         Err(why) => {
-            row.state = Set("failed".to_string());
+            row.failed_at = Set(Some(time::now_iso()));
             Err(why)
         }
     };
     row.update(&session).await?;
     session.commit().await?;
     out
+}
+
+/// Notes that the admins were told of a wrong place.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn mark_told(broken: &Broken) -> Result<(), DbErr> {
+    let session = database::session();
+    let mut row = kb_db::edit(audit::lock_state(&session).await?);
+    row.notified = Set(Some(broken.key()));
+    row.update(&session).await?;
+    session.commit().await
 }
 
 /// The day whose turn at `hour` has come last, on the clock of this computer.
@@ -450,14 +496,17 @@ pub async fn claim(job: Job) -> Result<bool, DbErr> {
         Job::Check => stored.check_day.clone(),
         Job::Empty => stored.empty_day.clone(),
     };
+    // a day further ahead than tomorrow was noted by a clock that was wrong: it does not count
+    let latest = due_day(time::local_now(), hour).checked_add_days(Days::new(1)).map(|d| d.to_string());
+    let done = |d: &String| *d >= day && latest.as_ref().is_none_or(|latest| d <= latest);
     // a look without the lock first: this is asked many times a day
-    if taken(&state(&database::session()).await?).is_some_and(|d| d >= day) {
+    if taken(&state(&database::session()).await?).is_some_and(|d| done(&d)) {
         return Ok(false);
     }
     let session = database::session();
     let stored = audit::lock_state(&session).await?;
     let before = taken(&stored);
-    if before.as_ref().is_some_and(|d| *d >= day) {
+    if before.as_ref().is_some_and(done) {
         session.commit().await?;
         return Ok(false);
     }
@@ -557,24 +606,6 @@ pub async fn preview(session: &Session, project_id: &str, days: i32) -> Result<P
     Ok(Preview { would_empty, first_at: Some(time::iso(&(written + Duration::days(i64::from(days))))) })
 }
 
-/// Since when a project's oldest texts are gone, or `None` while none was emptied.
-///
-/// # Errors
-///
-/// When the database fails.
-pub async fn first_emptied_at(session: &Session, project_id: &str) -> Result<Option<String>, DbErr> {
-    let at: Option<Option<String>> = ai_audit::Entity::find()
-        .filter(ai_audit::Column::ProjectId.eq(project_id))
-        .filter(ai_audit::Column::EmptiedAt.is_not_null())
-        .order_by_asc(ai_audit::Column::EmptiedAt)
-        .select_only()
-        .column(ai_audit::Column::EmptiedAt)
-        .into_tuple()
-        .one(session)
-        .await?;
-    Ok(at.flatten())
-}
-
 /// The answer to a choice of days.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
@@ -638,14 +669,17 @@ pub async fn empty_old_at(now: DateTime<Utc>) -> Result<u64, DbErr> {
         .all(&session)
         .await?;
     let baseline = state(&session).await?.baseline_seq;
-    let mut emptied = HashMap::new();
+    let mut emptied = 0;
     for project in settings {
         let Some(days) = confirmed_days(&project).filter(|d| *d > 0) else { continue };
         let by = confirmed_by(&project).and_then(|said| said.get("by").cloned()).unwrap_or(Value::Null);
-        let count = empty_project(&project.project_id, days, by, baseline, now).await?;
-        emptied.insert(project.project_id.clone(), count);
+        match empty_project(&project.project_id, days, by, baseline, now).await {
+            Ok(count) => emptied += count,
+            // the other projects still have their turn
+            Err(why) => tracing::warn!("The old texts of project {} were not emptied: {why}", project.project_id),
+        }
     }
-    Ok(emptied.values().sum())
+    Ok(emptied)
 }
 
 async fn empty_project(
@@ -657,14 +691,19 @@ async fn empty_project(
 ) -> Result<u64, DbErr> {
     let session = database::session();
     let cut = cutoffs(now, days);
-    let ids: Vec<String> = ai_audit::Entity::find()
+    let old: Vec<(String, String, Option<String>)> = ai_audit::Entity::find()
         .filter(may_empty(project_id, baseline))
         .filter(old_enough(&cut))
         .select_only()
         .column(ai_audit::Column::Id)
+        .column(ai_audit::Column::Detail)
+        .column(ai_audit::Column::ContentHash)
         .into_tuple()
         .all(&session)
         .await?;
+    // a text somebody changed stays as it is, so that the check goes on naming it
+    let whole = old.into_iter().filter(|(_, detail, hash)| hash.as_ref().is_none_or(|h| content_digest(detail) == *h));
+    let ids: Vec<String> = whole.map(|(id, ..)| id).collect();
     if ids.is_empty() {
         return Ok(0);
     }

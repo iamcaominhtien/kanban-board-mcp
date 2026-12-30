@@ -43,7 +43,11 @@ async fn reader(session: &Session, project_id: &str) -> ApiResult<Reader> {
     reader_of(session, project_id).await?.ok_or_else(|| ApiError::not_found("Project not found."))
 }
 
+/// A person who is an admin of the project; a run is refused whatever its token says about who it acts for.
 async fn require_admin(session: &Session, project_id: &str, what: &str) -> ApiResult<()> {
+    if activity::current_ai().as_ref().is_some_and(kb_base::pyjson::truthy) {
+        return Err(ApiError::forbidden(format!("Only a person can {what}.")));
+    }
     if reader(session, project_id).await?.admin {
         return Ok(());
     }
@@ -83,7 +87,6 @@ async fn keep_view(session: &Session, project_id: &str) -> ApiResult<Value> {
         "confirmed_at": by.as_ref().and_then(|b| b.get("at")),
         "would_empty": preview.would_empty,
         "first_at": preview.first_at,
-        "emptied_at": audit_care::first_emptied_at(session, project_id).await?,
     }))
 }
 
@@ -101,6 +104,7 @@ async fn view(session: &Session, project_id: &str) -> ApiResult<Value> {
         "state": if running { "running" } else { state.state.as_str() },
         "checked_at": state.checked_at,
         "entries": state.checked_entries,
+        "failed_at": state.failed_at,
         "next_at": audit_care::next_at(time::local_now(), CHECK_HOUR),
         "broken": broken_view(session, &state).await?,
         "keep": keep_view(session, project_id).await?,

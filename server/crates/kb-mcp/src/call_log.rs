@@ -12,6 +12,7 @@ use kb_db::sea_orm::{DbErr, EntityTrait};
 use serde_json::{Map, Value};
 
 use crate::common::{ToolResult, async_session};
+use crate::tools::docs::watch::page_of_comment_call;
 
 /// Tables whose writes are a change of a ticket.
 const TICKET_TABLES: [&str; 4] = ["ticket", "idea_ticket", "review_finding", "ticket_check"];
@@ -33,9 +34,26 @@ const PAGE_TABLES: [&str; 15] = [
     "diagram_version",
     "sketch",
 ];
-/// The arguments that say which thing or which operation: they are not fields that were written.
-const SELECTORS: [&str; 8] =
-    ["action", "item", "ticket_id", "page_id", "project_id", "canvas_id", "diagram_id", "sketch_id"];
+/// The arguments that say which thing or which operation, or how to answer: they are not fields that were written.
+const SELECTORS: [&str; 15] = [
+    "action",
+    "item",
+    "ticket_id",
+    "page_id",
+    "project_id",
+    "canvas_id",
+    "diagram_id",
+    "sketch_id",
+    "thread_id",
+    "comment_id",
+    "owner_kind",
+    "owner_id",
+    "author",
+    "base_version",
+    "response",
+];
+/// The arguments that carry what a drawing or a file holds: one field to a reader.
+const CONTENT: [&str; 4] = ["path", "data", "svg_path", "source_path"];
 /// The arguments that name the thing a call is about, in the order they are looked at.
 const TARGETS: [&str; 5] = ["ticket_id", "canvas_id", "diagram_id", "sketch_id", "page_id"];
 
@@ -101,6 +119,9 @@ fn fields(arguments: &Map<String, Value>) -> Vec<String> {
             }
             Value::Object(inner) if name == "fields" => names.extend(inner.keys().cloned()),
             _ if SELECTORS.contains(&name.as_str()) => {}
+            _ if CONTENT.contains(&name.as_str()) => {
+                names.insert("content".to_string());
+            }
             _ => {
                 names.insert(name.clone());
             }
@@ -135,22 +156,35 @@ async fn project_of(id: &str) -> Result<Option<String>, DbErr> {
     }
 }
 
-/// The thing the arguments, else the result, name.
-async fn find(arguments: &Map<String, Value>, result: Option<&Value>) -> Option<Found> {
+async fn looked_up(id: &str) -> Option<String> {
+    project_of(id).await.unwrap_or_else(|err| {
+        tracing::warn!("The project of {id} could not be read for the log: {err}");
+        None
+    })
+}
+
+/// The thing the arguments, else the result, name. `page` is the one of the comment the call is about.
+async fn find(arguments: &Map<String, Value>, page: Option<&str>, result: Option<&Value>) -> Option<Found> {
     let result = result.and_then(Value::as_object);
+    let imported = || result?.get("created")?.get(0)?.get("page_id")?.as_str();
     let target = TARGETS
         .iter()
         .find_map(|name| text(arguments, name))
+        .or(page)
         .or_else(|| result.and_then(|r| text(r, "id").or_else(|| text(r, "page_id"))))
+        .or_else(imported)
         .map(str::to_string);
-    let looked_up = match &target {
-        Some(id) => project_of(id).await.unwrap_or_else(|err| {
-            tracing::warn!("The project of {id} could not be read for the log: {err}");
-            None
-        }),
+    let mut project_id = match &target {
+        Some(id) => looked_up(id).await,
         None => None,
     };
-    let project_id = looked_up.or_else(|| {
+    // a drawing of a ticket or a page may not say its project itself
+    if project_id.is_none()
+        && let Some(owner) = text(arguments, "owner_id")
+    {
+        project_id = looked_up(owner).await;
+    }
+    let project_id = project_id.or_else(|| {
         text(arguments, "project_id").or_else(|| result.and_then(|r| text(r, "project_id"))).map(str::to_string)
     })?;
     Some(Found { project_id, target })
@@ -208,7 +242,8 @@ pub(crate) async fn logged<F>(tool: &str, arguments: &Map<String, Value>, run: F
 where
     F: Future<Output = ToolResult>,
 {
-    let before = if deletes(tool, arguments) { find(arguments, None).await } else { None };
+    let page = if tool == "docs_write" { page_of_comment_call(arguments).await } else { None };
+    let before = if deletes(tool, arguments) { find(arguments, page.as_deref(), None).await } else { None };
     let seen = Seen::default();
     let token = ctx::set(seen.clone());
     let result = run.await;
@@ -217,7 +252,7 @@ where
     let Some(action) = action_of(tool, arguments, &tables) else { return result };
     let found = match before {
         Some(found) => Some(found),
-        None => find(arguments, result.as_ref().ok()).await,
+        None => find(arguments, page.as_deref(), result.as_ref().ok()).await,
     };
     match found {
         Some(found) => {

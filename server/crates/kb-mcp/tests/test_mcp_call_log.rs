@@ -58,7 +58,7 @@ async fn each_writing_call_on_a_ticket_adds_one_entry_and_a_read_adds_none() {
     let comment =
         json!({"ticket_id": id, "item": "comment", "action": "add", "text": "LONGTEXT-MARKER", "author": "a"});
     call(&mcp, "ticket_items", comment).await;
-    one(&since(&s, &mut seen).await, "ticket_changed", &id, &["author", "text"]);
+    one(&since(&s, &mut seen).await, "ticket_changed", &id, &["text"]);
 
     let two = json!({"ticket_id": id, "item": "criterion", "action": "add",
         "items": [{"text": "one"}, {"text": "two"}]});
@@ -104,4 +104,45 @@ async fn each_writing_call_on_a_docs_page_adds_one_entry() {
 
     call(&mcp, "docs_write", json!({"action": "delete", "page_id": id})).await;
     one(&since(&s, &mut seen).await, "page_deleted", &id, &[]);
+}
+
+/// Every call that changes a comment names only the comment or its thread: its page is looked up.
+#[tokio::test]
+async fn a_change_of_a_docs_comment_is_logged_on_its_page() {
+    let s = common::start().await;
+    let mcp = s.mcp();
+    let mut seen = 0;
+    let project = call(&mcp, "manage_project", json!({"action": "create", "name": "Log", "prefix": "LOG"})).await;
+    let create = json!({"action": "create", "project_id": project["id"], "title": "Page", "markdown": "text"});
+    let id = call(&mcp, "docs_write", create).await["id"].clone();
+    let comment = json!({"action": "comment", "page_id": id, "body": "first", "quote": "text"});
+    let thread = call(&mcp, "docs_write", comment).await;
+    let thread_id = thread["id"].clone();
+    since(&s, &mut seen).await;
+
+    let reply = json!({"action": "reply", "thread_id": thread_id, "body": "second"});
+    call(&mcp, "docs_write", reply).await;
+    one(&since(&s, &mut seen).await, "page_changed", &id, &["body"]);
+    let comments = s.dump_db().await;
+    let comment_id = comments["docs_comment"]
+        .as_array()
+        .expect("comments")
+        .iter()
+        .find(|c| c["body"] == "second")
+        .expect("it")["id"]
+        .clone();
+    since(&s, &mut seen).await;
+
+    for (arguments, fields) in [
+        (json!({"action": "edit_comment", "comment_id": comment_id, "body": "third"}), vec!["body"]),
+        (json!({"action": "resolve", "thread_id": thread_id}), vec![]),
+        (json!({"action": "reopen", "thread_id": thread_id}), vec![]),
+        (json!({"action": "reply", "items": [{"thread_id": thread_id, "body": "fourth"}]}), vec!["body"]),
+        (json!({"action": "delete_comment", "comment_id": comment_id}), vec![]),
+    ] {
+        call(&mcp, "docs_write", arguments.clone()).await;
+        let new = since(&s, &mut seen).await;
+        assert_eq!(new.len(), 1, "{arguments}: {new:?}");
+        one(&new, "page_changed", &id, &fields);
+    }
 }

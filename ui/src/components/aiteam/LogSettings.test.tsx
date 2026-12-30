@@ -21,7 +21,6 @@ const keep = (patch: Partial<Keep> = {}): Keep => ({
   confirmedAt: null,
   wouldEmpty: 0,
   firstAt: new Date(2026, 11, 30).toISOString(),
-  emptiedAt: null,
   ...patch,
 });
 
@@ -30,6 +29,7 @@ const care = (patch: Partial<LogCare> = {}): LogCare => ({
   checkedAt: at(14, 8),
   entries: 4812,
   nextAt: at(15, 8),
+  failedAt: null,
   broken: null,
   keep: keep(),
   canChange: true,
@@ -39,6 +39,7 @@ const care = (patch: Partial<LogCare> = {}): LogCare => ({
 
 const broken = (fault: Fault): Broken => ({
   seq: 4310,
+  projectId: 'p1',
   at: at(2, 2),
   until: null,
   endedWith: null,

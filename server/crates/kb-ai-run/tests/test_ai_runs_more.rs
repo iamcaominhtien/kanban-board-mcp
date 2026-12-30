@@ -105,7 +105,9 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
 #[tokio::test]
 async fn a_tool_call_claude_code_refused_is_one_entry_of_the_log() {
     let _guard = common::init().await;
-    let denied = r#"[{"tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/x"}}]"#;
+    let denied = r#"[{"tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/x"}},
+        {"tool_name": "Write", "tool_input": {"file_path": "/tmp/notes.md", "content": "LONGTEXT-MARKER"}},
+        {"tool_name": "mcp__kanban__manage_ticket", "tool_input": {"description": "LONGTEXT-MARKER", "title": "x"}}]"#;
     let env = Env::start(&[("FAKE_CLAUDE_MODE", "finish"), ("FAKE_CLAUDE_DENIED", denied)]).await;
     common::clear::<ai_audit::Entity>().await;
     common::clear::<ai_audit_state::Entity>().await;
@@ -118,10 +120,15 @@ async fn a_tool_call_claude_code_refused_is_one_entry_of_the_log() {
     let refused = ai_audit::Entity::find()
         .filter(ai_audit::Column::ProjectId.eq(pid.as_str()))
         .filter(ai_audit::Column::Action.eq("guard_refused"))
+        .order_by_asc(ai_audit::Column::Seq)
         .all(&session)
         .await
         .expect("entries");
-    assert_eq!(refused.len(), 1);
+    assert_eq!(refused.len(), 3);
+    let input =
+        |at: usize| serde_json::from_str::<serde_json::Value>(&refused[at].detail).expect("detail")["input"].clone();
+    // of a tool that writes, where or what, never the text
+    assert_eq!((input(1), input(2)), (json!("/tmp/notes.md"), json!("description, title")));
     let entry = &refused[0];
     assert_eq!((entry.result.as_str(), entry.target.as_deref()), ("denied", Some(tid.as_str())));
     let detail: serde_json::Value = serde_json::from_str(&entry.detail).expect("detail");

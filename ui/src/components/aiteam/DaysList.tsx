@@ -1,5 +1,6 @@
 /** The list button of the days a project keeps its texts. It opens upwards: it stands low on the page. */
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../notifications/notificationUi';
 
 interface Props {
   /** The days shown on the button; 0 is "Keep everything". */
@@ -59,7 +60,8 @@ export function DaysList({ value, options, off, onPick }: Readonly<Props>) {
         title={off || undefined}
         onClick={() => !off && setOpen(!open)}
       >
-        {daysText(value)} <span aria-hidden="true">⌄</span>
+        {daysText(value)}
+        <Icon name="down" size={14} />
       </button>
       {open ? (
         <div className="lg-menu" role="menu" tabIndex={-1} onKeyDown={move}>

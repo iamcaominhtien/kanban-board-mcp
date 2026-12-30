@@ -44,7 +44,7 @@ async fn only_an_admin_decides_how_long_texts_are_kept() {
     assert_eq!((view["broken"].clone(), view["you"].clone()), (Value::Null, json!("user")));
     assert_eq!(view["keep"]["days"], Value::Null, "nothing is emptied before a yes");
     assert_eq!(view["keep"]["suggested"], json!(90));
-    assert_eq!(view["keep"]["emptied_at"], Value::Null);
+    assert_eq!(view["failed_at"], Value::Null);
 
     let member = c.clone().header("X-Actor", "An Nguyen");
     assert_eq!(member.get(&check).await.json()["can_change"], json!(false), "a member reads");
@@ -121,4 +121,28 @@ async fn a_wrong_entry_is_named_only_to_who_can_open_its_project() {
     let broken = &there["broken"];
     assert_eq!((broken["seq"].clone(), broken["open"].clone()), (json!(1), json!(false)), "{there}");
     assert_eq!((broken["project_id"].clone(), broken["entry_id"].clone()), (Value::Null, Value::Null));
+}
+
+#[tokio::test]
+async fn a_run_neither_starts_a_check_nor_decides_about_the_texts() {
+    let Some(f) = start("a_run_neither_starts_a_check_nor_decides_about_the_texts", true, &[]).await else { return };
+    let c = &f.c;
+    let (pid, _) = project(c).await;
+    let team = runner(&f, &pid, "Claude Code · Backend", json!({})).await;
+    let ticket = common::ticket(c, &pid, "T", "todo").await;
+    let run_id = common::run(&f.server, &pid, team["id"].as_str().expect("team"), &ticket, "running", None).await;
+    // the SHA-256 of `kbr_test`
+    let hash = "2f0c3c3e342050e9f0fc789b3d6b3516240304661a2e8c2dcc9e6dc8171818cd";
+    exec(&f.server, "UPDATE ai_run SET token_hash = ? WHERE id = ?", &[json!(hash), json!(run_id)]).await;
+    let as_run = f.server.client().header("authorization", "Bearer kbr_test");
+    let check = format!("/projects/{pid}/ai/log/check");
+    let retention = format!("/projects/{pid}/ai/log/retention");
+
+    let refused = as_run.patch(&retention, json!({"days": 30, "would_empty": 0})).await;
+    refused.assert_status(403);
+    assert_eq!(refused.detail(), json!("Only a person can decide this."));
+    let refused = as_run.post_empty(&check).await;
+    refused.assert_status(403);
+    assert_eq!(refused.detail(), json!("Only a person can start a check."));
+    assert_eq!(c.get(&check).await.json()["keep"]["days"], Value::Null, "nothing was saved");
 }

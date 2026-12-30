@@ -24,6 +24,7 @@ pub(super) async fn upgrade<C: ConnectionTrait>(conn: &C) -> StepResult {
             ("state", S, false),
             ("checked_at", S, true),
             ("checked_entries", Int, true),
+            ("failed_at", S, true),
             ("broken", T, true),
             ("notified", S, true),
             ("running_at", S, true),

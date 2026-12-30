@@ -56,7 +56,7 @@ describe('the sentences of the log', () => {
     [
       'ticket_changed',
       { fields: ['due_date', 'priority', 'title'] },
-      'changed the due date, priority and title of KAN-1',
+      'changed the due date, the priority and 1 more of KAN-1',
     ],
     ['ticket_changed', { item: 'comment', action: 'add', fields: ['text'] }, 'commented on KAN-1'],
     ['ticket_changed', { item: 'criterion', action: 'toggle', fields: [] }, 'changed the criteria of KAN-1'],

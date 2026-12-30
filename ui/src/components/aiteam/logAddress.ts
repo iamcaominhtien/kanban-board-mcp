@@ -7,9 +7,11 @@ import type { Ending, LogFilters } from '../../api/aiLog';
 export interface LogState {
   filters: LogFilters;
   entry: string | null;
+  /** The number of the wrong entry that "Show it" opened. */
+  wrong?: number;
 }
 
-const NAMES = ['member', 'action', 'result', 'since', 'until', 'entry', 'log_ticket'] as const;
+const NAMES = ['member', 'action', 'result', 'since', 'until', 'entry', 'log_ticket', 'wrong'] as const;
 const ENDINGS: ReadonlySet<string> = new Set(['done', 'refused', 'failed', 'undone', 'at_work']);
 
 /** The filters and the open entry of an address; what is not valid is left out. */
@@ -31,6 +33,7 @@ export function readLogState(search: string): LogState {
       until: date('until'),
     },
     entry: get('entry') ?? null,
+    wrong: Number(get('wrong')) || undefined,
   };
 }
 
@@ -41,8 +44,8 @@ export function buildLogLink(projectId: string, state: LogState, base: { href: s
   url.searchParams.set('proj', projectId);
   url.searchParams.set('aiteam', 'log');
   const { ticket, ...rest } = state.filters;
-  for (const [name, value] of Object.entries({ ...rest, log_ticket: ticket, entry: state.entry ?? undefined }))
-    if (value) url.searchParams.set(name, value);
+  const more = { log_ticket: ticket, entry: state.entry ?? undefined, wrong: state.wrong?.toString() };
+  for (const [name, value] of Object.entries({ ...rest, ...more })) if (value) url.searchParams.set(name, value);
   return url.toString();
 }
 

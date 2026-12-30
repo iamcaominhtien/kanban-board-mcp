@@ -21,6 +21,7 @@ interface Props {
 }
 
 function Line({ projectId, className = '', fault }: Readonly<Props & { fault: Fault }>) {
+  // `projectId` is the project of the wrong entry, where it can be opened
   const open = useRef<HTMLAnchorElement>(null);
   // the focus goes to the way out, but never away from what a person is writing
   useEffect(() => {
@@ -41,5 +42,6 @@ function Line({ projectId, className = '', fault }: Readonly<Props & { fault: Fa
 export function LogBrokenLine({ projectId, className }: Readonly<Props>) {
   const care = useLogCare(projectId).data;
   const broken = care?.state === 'broken' ? care.broken : null;
-  return broken ? <Line projectId={projectId} className={className} fault={broken.fault} /> : null;
+  if (!broken) return null;
+  return <Line projectId={broken.projectId ?? projectId} className={className} fault={broken.fault} />;
 }

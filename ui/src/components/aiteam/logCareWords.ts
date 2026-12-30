@@ -115,7 +115,6 @@ function whatComes(keep: Keep, now: Date): string {
     const older = n === 1 ? '1 entry is older. Its text' : `${count(n)} entries are older. Their text`;
     return `${older} is emptied tonight at 03:00. Until then “Keep everything” keeps it.`;
   }
-  if (keep.emptiedAt) return `The first texts were emptied on ${dayMonth(keep.emptiedAt, now)}.`;
   return keep.firstAt ? `The first texts are emptied on ${dayMonth(keep.firstAt, now)}.` : '';
 }
 
@@ -124,7 +123,8 @@ export function keptWords(keep: Keep, you: string, now = new Date()): { title: s
   const who = personName(keep.confirmedBy ?? you, you);
   const at = keep.confirmedAt;
   if (keep.days === 0) {
-    const chose = `${who} chose this${at ? ` on ${dayMonth(at, now)}` : ''}.`;
+    const on = at ? ` on ${dayMonth(at, now)}` : '';
+    const chose = `${who} chose this${on}.`;
     return {
       title: 'Every text is kept',
       body: `${chose} Nothing is emptied any more. What is emptied already does not come back.`,

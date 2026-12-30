@@ -23,6 +23,7 @@ import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
 import {
   DAYS,
   WHOLE_KEY,
+  buildLogLink,
   dayValue,
   daysOf,
   rangeOf,
@@ -348,7 +349,7 @@ interface DaysProps {
 function DayList({ entries, you, open, onOpen, card, gapAt }: DaysProps) {
   // newest first: the gap stands above the first entry with a smaller number
   const below = gapAt && entries.find((e) => e.seq < gapAt.seq)?.id;
-  return byDay(entries).map(([name, list]) => (
+  const days = byDay(entries).map(([name, list]) => (
     <section key={name}>
       <h2 className="lg-h2">{name}</h2>
       <ul className="lg-lines">
@@ -363,14 +364,47 @@ function DayList({ entries, you, open, onOpen, card, gapAt }: DaysProps) {
       </ul>
     </section>
   ));
+  // with no entry before it on the list, the place of the gap stands on its own at the end
+  return (
+    <>
+      {days}
+      {gapAt && !below ? gapAt.node : null}
+    </>
+  );
+}
+
+interface Shows {
+  projectId: string;
+  found: Broken | null | undefined;
+  /** The wrong entry of the address the tab was opened on. */
+  start: number | undefined;
+  setFilters: (filters: LogFilters) => void;
+  setOpen: (id: string | null) => void;
 }
 
 /**
- * The wrong place "Show it" opened: the list goes to its day, and it stays so while the check still names it.
+ * The wrong place "Show it" opened: the list goes to its day, and it stays so while the check still names it. One of
+ * another project is shown on that project's log.
  */
-function useShown(found: Broken | null | undefined) {
-  const [seq, setSeq] = useState<number | null>(null);
-  return { shown: found && found.seq === seq ? found : null, setShown: setSeq };
+function useShown({ projectId, found, start, setFilters, setOpen }: Shows) {
+  const [seq, setSeq] = useState<number | null>(start ?? null);
+  const showIt = (broken: Broken) => {
+    const filters = broken.at ? rangeOf('one', dayValue(broken.at)) : {};
+    if (broken.projectId && broken.projectId !== projectId) {
+      const state = { filters, entry: broken.entryId, wrong: broken.seq };
+      window.location.assign(buildLogLink(broken.projectId, state));
+      return;
+    }
+    setFilters(filters);
+    setOpen(broken.entryId);
+    setSeq(broken.seq);
+  };
+  const closeShown = () => {
+    setSeq(null);
+    setFilters({});
+    setOpen(null);
+  };
+  return { shown: found && found.seq === seq ? found : null, seq, setShown: setSeq, showIt, closeShown };
 }
 
 /** The right column: the check, how long texts are kept, and what the log does not hold. */
@@ -424,6 +458,68 @@ function waitingFor(first: { entries: LogEntry[] } | undefined, latest: LogEntry
   return latest.filter((e) => e.seq > top).length;
 }
 
+interface NoticesProps {
+  online: boolean;
+  /** When the list was last read. */
+  at: number;
+  /** The entries that came meanwhile. */
+  waiting: number;
+  onReload: () => void;
+}
+
+/** What stands over the list: that the board is not connected, and that there are new entries. */
+function Notices({ online, at, waiting, onReload }: Readonly<NoticesProps>) {
+  const since = at ? `, at ${clockTime(new Date(at).toISOString())}` : '';
+  return (
+    <>
+      {!online ? (
+        <output className="lg-line lg-warn">Not connected. This is what the board last said{since}.</output>
+      ) : null}
+      {waiting > 0 ? (
+        <div className="lg-waiting">
+          <button
+            type="button"
+            className="lg-btn"
+            aria-disabled={!online}
+            title={online ? undefined : OFFLINE}
+            onClick={() => online && onReload()}
+          >
+            {newWords(waiting)}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The list while it is read, and when it could not be. */
+function Loading({ pages, onRetry }: Readonly<{ pages: ReturnType<typeof useLogPages>; onRetry: () => void }>) {
+  return (
+    <>
+      {pages.isLoading ? (
+        <div aria-busy="true">
+          <p className="lg-muted">Loading</p>
+          <Skeleton />
+        </div>
+      ) : null}
+      {pages.isError && !pages.data ? (
+        <p className="lg-line lg-bad" role="alert">
+          Couldn’t load the log.{' '}
+          <FocusButton
+            className="lg-link"
+            onClick={() => {
+              void pages.refetch();
+              onRetry();
+            }}
+          >
+            Try again
+          </FocusButton>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** `id` when the entries loaded do not hold it, `null` while none are loaded. */
 function notAmong(id: string | null, loaded: LogEntry[] | undefined): string | null {
   if (!id || !loaded || loaded.some((e) => e.id === id)) return null;
@@ -441,13 +537,23 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   }, [projectId]);
   const [filters, setFilters] = useState<LogFilters>(start.filters);
   const [open, setOpen] = useState<string | null>(start.entry);
-  useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
   useEffect(() => () => syncLogAddress(projectId, null), [projectId]);
   const online = useOnline();
   const pages = useLogPages(projectId, filters);
   const head = useLogHead(projectId, filters);
   const care = useLogCare(projectId);
-  const { shown, setShown } = useShown(care.data?.broken);
+  const found = care.data?.broken;
+  const { shown, seq, setShown, showIt, closeShown } = useShown({
+    projectId,
+    found,
+    start: start.wrong,
+    setFilters,
+    setOpen,
+  });
+  useEffect(
+    () => syncLogAddress(projectId, { filters, entry: open, wrong: seq ?? undefined }),
+    [projectId, filters, open, seq],
+  );
   // how a line ended follows the newest answer; nothing on the screen moves for it
   const ends = new Map(head.data?.entries.map((e) => [e.id, e.ending]));
   const entries = (pages.data?.pages.flatMap((p) => p.entries) ?? []).map((e) => ({
@@ -484,18 +590,10 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     setFrom(entries.length);
     void pages.fetchNextPage();
   };
-  const showIt = (broken: Broken) => {
-    setFilters(broken.at ? rangeOf('one', dayValue(broken.at)) : {});
-    setOpen(broken.entryId);
-    setShown(broken.seq);
-  };
-  const closeShown = () => {
-    setShown(null);
-    setFilters({});
-    setOpen(null);
-  };
   const gapAt =
-    shown?.fault === 'missing' ? { seq: shown.seq, node: <LogGap broken={shown} onClose={closeShown} /> } : undefined;
+    shown?.fault === 'missing' && pages.data
+      ? { seq: shown.seq, node: <LogGap broken={shown} onClose={closeShown} /> }
+      : undefined;
   const card = (entry: LogEntry) => (
     <LogEntryCard
       entry={entry}
@@ -533,46 +631,9 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       />
       <div className="lg-cols">
         <div className="lg-main" ref={main}>
-          {!online ? (
-            <output className="lg-line lg-warn">
-              Not connected. This is what the board last said
-              {pages.dataUpdatedAt ? `, at ${clockTime(new Date(pages.dataUpdatedAt).toISOString())}` : ''}.
-            </output>
-          ) : null}
-          {waiting > 0 ? (
-            <div className="lg-waiting">
-              <button
-                type="button"
-                className="lg-btn"
-                aria-disabled={!online}
-                title={online ? undefined : OFFLINE}
-                onClick={() => online && reload()}
-              >
-                {newWords(waiting)}
-              </button>
-            </div>
-          ) : null}
+          <Notices online={online} at={pages.dataUpdatedAt} waiting={waiting} onReload={reload} />
           {elsewhere ? <OpenElsewhere projectId={projectId} id={elsewhere} render={card} /> : null}
-          {pages.isLoading ? (
-            <div aria-busy="true">
-              <p className="lg-muted">Loading</p>
-              <Skeleton />
-            </div>
-          ) : null}
-          {pages.isError && !pages.data ? (
-            <p className="lg-line lg-bad" role="alert">
-              Couldn’t load the log.{' '}
-              <FocusButton
-                className="lg-link"
-                onClick={() => {
-                  void pages.refetch();
-                  void care.refetch();
-                }}
-              >
-                Try again
-              </FocusButton>
-            </p>
-          ) : null}
+          <Loading pages={pages} onRetry={() => void care.refetch()} />
           {pages.data && entries.length === 0 ? <Empty filtered={filtered} onClear={() => setFilters({})} /> : null}
           <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} gapAt={gapAt} />
           {entries.length > 0 ? <Older pages={pages} filtered={filtered} off={!online} onOlder={older} /> : null}

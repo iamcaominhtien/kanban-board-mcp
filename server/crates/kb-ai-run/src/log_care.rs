@@ -64,8 +64,10 @@ pub async fn start_check() -> Result<(), DbErr> {
 async fn finish(from: From) -> Result<(), DbErr> {
     let checked = audit_care::finish_check(from).await;
     announce().await;
-    if let Some(broken) = checked?.to_tell {
-        tell(&broken).await;
+    if let Some(broken) = checked?.to_tell
+        && tell(&broken).await
+    {
+        audit_care::mark_told(&broken).await?;
     }
     Ok(())
 }
@@ -109,8 +111,8 @@ fn words(broken: &Broken) -> (String, String) {
     (title, body)
 }
 
-/// Tells the admins of the project of the wrong entry. Never stops the check.
-async fn tell(broken: &Broken) {
+/// Tells the admins of the project of the wrong entry, and says whether that worked. Never stops the check.
+async fn tell(broken: &Broken) -> bool {
     let told: Result<(), kb_notify::NotifyError> = async {
         let session = database::session();
         let recipients = kb_notify::owners_and_admins(&session, broken.project_id.as_deref()).await?;
@@ -132,9 +134,10 @@ async fn tell(broken: &Broken) {
         Ok(())
     }
     .await;
-    if let Err(why) = told {
+    if let Err(why) = &told {
         tracing::error!(target: "kanban.ai.log", "Could not tell anyone that entry {} is wrong: {why}", broken.seq);
     }
+    told.is_ok()
 }
 
 #[cfg(test)]
