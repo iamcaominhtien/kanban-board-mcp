@@ -45,6 +45,7 @@ import {
   yesText,
 } from './suggestionText';
 import { changeSentence } from './boardActivity';
+import { Line, Skeleton } from './deskParts';
 import { move, useLeaving } from './motion';
 import { useListFocus } from './useListFocus';
 import type { Asking, Doing, Problem, SuggestionAnswers } from './useSuggestionAnswers';
@@ -85,7 +86,8 @@ const LEARNED: Partial<Record<BoardActionKind, string>> = {
 };
 
 const subscribeOnline = (told: () => void) => onlineManager.subscribe(told);
-const useOnline = () => useSyncExternalStore(subscribeOnline, () => onlineManager.isOnline());
+/** Whether requests can be made, as the query client sees it. */
+export const useOnline = () => useSyncExternalStore(subscribeOnline, () => onlineManager.isOnline());
 
 /** That what shows is from before the connection was lost; nothing while connected. */
 function Offline({ since }: { since: number }) {
@@ -137,7 +139,7 @@ function Key({ id, onLeave }: { id: string; onLeave: () => void }) {
   return (
     <button
       type="button"
-      className="bh-key"
+      className="bai-key"
       title={`Open ${id}`}
       onClick={() => {
         onLeave();
@@ -195,10 +197,10 @@ function AskButtons({
   const yes = buttonWord('yes', yesWord(item), busy, problem);
   const no = buttonWord('no', 'No', busy, problem);
   return (
-    <div className="bh-acts">
+    <div className="bai-acts">
       <button
         type="button"
-        className="bh-btn bh-btn-main"
+        className="bai-btn bai-btn-primary"
         data-key="y"
         data-leads={words ? true : undefined}
         aria-label={`${yes}: ${title}`}
@@ -216,7 +218,7 @@ function AskButtons({
       </button>
       <button
         type="button"
-        className="bh-btn"
+        className="bai-btn"
         data-key="n"
         aria-label={`${no}: ${title}`}
         title={why ?? (online ? undefined : 'Not connected')}
@@ -236,7 +238,7 @@ function AlwaysLink({ item, answers }: { item: BoardAction; answers: SuggestionA
   return (
     <button
       type="button"
-      className="bh-why"
+      className="bai-link"
       aria-label={`Yes, and always do this: ${question(item)}`}
       title={online ? alwaysMeans(item.kind) : 'Not connected'}
       aria-disabled={held}
@@ -275,20 +277,20 @@ function AskRow({
   useLineEnds(problem?.still && problem.text, () => move(() => answers.forget(item.id)));
   return (
     <li
-      className={leaving ? 'bh-row bh-ask is-leaving' : 'bh-row bh-ask'}
+      className={leaving ? 'bai-row is-ask is-leaving' : 'bai-row is-ask'}
       aria-hidden={leaving || undefined}
       data-row={leaving ? undefined : 'ask'}
       data-testid={`suggestion-${item.kind}`}
     >
-      <div className="bh-words">
-        <h4 className="bh-question">{title}</h4>
-        <p className="bh-small-text bh-name">{item.ticketTitle}</p>
+      <div className="bai-grow">
+        <h3 className="bai-ask">{title}</h3>
+        <p className="bai-small bai-name">{item.ticketTitle}</p>
         <p>
           {reasonOf(item)}{' '}
           {!problem?.still && (
             <button
               type="button"
-              className="bh-why"
+              className="bai-link"
               data-why={item.id}
               aria-label={`Why: ${title}`}
               onClick={() => answers.open(item.id)}
@@ -297,30 +299,38 @@ function AskRow({
             </button>
           )}
         </p>
-        <div className="bh-change-line">
+        <div className="bai-more">
           {changes(item).map((change) => (
-            <span key={change.field} className="bh-change">
+            <span key={change.field} className="bai-change">
               <span>{change.field}</span>
-              <span className="bh-old">{change.from}</span>
-              <span className="bh-sr">becomes</span>
+              <span className="bai-old">{change.from}</span>
+              <span className="bai-sr">becomes</span>
               <LineIcon name="arrow" size={14} />
-              <span className="bh-new">{change.to}</span>
+              <span className="bai-new">{change.to}</span>
             </span>
           ))}
           {item.kind === 'comment' && <Written item={item} label="Comment: " />}
           {item.kind === 'restart' && <span>It goes on in the same conversation. Nothing it wrote is lost.</span>}
-          {alwaysAsks(item.kind) && item.kind !== 'answer' && (
-            <span className="bh-lock">
-              <LineIcon name="lock" size={14} /> Always asks you
+          {problem?.still && (
+            <span className="bai-name" role="alert">
+              {problem.text}
             </span>
           )}
-          {(startsTeam(item) || item.kind === 'restart') && <span className="bh-plan">Uses your Claude plan</span>}
-          {stopsWork(item) && <span className="bh-lock">Stops the team at work</span>}
-          {paused && startsTeam(item) && <span className="bh-lock">{NO_TEAM}</span>}
           {canChange && !leaving && !problem?.still && mayAlways(item) && <AlwaysLink item={item} answers={answers} />}
+          {alwaysAsks(item.kind) && item.kind !== 'answer' && !problem?.still && (
+            <span className="bai-lock">
+              <LineIcon name="lock" size={14} />
+              Always asks you
+            </span>
+          )}
+          {(startsTeam(item) || item.kind === 'restart') && !problem?.still && (
+            <span className="bai-plan">Uses your Claude plan</span>
+          )}
+          {stopsWork(item) && <span className="bai-lock">Stops the team at work</span>}
+          {paused && startsTeam(item) && <span className="bai-lock">{NO_TEAM}</span>}
         </div>
-        {problem && (
-          <p className="bh-problem" role="alert">
+        {problem && !problem.still && (
+          <p className="bai-small bai-name" role="alert">
             {problem.text}
           </p>
         )}
@@ -380,22 +390,22 @@ function DoneRow({
   const undo = buttonWord('undo', 'Undo', busy, problem, stops ? 'Stopping' : 'Undoing');
 
   return (
-    <li ref={row} className="bh-row" data-row="done" data-testid={`done-${item.kind}`}>
-      <span className={undone ? 'bh-tick is-off' : 'bh-tick'} aria-hidden="true">
+    <li ref={row} className="bai-row" data-row="done" data-testid={`done-${item.kind}`}>
+      <span className={undone ? 'bai-tick is-off' : 'bai-tick'} aria-hidden="true">
         <LineIcon name={undone ? 'minus' : 'check'} size={14} />
       </span>
-      <div className="bh-words">
-        <p className="bh-name">{doneText(item)}</p>
-        <p className="bh-small-text">
+      <div className="bai-grow">
+        <p className="bai-name">{doneText(item)}</p>
+        <p className="bai-small">
           <Key id={item.ticketId} onLeave={onLeave} /> {doneWhy(item, currentActor())}
         </p>
         {undone && (
-          <output className="bh-small-text bh-name bh-line">
+          <output className="bai-small bai-name">
             {undoneRow(item, currentActor(), learned)}
             {learned && (
               <>
                 {' '}
-                <button type="button" className="bh-why" onClick={onSettings}>
+                <button type="button" className="bai-link" onClick={onSettings}>
                   Change this in Settings
                 </button>
               </>
@@ -403,7 +413,7 @@ function DoneRow({
           </output>
         )}
         {problem && (
-          <p className="bh-problem" role="alert">
+          <p className="bai-small bai-name" role="alert">
             {problem.changedBy ? changedSince(item, problem.changedBy) : problem.text}
           </p>
         )}
@@ -411,14 +421,16 @@ function DoneRow({
       {!undone && !problem?.kept && !ofCheckIn(item) && (
         <button
           type="button"
-          className="bh-btn"
+          className="bai-btn"
           data-key="u"
           aria-label={`${problem?.retry === 'undo' ? 'Try again' : 'Undo'}: ${doneText(item)}, ${item.ticketId}`}
           title={canChange ? offline : READ_ONLY}
           aria-disabled={held || !canChange}
           onClick={() => canChange && !held && answers.undo(item)}
         >
-          <LineIcon name="undo" size={13} /> {undo}
+          {!busy && <LineIcon name="undo" size={13} />}
+          {busy && <span className="bai-spin" aria-hidden="true" />}
+          {undo}
         </button>
       )}
     </li>
@@ -431,7 +443,7 @@ function useReturnFocus({ returnTo, returned }: SuggestionAnswers) {
     if (!returnTo) return;
     if (document.activeElement === document.body) {
       const why = document.querySelector<HTMLElement>(`[data-why="${returnTo}"]`);
-      (why ?? document.querySelector<HTMLElement>('[data-testid="needs-yes"] h3'))?.focus();
+      (why ?? document.querySelector<HTMLElement>('[data-testid="needs-yes"] h2'))?.focus();
     }
     returned();
   }, [returnTo, returned]);
@@ -443,18 +455,36 @@ function sinceText(since: string): string {
   return `${dayText(at)} at ${clockText(at)}`;
 }
 
-/** "Needs your yes" and "Done for you"; nothing before the first round, unless Board AI did or asked something. */
+const COUNTS = ['', 'one', 'two', 'three', 'four'];
+
+/** What the card says of its rows: nothing happened by itself, also when somebody else answered some of them. */
+function standingWords(shown: number, open: number): string {
+  if (!shown) return 'Nothing waits for you.';
+  if (shown === open || !open) return 'Nothing here has happened yet.';
+  if (open === 1) return 'The other one has not happened yet.';
+  return `The other ${COUNTS[open] ?? open} have not happened yet.`;
+}
+
+/**
+ * The two columns of the page: "Needs your yes" between what stands before and after it, and "Done for you" above the
+ * rest of the right column. The keys of both lists are kept here.
+ */
 export function SuggestionCards({
   data,
   checked,
+  quiet,
   paused,
-  updatedAt,
   answers,
   onLeave,
   onSettings,
   since,
   logHref,
   off,
+  held,
+  before,
+  after,
+  side,
+  swapSide,
 }: {
   data: BoardActions | undefined;
   /** "Not here" was chosen: nothing is asked, and what was done keeps its Undo. */
@@ -465,13 +495,20 @@ export function SuggestionCards({
   logHref?: string;
   /** A full round has ended, so "nothing waits" is something to say. */
   checked: boolean;
+  /** Nothing is stuck or late and nothing was found: no card that says 0. */
+  quiet: boolean;
   /** Everything AI of the project is paused. */
   paused: boolean;
-  /** When the list was last read, in milliseconds. */
-  updatedAt: number;
   answers: SuggestionAnswers;
   onLeave: () => void;
   onSettings: () => void;
+  /** Stands in the place of "Needs your yes" while the list is read, and when it could not be. */
+  held?: ReactNode;
+  before?: ReactNode;
+  after?: ReactNode;
+  side?: ReactNode;
+  /** `side` stands alone in the right column, in place of "Done for you". */
+  swapSide?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
@@ -497,131 +534,149 @@ export function SuggestionCards({
     said?.doing === 'yes' && said.always ? data?.items.find((i) => i.id === said.id && i.state === 'done') : undefined;
   useLineEnds(refused?.id, () => move(answers.quiet));
   const shownAsks = useLeaving(all ? asks : asks.slice(0, SHOWN));
-  if (!checked && !asks.length && !done.length && !refused) return null;
   const open = asks.filter((i) => i.state === 'suggested').length;
+  const some = checked || asks.length > 0 || done.length > 0 || !!refused;
+  const nothing = quiet && !asks.length && !done.length && !refused;
+  let words: ReactNode = standingWords(asks.length, open);
+  if (refused) {
+    words = ofCheckIn(refused) ? (
+      `${afterNo(refused)}. ${notAgain(refused)}`
+    ) : (
+      <>
+        {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for 30 days.
+      </>
+    );
+  } else if (always) {
+    words = (
+      <>
+        Done. {fromNowOn(always.kind)}{' '}
+        <button type="button" className="bai-link" onClick={onSettings}>
+          Change this in Settings
+        </button>
+      </>
+    );
+  }
+  const saying = !!refused || !!always;
   return (
-    <div className="bh-lists" ref={cards}>
-      {!off && (
-        <section className="bh-card is-need" data-testid="needs-yes">
-          <div className="bh-top">
-            <h3 className="bh-h" tabIndex={-1}>
-              Needs your yes
-            </h3>
-            <span className="bh-count">{open}</span>
-          </div>
-          <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
-          <Offline since={updatedAt} />
-          {refused && (
-            <output className="bh-small-text bh-name bh-line">
-              {ofCheckIn(refused) ? (
-                `${afterNo(refused)}. ${notAgain(refused)}`
-              ) : (
-                <>
-                  {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for
-                  30 days.
-                </>
+    <div className="bai-home-cols" ref={cards}>
+      <div className="bai-home-main">
+        {before}
+        {!off &&
+          (held ??
+            (some && !nothing && (
+              <section className="bai-card is-need is-paper" data-testid="needs-yes">
+                <div className="bai-top">
+                  <h2 className="bai-home-h2" tabIndex={-1}>
+                    Needs your yes
+                  </h2>
+                  <span className="bai-count">{open}</span>
+                </div>
+                <p className={saying ? 'bai-small bai-name' : 'bai-small'} role={saying ? 'status' : undefined}>
+                  {words}
+                </p>
+                {shownAsks.length > 0 && (
+                  <ul className="bai-rows" ref={list} aria-label="Needs your yes">
+                    {shownAsks.map((item) => (
+                      <AskRow
+                        key={item.id}
+                        item={item}
+                        leaving={item.leaving}
+                        canChange={canChange}
+                        paused={paused}
+                        answers={answers}
+                        onLeave={onLeave}
+                      />
+                    ))}
+                  </ul>
+                )}
+                {asks.length > SHOWN && (
+                  <p>
+                    <button type="button" className="bai-link" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                      {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
+                    </button>
+                  </p>
+                )}
+                {asks.length > 0 && canChange && (
+                  <p className="bai-keys">
+                    <kbd>↑</kbd>
+                    <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
+                  </p>
+                )}
+              </section>
+            )))}
+        {after}
+      </div>
+      <div className="bai-home-side">
+        {some && !nothing && !swapSide && (
+          <section className="bai-card is-done is-paper" data-testid="done-for-you">
+            <div className="bai-top">
+              <h2 className="bai-home-h2">Done for you</h2>
+              <span className="bai-count">{done.filter((i) => i.state === 'done').length}</span>
+            </div>
+            <p className="bai-small">
+              {since ? `Since you were here ${sinceText(since)}.` : 'In the last full round, and your yes since then.'}
+            </p>
+            {done.length > 0 ? (
+              <ul className="bai-rows" aria-label="Done for you">
+                {done.map((item) => (
+                  <DoneRow
+                    key={item.id}
+                    item={item}
+                    canChange={canChange}
+                    answers={answers}
+                    onLeave={onLeave}
+                    onSettings={onSettings}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p>Nothing was changed.</p>
+            )}
+            <div className="bai-top">
+              <span className="bai-grow">
+                {logHref && (
+                  <a className="bai-link" href={logHref}>
+                    See all in the log
+                  </a>
+                )}
+              </span>
+              {canChange && done.some((i) => i.state === 'done' && !ofCheckIn(i)) && (
+                <span className="bai-keys">
+                  <kbd>U</kbd> undo
+                </span>
               )}
-            </output>
-          )}
-          {always && (
-            <output className="bh-small-text bh-name bh-line">
-              {fromNowOn(always.kind)}{' '}
-              <button type="button" className="bh-why" onClick={onSettings}>
-                Change this in Settings
-              </button>
-            </output>
-          )}
-          {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
-          {shownAsks.length > 0 && (
-            <ul className="bh-rows" ref={list}>
-              {shownAsks.map((item) => (
-                <AskRow
-                  key={item.id}
-                  item={item}
-                  leaving={item.leaving}
-                  canChange={canChange}
-                  paused={paused}
-                  answers={answers}
-                  onLeave={onLeave}
-                />
-              ))}
-            </ul>
-          )}
-          {asks.length > 0 && canChange && (
-            <p className="bh-small-text bh-keys">
-              <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
-            </p>
-          )}
-          {asks.length > SHOWN && (
-            <p>
-              <button type="button" className="bh-why" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-                {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
-              </button>
-            </p>
-          )}
-        </section>
-      )}
-      {done.length > 0 && (
-        <section className="bh-card is-done" data-testid="done-for-you">
-          <div className="bh-top">
-            <h3 className="bh-h">Done for you</h3>
-            <span className="bh-count">{done.filter((i) => i.state === 'done').length}</span>
-          </div>
-          <p className="bh-small-text">
-            {since ? `Since ${sinceText(since)}.` : 'In the last full round, and your yes since then.'}
-          </p>
-          <ul className="bh-rows">
-            {done.map((item) => (
-              <DoneRow
-                key={item.id}
-                item={item}
-                canChange={canChange}
-                answers={answers}
-                onLeave={onLeave}
-                onSettings={onSettings}
-              />
-            ))}
-          </ul>
-          {canChange && done.some((i) => i.state === 'done' && !ofCheckIn(i)) && (
-            <p className="bh-small-text bh-keys">
-              <kbd>U</kbd> undo
-            </p>
-          )}
-          {logHref && (
-            <p>
-              <a className="bh-why" href={logHref}>
-                See all in the log
-              </a>
-            </p>
-          )}
-        </section>
-      )}
+            </div>
+          </section>
+        )}
+        {side}
+      </div>
     </div>
   );
 }
 
 /** The place of "Needs your yes" while the list is read, and when it could not be. */
-export function SuggestionsAbsent({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+export function SuggestionsAbsent({ failed, onRetry }: Readonly<{ failed: boolean; onRetry: () => void }>) {
   if (!failed) {
     return (
-      <section className="bh-card is-need bh-loading" data-testid="needs-yes-loading">
-        <h3 className="bh-h">Needs your yes</h3>
-        <span className="bh-skeleton" aria-hidden="true" />
-        <span className="bh-skeleton" aria-hidden="true" />
+      <section className="bai-card is-need is-paper" data-testid="needs-yes-loading">
+        <h2 className="bai-home-h2">Needs your yes</h2>
+        <Skeleton />
       </section>
     );
   }
   return (
-    <section className="bh-card is-need" data-testid="needs-yes-failed">
-      <h3 className="bh-h">Needs your yes</h3>
-      <p className="bh-banner is-bad" role="alert">
+    <section className="bai-card is-need is-paper" data-testid="needs-yes-failed">
+      <h2 className="bai-home-h2">Needs your yes</h2>
+      <Line
+        tone="bad"
+        after={
+          <button type="button" className="bai-link" onClick={onRetry}>
+            Try again
+          </button>
+        }
+      >
         Couldn&apos;t load what needs your yes.
-      </p>
-      <p>
-        <button type="button" className="bh-btn" onClick={onRetry}>
-          Try again
-        </button>
-      </p>
+      </Line>
     </section>
   );
 }

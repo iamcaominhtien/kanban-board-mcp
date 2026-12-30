@@ -7,14 +7,24 @@ import { extractError } from '../../api/extractError';
 import type { BoardAction, BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { buildLogLink } from '../aiteam/logAddress';
-import { AskBar, BoardSettings, ChoseOff, DayLines, FirstLook, TeamsSay } from './BoardDesk';
+import { AskBar, BoardSettings, ChoseOff, FirstLook, TeamsSay } from './BoardDesk';
+import { BoardHead } from './BoardHead';
+import { headBefore, headOf } from './boardHead';
+import { Line, Skeleton } from './deskParts';
 import { useAssist } from './AssistContext';
-import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
-import { AskOnce, kept, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
+import {
+  AskOnce,
+  kept,
+  SuggestionCards,
+  SuggestionOpen,
+  SuggestionsAbsent,
+  useOnline,
+  waiting,
+} from './BoardSuggestions';
 import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
-import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
+import { clockText, dayText, isRunning, lastFull } from './roundText';
 import './assist.css';
 import './boardHealth.css';
 import { LineIcon } from '../ui/LineIcon';
@@ -54,10 +64,13 @@ const SLEEPS: Record<string, string> = {
 function InsightRow({
   ins,
   asked,
+  offline,
   onChanged,
   onLeave,
 }: {
   ins: Insight;
+  /** Why the buttons are off, when the connection is lost. */
+  offline?: string;
   /** A suggestion about its ticket waits above. */
   asked: boolean;
   /** Reads the list again; `said` is what happened to the finding. */
@@ -83,14 +96,14 @@ function InsightRow({
   const ticket = ins.ticketId;
   const name = ticket ?? ins.title;
   return (
-    <li className="bh-row" data-testid={`insight-${ins.kind}`}>
-      <div className="bh-words">
+    <li className="bai-row" data-testid={`insight-${ins.kind}`}>
+      <div className="bai-grow">
         <p>
           {ticket && !ins.title.includes(ticket) && (
             <>
               <button
                 type="button"
-                className="bh-key"
+                className="bai-key"
                 title={`Open ${ticket}`}
                 onClick={() => {
                   onLeave();
@@ -101,61 +114,94 @@ function InsightRow({
               </button>{' '}
             </>
           )}
-          <span className="bh-name">
+          <span className="bai-name">
             <WithPills text={ins.title} beforeOpen={onLeave} />
           </span>
         </p>
-        <p className="bh-muted">
-          {ins.detail}
+        <p className="bai-muted bai-small">
+          {restorable ? sleepsText(ins) : ins.detail}
           {asked && ' I ask above.'}
         </p>
-        {error && <p className="bh-wrong">{error}</p>}
+        {error && (
+          <p className="bai-small bai-name" role="alert">
+            {error}
+          </p>
+        )}
       </div>
-      {restorable ? (
-        <button
-          type="button"
-          className="bh-btn"
-          aria-label={`Restore: ${ins.title}`}
-          disabled={busy}
-          onClick={() => void run(() => assistApi.insight(ins.id, 'restore'))}
-        >
-          Restore
-        </button>
-      ) : (
-        <>
-          <PickButton
-            name="Snooze"
-            label={`Snooze: ${ins.title}`}
-            className="bh-btn"
-            options={SNOOZES}
-            onChoose={(h) =>
-              void run(() => assistApi.insight(ins.id, 'snooze', Number(h)), `${name} sleeps ${SLEEPS[h]}.`)
-            }
-          >
-            <LineIcon name="clock" size={13} /> Snooze
-          </PickButton>
+      <div className="bai-acts">
+        {restorable ? (
           <button
             type="button"
-            className="bh-btn"
-            aria-label={`Dismiss: ${ins.title}`}
-            disabled={busy}
-            onClick={() =>
-              void run(
-                () => assistApi.insight(ins.id, 'dismiss'),
-                `${name} is dismissed. It comes back only if it gets worse.`,
-              )
-            }
+            className="bai-btn"
+            aria-label={`Restore: ${ins.title}`}
+            title={offline}
+            aria-disabled={busy || !!offline}
+            onClick={() => !busy && !offline && void run(() => assistApi.insight(ins.id, 'restore'))}
           >
-            Dismiss
+            Restore
           </button>
-        </>
-      )}
+        ) : (
+          <>
+            <PickButton
+              name="Snooze"
+              label={`Snooze: ${ins.title}`}
+              className="bai-btn"
+              options={SNOOZES}
+              onChoose={(h) =>
+                void run(() => assistApi.insight(ins.id, 'snooze', Number(h)), `${name} sleeps ${SLEEPS[h]}.`)
+              }
+            >
+              <LineIcon name="clock" size={13} /> Snooze
+            </PickButton>
+            <button
+              type="button"
+              className="bai-btn"
+              aria-label={`Dismiss: ${ins.title}`}
+              title={offline}
+              aria-disabled={busy || !!offline}
+              onClick={() =>
+                !busy &&
+                !offline &&
+                void run(
+                  () => assistApi.insight(ins.id, 'dismiss'),
+                  `${name} is dismissed. It comes back only if it gets worse.`,
+                )
+              }
+            >
+              Dismiss
+            </button>
+          </>
+        )}
+      </div>
     </li>
   );
 }
 
+/** Why a finding is not in the list. */
+function sleepsText(ins: Insight): string {
+  if (ins.state === 'snoozed') {
+    if (!ins.snoozedUntil) return 'Sleeps for now.';
+    const until = new Date(ins.snoozedUntil);
+    const day = dayText(until);
+    return `Sleeps until ${day === 'today' ? clockText(until) : day.replace(/^on /, '')}.`;
+  }
+  const at = new Date(ins.updatedAt);
+  const month = at.toLocaleDateString('en-GB', { month: 'long' });
+  return `Dismissed on ${at.getDate()} ${month}. It comes back only if it gets worse.`;
+}
+
 /** What the last full round has to say about itself: it failed, or it had to do without AI. */
-function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry: () => void; onConnect: () => void }) {
+function RoundNote({
+  panel,
+  onRetry,
+  onConnect,
+  onUsage,
+}: {
+  panel: HealthPanel;
+  onRetry: () => void;
+  onConnect: () => void;
+  onUsage: () => void;
+}) {
   const retry = useRef<HTMLButtonElement>(null);
   const last = lastFull(panel.rounds);
   const failed = !!last?.error;
@@ -166,12 +212,9 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
 
   if (panel.paused && !failed) {
     return (
-      <div className="bh-note bh-note-warn">
-        <LineIcon name="warning" size={13} />
-        <span>
-          This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.
-        </span>
-      </div>
+      <Line tone="warn">
+        This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.
+      </Line>
     );
   }
   if (!last?.endedAt) return null;
@@ -182,48 +225,68 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
         ? `Couldn't finish the AI part of the round at ${clockText(new Date(last.endedAt))}. What I counted is here. Nothing is lost.`
         : last.error;
     return (
-      <div className="bh-note bh-note-bad bh-note-in" role="alert">
-        <LineIcon name="warning" size={13} />
-        <span>{why}</span>
-        <button ref={retry} type="button" className="bh-link" onClick={onRetry}>
-          Try again
-        </button>
-      </div>
+      <Line
+        tone="bad"
+        after={
+          <button ref={retry} type="button" className="bai-link" onClick={onRetry}>
+            Try again
+          </button>
+        }
+      >
+        {why}
+      </Line>
     );
   }
-  return <LeftOutNote panel={panel} ai={last.ai} onConnect={onConnect} />;
+  return <LeftOutNote panel={panel} ai={last.ai} onConnect={onConnect} onUsage={onUsage} />;
 }
 
+/** Whether the AI is left out because nobody is signed in. */
+const noAccount = (panel: HealthPanel) =>
+  lastFull(panel.rounds)?.ai === 'not_ready' && !!panel.notReady && panel.notReady.account;
+
 /** Why the last round did without AI, when that is something the person can act on or wait for. */
-function LeftOutNote({ panel, ai, onConnect }: { panel: HealthPanel; ai: BoardRound['ai']; onConnect: () => void }) {
+function LeftOutNote({
+  panel,
+  ai,
+  onConnect,
+  onUsage,
+}: {
+  panel: HealthPanel;
+  ai: BoardRound['ai'];
+  onConnect: () => void;
+  onUsage: () => void;
+}) {
   // nothing to say once somebody has signed in: the next round can ask
   if (ai === 'not_ready' && panel.notReady) {
     // signing in helps, or something else is missing and the server says what
-    const other = panel.notReady.account ? null : panel.notReady.why;
+    if (!panel.notReady.account) return <Line tone="warn">{panel.notReady.why} Until then I only count.</Line>;
     return (
-      <div className="bh-note bh-note-warn">
-        <LineIcon name="warning" size={13} />
-        <span>
-          {other ? `${other} Until then I only count.` : 'No Claude account is connected, so I can only count.'}
-        </span>
-        {!other && (
-          <button type="button" className="bh-link" onClick={onConnect}>
+      <Line
+        tone="warn"
+        after={
+          <button type="button" className="bai-link" onClick={onConnect}>
             Connect an account
           </button>
-        )}
-      </div>
+        }
+      >
+        No Claude account is connected, so I can only count. Your yes, no and Undo still work.
+      </Line>
     );
   }
   if (ai === 'limit') {
     const next = panel.nextFull ? new Date(panel.nextFull) : null;
     return (
-      <div className="bh-note bh-note-warn">
-        <LineIcon name="warning" size={13} />
-        <span>
-          Held back by your limit. I counted without AI.
-          {next && ` It is tried again ${dayText(next)} at ${clockText(next)}.`}
-        </span>
-      </div>
+      <Line
+        tone="warn"
+        after={
+          <button type="button" className="bai-link" onClick={onUsage}>
+            See what you keep
+          </button>
+        }
+      >
+        Held back by your limit. I counted without AI.
+        {next && ` It is tried again ${dayText(next)} at ${clockText(next)}.`}
+      </Line>
     );
   }
   return null;
@@ -232,9 +295,9 @@ function LeftOutNote({ panel, ai, onConnect }: { panel: HealthPanel; ai: BoardRo
 /** The four numbers of the daily digest. */
 function Numbers({ digest }: { digest: NonNullable<HealthPanel['digest']> }) {
   return (
-    <section className="bh-section" data-testid="health-digest">
-      <h3 className="bh-h">Yesterday in numbers</h3>
-      <dl className="bh-facts">
+    <section className="bai-stack" data-testid="health-digest">
+      <h2 className="bai-home-h2">Yesterday in numbers</h2>
+      <dl className="bai-facts">
         {(
           [
             ['Done', digest.done.length],
@@ -253,34 +316,27 @@ function Numbers({ digest }: { digest: NonNullable<HealthPanel['digest']> }) {
   );
 }
 
-type Tab = 'needs' | 'snoozed' | 'dismissed';
-
-/** "1 snoozed, 2 dismissed", which opens those lists. */
-function HiddenFindings({ panel, onTab }: { panel: HealthPanel; onTab: (tab: Tab) => void }) {
-  const hidden = (
+/** "1 snoozed, 2 dismissed", which opens both lists beside the page. */
+function HiddenLink({ panel, onOpen }: { panel: HealthPanel; onOpen: () => void }) {
+  const words = (
     [
       ['snoozed', panel.snoozed.length],
       ['dismissed', panel.dismissed.length],
     ] as const
-  ).filter(([, n]) => n > 0);
-  if (!hidden.length) return null;
+  )
+    .filter(([, n]) => n > 0)
+    .map(([name, n]) => `${n} ${name}`)
+    .join(', ');
+  if (!words) return null;
   return (
-    <p>
-      {hidden.map(([tab, n], i) => (
-        <span key={tab}>
-          {i > 0 && ', '}
-          <button type="button" className="bh-why" onClick={() => onTab(tab)}>
-            {n} {tab}
-          </button>
-        </span>
-      ))}
-    </p>
+    <button type="button" className="bai-link" data-hidden-link onClick={onOpen}>
+      {words}
+    </button>
   );
 }
 
 /** When the person looked at the desk before this time; a first look shows the last day. */
 const DAY_MS = 24 * 3600 * 1000;
-
 /**
  * Notes the visit and returns where "Done for you" starts: the person's visit before this one. Null until the answer
  * is there, so that nothing is read with the visit that was just noted.
@@ -328,9 +384,6 @@ function useNews(items: BoardAction[] | undefined, end: string | null | undefine
   return news;
 }
 
-const newsText = (news: number) =>
-  `Checked just now. ${news} new ${news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.`;
-
 /**
  * A held Enter presses one button of the page, not also the one that takes its place: opening, answering and
  * going on to the next suggestion move the focus to a button each time.
@@ -366,137 +419,163 @@ function noneYet(panel: HealthPanel): boolean {
   return !lastFull(panel.rounds) && !panel.digest && !panel.needsAction.length;
 }
 
-/** What the body of the panel shows while the settings are closed. */
-function PanelBody({
+/** The findings: what is stuck, late or missing, and the way to those put away. */
+function Found({
   panel,
-  tab,
-  running,
-  onChanged,
-  onRetry,
-  onConnect,
-  onLeave,
-  cards,
   asked,
-  desk,
-  onTab,
-  onSettings,
-  counted,
-  news,
+  offline,
+  hiddenOpen,
+  onHidden,
+  onChanged,
+  onLeave,
 }: {
   panel: HealthPanel;
-  /** The suggestions a round just brought. */
-  news: number;
-  /** "Check the board now" was pressed on a board that is off. */
-  counted: boolean;
-  tab: Tab;
-  running: boolean;
-  /** What Board AI did and asks, above the numbers. */
-  cards: ReactNode;
   /** The tickets a suggestion waits for. */
   asked: ReadonlySet<string>;
-  /** Today, the teams and the choice. */
-  desk: Desk;
-  onTab: (tab: Tab) => void;
-  onSettings: () => void;
+  offline?: string;
+  hiddenOpen: boolean;
+  onHidden: () => void;
   onChanged: () => void;
-  onRetry: () => void;
-  onConnect: () => void;
-  /** Closes the panel, which lies over the ticket a row opens. */
   onLeave: () => void;
 }) {
   const placed = useRef<string[]>([]);
-  const rows = kept(
-    { needs: panel.needsAction, snoozed: panel.snoozed, dismissed: panel.dismissed }[tab],
-    placed.current,
-  );
+  const rows = kept(panel.needsAction, placed.current);
   useEffect(() => {
     placed.current = rows.map((row) => row.id);
   });
   const [said, setSaid] = useState<string | null>(null);
-  const off = desk.mode === 'off' && !!desk.chosen;
-  const findings = useRef<HTMLElement>(null);
+  const section = useRef<HTMLElement>(null);
   // the button of a finding goes with its row: the focus stays in the list
   useEffect(() => {
-    if (said && document.activeElement === document.body) findings.current?.querySelector('button')?.focus();
+    if (said && document.activeElement === document.body) section.current?.querySelector('button')?.focus();
   }, [said, panel.needsAction]);
-  const nothingYet = noneYet(panel) && !running;
-  const list = (
-    <ul className="bh-rows">
-      {rows.map((ins) => (
-        <InsightRow
-          key={ins.id}
-          ins={ins}
-          asked={tab === 'needs' && !!ins.ticketId && asked.has(ins.ticketId)}
-          onChanged={(words) => {
-            setSaid(words ?? null);
-            onChanged();
-          }}
-          onLeave={onLeave}
-        />
-      ))}
-    </ul>
-  );
-  if (tab !== 'needs') {
-    return (
-      <section className="bh-section">
-        <button type="button" className="bh-why" onClick={() => onTab('needs')}>
-          Back to today
-        </button>
-        {rows.length ? list : <p className="bh-muted">No {tab} insights.</p>}
-      </section>
-    );
-  }
-  let found: ReactNode = (
-    <section className="bh-section" ref={findings}>
-      <div className="bh-top">
-        <h3 className="bh-h">What I found</h3>
-        <span className="bh-count" data-testid="found-count">
+  const wasOpen = useRef(hiddenOpen);
+  useEffect(() => {
+    // closing the list of those put away gives the focus back to what opened it
+    if (wasOpen.current && !hiddenOpen) section.current?.querySelector<HTMLElement>('[data-hidden-link]')?.focus();
+    wasOpen.current = hiddenOpen;
+  }, [hiddenOpen]);
+  return (
+    <section className="bai-stack" ref={section}>
+      <div className="bai-top">
+        <h2 className="bai-home-h2">What I found</h2>
+        <span className="bai-count" data-testid="found-count">
           {panel.foundTotal ? `${rows.length} of ${panel.foundTotal}` : rows.length}
         </span>
       </div>
-      {said && <output className="bh-small-text bh-name bh-line">{said}</output>}
-      {rows.length ? list : <p className="bh-muted">Nothing is stuck, late or missing.</p>}
-      <HiddenFindings panel={panel} onTab={onTab} />
+      {rows.length ? (
+        <ul className="bai-rows">
+          {rows.map((ins) => (
+            <InsightRow
+              key={ins.id}
+              ins={ins}
+              offline={offline}
+              asked={!!ins.ticketId && asked.has(ins.ticketId)}
+              onChanged={(words) => {
+                setSaid(words ?? null);
+                onChanged();
+              }}
+              onLeave={onLeave}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="bai-muted">Nothing is stuck, late or missing.</p>
+      )}
+      <p>
+        <HiddenLink panel={panel} onOpen={onHidden} /> {said && <output className="bai-small bai-name">{said}</output>}
+      </p>
     </section>
   );
-  if (nothingYet) {
-    found = (
-      <section className="bh-section">
-        <h3 className="bh-h">Nothing to show yet</h3>
-        <p>Press “Check the board now” when you do not want to wait.</p>
-      </section>
-    );
-  }
-  if (off && !counted) found = <ChoseOff desk={desk} onSettings={onSettings} />;
+}
+
+/** The findings put away, each with the way back; it stands where the right column is. */
+function Hidden({
+  panel,
+  offline,
+  onClose,
+  onChanged,
+  onLeave,
+}: {
+  panel: HealthPanel;
+  offline?: string;
+  onClose: () => void;
+  onChanged: () => void;
+  onLeave: () => void;
+}) {
+  const rows = [...panel.snoozed, ...panel.dismissed];
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    section.current?.querySelector('button')?.focus();
+  }, [rows.length]);
+  return (
+    <section className="bai-stack" ref={section} data-testid="hidden-findings">
+      <h2 className="bai-home-h2">Snoozed and dismissed</h2>
+      <ul className="bai-rows">
+        {rows.map((ins) => (
+          <InsightRow key={ins.id} ins={ins} offline={offline} asked={false} onChanged={onChanged} onLeave={onLeave} />
+        ))}
+      </ul>
+      <div>
+        <button type="button" className="bai-btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Why nothing is asked and changed here, or why the AI is left out, above the lists. */
+function Notes({
+  panel,
+  desk,
+  running,
+  counted,
+  offline,
+  readOnly,
+  onRetry,
+  onConnect,
+  onUsage,
+  onSettings,
+}: {
+  panel: HealthPanel;
+  desk: Desk;
+  running: boolean;
+  /** "Check the board now" was pressed on a board that is off. */
+  counted: boolean;
+  /** When the board last said something, while the connection is lost. */
+  offline: number | null;
+  readOnly: boolean;
+  onRetry: () => void;
+  onConnect: () => void;
+  onUsage: () => void;
+  onSettings: () => void;
+}) {
+  const off = desk.mode === 'off' && !!desk.chosen;
   return (
     <>
-      <DayLines desk={desk} />
+      {offline !== null && (
+        <Line tone="warn">Not connected. This is what the board last said, at {clockText(new Date(offline))}.</Line>
+      )}
+      {readOnly && (
+        <Line icon="lock">You can read this project, not change it. A member who can change it answers here.</Line>
+      )}
       {off && counted && (
-        <output className="bh-small-text bh-name">Counted just now, without AI. Nothing was changed.</output>
+        <output className="bai-small bai-name">Counted just now, without AI. Nothing was changed.</output>
       )}
       {!off && desk.chosen && desk.aiOn === false && (
-        <div className="bh-note bh-note-warn" data-testid="no-ai">
-          <LineIcon name="warning" size={13} />
-          <span>AI help with the round is off. I count what is stuck and late, and I do not tag or link.</span>
-          <button type="button" className="bh-link" onClick={onSettings}>
-            Turn it on in Settings
-          </button>
-        </div>
+        <Line
+          testId="no-ai"
+          after={
+            <button type="button" className="bai-link" onClick={onSettings}>
+              Turn it on in Settings
+            </button>
+          }
+        >
+          AI help with the round is off. I count what is stuck and late, and I do not tag or link.
+        </Line>
       )}
-      {running && <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>}
-      {!running && !off && (
-        <>
-          <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} />
-          <p className="bh-when">
-            {/* on the same line, so that what is read below does not move */}
-            {whenText(panel)} {news > 0 && <output>{newsText(news)}</output>}
-          </p>
-        </>
-      )}
-      {cards}
-      {found}
-      <TeamsSay desk={desk} onLeave={onLeave} />
-      {!off && panel.digest && <Numbers digest={panel.digest} />}
+      {!running && !off && <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} onUsage={onUsage} />}
     </>
   );
 }
@@ -526,7 +605,8 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   }, [refetchActions, refetchDesk]);
   const answers = useSuggestionAnswers(reread);
   const { openId, asking, close: closeSuggestion, cancelAsk } = answers;
-  const [tab, setTab] = useState<Tab>('needs');
+  const [hidden, setHidden] = useState(false);
+  const online = useOnline();
   const [settings, setSettings] = useState<'closed' | 'open' | 'closing'>('closed');
   const [pressing, setPressing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -546,7 +626,8 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
     if (loadFailed) retry.current?.focus();
   }, [loadFailed]);
   const news = useNews(actions.data?.items, panel.data && (lastFull(panel.data.rounds)?.endedAt ?? null));
-  const heading = useRef<HTMLHeadingElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const page = useRef<HTMLDialogElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const refetch = panel.refetch;
 
@@ -561,21 +642,28 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   }, [projectId]);
 
   useEffect(() => {
-    const title = heading.current;
-    const page = title?.closest('dialog');
-    title?.addEventListener('keydown', headingKey);
-    page?.addEventListener('keydown', pressOnce);
-    return () => {
-      title?.removeEventListener('keydown', headingKey);
-      page?.removeEventListener('keydown', pressOnce);
+    const dialog = page.current;
+    // the keys of the two lists work from the heading of "Needs your yes" and from the title
+    const onKey = (e: KeyboardEvent) => {
+      pressOnce(e);
+      const at = e.target as HTMLElement;
+      if (at === title.current || at.matches('[data-testid="needs-yes"] h2')) headingKey(e);
     };
+    dialog?.addEventListener('keydown', onKey);
+    return () => dialog?.removeEventListener('keydown', onKey);
   }, []);
 
+  const read = !!panel.data && !!desk.data && (!!actions.data || actions.isError);
+  const focused = useRef(false);
   useEffect(() => {
-    // the heading takes the focus, unless "Try again" already has it
-    const dialog = heading.current?.closest('dialog');
-    if (!dialog?.contains(document.activeElement)) heading.current?.focus();
-  }, []);
+    // the heading of "Needs your yes" takes the focus, unless "Try again" already has it
+    const dialog = page.current;
+    if (!dialog) return;
+    const free = !dialog.contains(document.activeElement) || document.activeElement === title.current;
+    if (!free || focused.current) return;
+    focused.current = read;
+    (dialog.querySelector<HTMLElement>('[data-testid="needs-yes"] h2') ?? title.current)?.focus();
+  }, [read]);
 
   // a round that starts or ends somewhere else shows at once
   useEffect(
@@ -615,13 +703,14 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
       // Esc closes what lies on top: the question, the open suggestion, the settings, then the panel
       if (asking) return cancelAsk();
       if (openId) return closeSuggestion();
+      if (hidden) return setHidden(false);
       if (settings !== 'open') return onClose();
       gear.current?.focus();
       setSettings('closing');
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [settings, onClose, asking, openId, cancelAsk, closeSuggestion]);
+  }, [settings, hidden, onClose, asking, openId, cancelAsk, closeSuggestion]);
 
   const p = panel.data;
   const running = pressing || isRunning(p?.rounds ?? []);
@@ -636,7 +725,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
     if (running) return;
     setPressing(true);
     setSettings('closed');
-    setTab('needs');
+    setHidden(false);
     closeSuggestion();
     setError(null);
     try {
@@ -650,11 +739,56 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const offline = online ? undefined : 'Not connected';
+  const canChange = actions.data?.canChange ?? false;
+  const off = !!d && d.mode === 'off' && !!d.chosen;
+  const waits = actions.data ? waiting(actions.data, answers).filter((i) => i.state === 'suggested').length : 0;
+  const first = !!p && noneYet(p) && !running;
+  const head =
+    p && d
+      ? headOf({ project: ctx?.projectName ?? '', panel: p, desk: d, running, news, waiting: waits, first })
+      : headBefore(ctx?.projectName ?? '');
+  const openSettings = () => {
+    closeSuggestion();
+    setSettings('open');
+  };
+  const leaveFor = (tab: 'accounts' | 'usage') => {
+    onClose();
+    openAiTab?.(tab);
+  };
+  const quiet = !p?.foundTotal && !p?.needsAction.length;
+
+  let found: ReactNode = null;
+  if (p && d) {
+    found = (
+      <Found
+        panel={p}
+        asked={asked}
+        offline={offline}
+        hiddenOpen={hidden}
+        onHidden={() => setHidden(true)}
+        onChanged={() => void refetch()}
+        onLeave={onClose}
+      />
+    );
+    if (off && !counted) found = <ChoseOff desk={d} onSettings={openSettings} />;
+    else if (quiet && !waits) {
+      found = (
+        <div className="bai-stack">
+          <h2 className="bai-home-h2">Nothing to do here</h2>
+          <p>I tell you when a ticket is stuck or late, or when something needs your yes.</p>
+          <p>
+            <HiddenLink panel={p} onOpen={() => setHidden(true)} />
+          </p>
+        </div>
+      );
+    }
+  }
+
   return (
     <div
-      className="ai-overlay"
-      // the page stands beside the chat while there is room for both, as the ticket window does
-      style={{ zIndex: 1050, paddingRight: 'calc(20px + var(--as-chat-w, 0px))' }}
+      className="ai-overlay bh-over"
+      style={{ zIndex: 1050 }}
       // only a click beside the page closes it
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -662,76 +796,60 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
       role="presentation"
     >
       {/* not modal: the chat beside it stays usable, and what closes on a key knows it by data-over-board */}
-      <dialog
-        open
-        className="ai-modal ai-root bh-panel"
-        aria-label="Board AI"
-        data-testid="board-health"
-        data-over-board
-      >
-        <header className="bh-head">
-          <span className="bh-face" aria-hidden="true">
-            <img src={boardAiFace} alt="" />
-          </span>
-          <div className="bh-title">
-            <h2 ref={heading} tabIndex={-1}>
-              Board AI
-            </h2>
-            <p>
-              {p && `${updatedText(noneYet(p) ? [] : p.rounds)} · `}
-              {p?.boardAi ?? 'Board AI'} · {ctx?.projectName}
-            </p>
-          </div>
-          <div className="bh-tools">
-            {/* the first look is a page of its own: nothing but its three choices and the way out */}
-            {!firstLook && (
-              <>
-                <button
-                  type="button"
-                  className={settings !== 'open' ? 'bh-small is-here' : 'bh-small'}
-                  aria-current={settings !== 'open' ? 'page' : undefined}
-                  onClick={() => {
-                    setTab('needs');
-                    setSettings('closed');
-                    closeSuggestion();
-                  }}
-                >
-                  Today
-                </button>
-                <a className="bh-small" href={logHref}>
-                  Log
-                </a>
-                {p?.usesPlan && <span className="bh-plan">Uses your Claude plan</span>}
-                <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
-                  {running && <span className="bh-spin" aria-hidden="true" />}
-                  {running ? 'Checking the board' : 'Check the board now'}
-                </button>
-                <button
-                  ref={gear}
-                  type="button"
-                  className="bh-small"
-                  aria-expanded={settings === 'open'}
-                  onClick={() => {
-                    closeSuggestion();
-                    setSettings((v) => (v === 'open' ? 'closing' : 'open'));
-                  }}
-                >
-                  Settings
-                </button>
-              </>
-            )}
-            <button type="button" className="bh-small" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        </header>
-        {/* outside the part that scrolls, so that a failed press or save is seen */}
-        {error && (
-          <p className="bh-wrong bh-failed" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="bh-body">
+      <dialog ref={page} open className="bai bh-panel" aria-label="Board AI" data-testid="board-health" data-over-board>
+        <div className="bai-home is-ai">
+          <BoardHead
+            head={head}
+            news={news > 0}
+            titleRef={title}
+            onClose={onClose}
+            ways={
+              // the first look is a page of its own: nothing but its three choices and the way out
+              !firstLook && (
+                <>
+                  <button
+                    type="button"
+                    className={settings !== 'open' ? 'is-here' : 'bai-link'}
+                    aria-current={settings !== 'open' ? 'page' : undefined}
+                    onClick={() => {
+                      setHidden(false);
+                      setSettings('closed');
+                      closeSuggestion();
+                    }}
+                  >
+                    Today
+                  </button>
+                  <a className="bai-link" href={logHref}>
+                    Log
+                  </a>
+                  <button
+                    ref={gear}
+                    type="button"
+                    className={settings === 'open' ? 'is-here' : 'bai-link'}
+                    aria-expanded={settings === 'open'}
+                    onClick={() => {
+                      closeSuggestion();
+                      setSettings((v) => (v === 'open' ? 'closing' : 'open'));
+                    }}
+                  >
+                    Settings
+                  </button>
+                  <button
+                    type="button"
+                    className="bai-btn"
+                    title={offline ?? 'A full round: it may tidy, and uses your Claude plan'}
+                    aria-disabled={running || !!offline}
+                    onClick={() => !offline && void check()}
+                  >
+                    {running && <span className="bai-spin" aria-hidden="true" />}
+                    {running ? 'Checking the board' : 'Check the board now'}
+                  </button>
+                  {p?.usesPlan && !noAccount(p) && <span className="bai-plan">Uses your Claude plan</span>}
+                </>
+              )
+            }
+          />
+          {error && <Line tone="bad">{error}</Line>}
           {p && settings !== 'closed' && (
             <div
               className={settings === 'closing' ? 'bh-schedule is-closing' : 'bh-schedule'}
@@ -743,7 +861,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                   mode={d?.mode ?? null}
                   cfg={p.schedule}
                   nextFull={p.nextFull}
-                  canChange={actions.data?.canChange ?? false}
+                  canChange={canChange}
                   onSaved={async () => {
                     await Promise.all([refetch(), refetchDesk()]);
                   }}
@@ -757,15 +875,12 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               key={opened.id}
               next={nextUp}
               item={opened}
-              canChange={actions.data?.canChange ?? false}
+              canChange={canChange}
               paused={p?.paused ?? false}
               updatedAt={actions.dataUpdatedAt}
               answers={answers}
               onLeave={onClose}
-              onSettings={() => {
-                closeSuggestion();
-                setSettings('open');
-              }}
+              onSettings={openSettings}
             />
           )}
           {firstLook && settings === 'closed' && (
@@ -777,73 +892,91 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               onChosen={async () => {
                 await Promise.all([refetch(), refetchDesk()]);
                 // the button that was pressed goes with the first look
-                heading.current?.focus();
+                title.current?.focus();
               }}
             />
           )}
           {/* held until the desk answered: a board nobody chose for starts with the first look */}
           {p && d && settings === 'closed' && !opened && !firstLook && (
-            <PanelBody
-              desk={d}
-              counted={counted}
-              news={news}
-              onTab={setTab}
-              onSettings={() => setSettings('open')}
-              asked={asked}
-              cards={
+            <SuggestionCards
+              data={actions.data}
+              checked={!!lastFull(p.rounds)?.endedAt}
+              quiet={quiet}
+              paused={p.paused ?? false}
+              answers={answers}
+              onLeave={onClose}
+              onSettings={openSettings}
+              since={since ?? undefined}
+              logHref={logHref}
+              off={off}
+              held={
                 !actions.data && (actions.isError || actions.isPending) ? (
                   <SuggestionsAbsent failed={actions.isError} onRetry={() => void refetchActions()} />
-                ) : (
-                  <SuggestionCards
-                    data={actions.data}
-                    checked={!!lastFull(p.rounds)?.endedAt}
-                    paused={p.paused ?? false}
-                    updatedAt={actions.dataUpdatedAt}
-                    answers={answers}
+                ) : undefined
+              }
+              before={
+                <Notes
+                  panel={p}
+                  desk={d}
+                  running={running}
+                  counted={counted}
+                  offline={online ? null : actions.dataUpdatedAt || panel.dataUpdatedAt}
+                  readOnly={!d.canChange || actions.data?.canChange === false}
+                  onRetry={() => void check()}
+                  onConnect={() => leaveFor('accounts')}
+                  onUsage={() => leaveFor('usage')}
+                  onSettings={openSettings}
+                />
+              }
+              after={found}
+              side={
+                hidden ? (
+                  <Hidden
+                    panel={p}
+                    offline={offline}
+                    onClose={() => setHidden(false)}
+                    onChanged={() => void refetch()}
                     onLeave={onClose}
-                    onSettings={() => setSettings('open')}
-                    since={since ?? undefined}
-                    logHref={logHref}
-                    off={d.mode === 'off' && !!d.chosen}
                   />
+                ) : (
+                  <>
+                    <TeamsSay desk={d} noAccount={noAccount(p)} first={first} onLeave={onClose} />
+                    {!off && !first && p.digest && <Numbers digest={p.digest} />}
+                  </>
                 )
               }
-              panel={p}
-              tab={tab}
-              running={running}
-              onChanged={() => void refetch()}
-              onRetry={() => void check()}
-              onLeave={onClose}
-              onConnect={() => {
+              swapSide={hidden}
+            />
+          )}
+          {!read && !loadFailed && !firstLook && <Skeleton />}
+          {loadFailed && (
+            <Line
+              tone="bad"
+              after={
+                <button
+                  ref={retry}
+                  type="button"
+                  className="bai-link"
+                  onClick={() => void Promise.all([refetch(), refetchDesk()])}
+                >
+                  Try again
+                </button>
+              }
+            >
+              Couldn&apos;t load the desk of Board AI.
+            </Line>
+          )}
+          {d && !firstLook && settings === 'closed' && (
+            <AskBar
+              off={offline ?? (p && noAccount(p) ? 'No Claude account is connected' : undefined)}
+              onAsk={(text) => {
                 onClose();
-                openAiTab?.('accounts');
+                // from the desk a new chat opens, about this project
+                ctx?.ask({ scope: 'project', text, fresh: true });
               }}
             />
           )}
-          {loadFailed && (
-            <div className="bh-note bh-note-bad" role="alert">
-              <LineIcon name="warning" size={13} />
-              <span>Couldn&apos;t load Board AI. {extractError(panel.error ?? desk.error)}</span>
-              <button
-                ref={retry}
-                type="button"
-                className="bh-link"
-                onClick={() => void Promise.all([refetch(), refetchDesk()])}
-              >
-                Try again
-              </button>
-            </div>
-          )}
         </div>
-        {d && !firstLook && settings === 'closed' && (
-          <AskBar
-            onAsk={(text) => {
-              onClose();
-              // from the desk a new chat opens, about this project
-              ctx?.ask({ scope: 'project', text, fresh: true });
-            }}
-          />
-        )}
         {asking && <AskOnce asking={asking} answers={answers} />}
       </dialog>
     </div>
