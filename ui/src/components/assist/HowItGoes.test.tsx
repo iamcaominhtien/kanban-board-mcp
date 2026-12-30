@@ -147,6 +147,11 @@ describe('what "How it goes" says', () => {
     });
   });
 
+  it.each(['Outside AI', 'Outside AI 2'])('does not call the AI that sent no name "Your %s"', (label) => {
+    const outside = { label, lastSeen: at(9, 59) };
+    expect(told(line({ outside }), NOW).who).toBe(label);
+  });
+
   it.each([
     ['no_right', 'You can read this project, not change it'],
     ['outside', 'It works in your own window, so the board cannot ask it'],
@@ -191,7 +196,7 @@ describe('the section', () => {
     expect(shown.ask).not.toHaveBeenCalled();
   });
 
-  it('shows the team with a round face, its corner badge not cut off', () => {
+  it('shows the team with a round face', () => {
     render(<HowItGoes ticketId="KAN-1" />);
     const face = document.querySelector<HTMLElement>('.hig-ai > span');
     expect(face?.style.borderRadius).toBe('50%');

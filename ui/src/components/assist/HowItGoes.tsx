@@ -82,11 +82,14 @@ function noAnswer(line: CheckinLine, askedAt: string): Told {
   return { face: 'board', who: 'Board AI', when: clockText(noticed), words: `${since}${step}` };
 }
 
+/** An AI from outside by the name of its program; one that sent none keeps the board's word for it. */
+const yours = (label: string) => (label.startsWith('Outside AI') ? label : `Your ${label}`);
+
 /** What "How it goes" says about the ticket at `now`. */
 export function told(line: CheckinLine, now: Date): Told {
   if (line.outside) {
     const words = `last sign of life ${minutes(minutesSince(line.outside.lastSeen, now))} ago.`;
-    return { face: 'outside', who: `Your ${line.outside.label}`, when: clock(line.outside.lastSeen), words };
+    return { face: 'outside', who: yours(line.outside.label), when: clock(line.outside.lastSeen), words };
   }
   const who = teamName(line.team ?? '');
   if (!going(line)) return { face: 'team', who, when: clock(line.run?.endedAt), words: ended(line) };
