@@ -72,6 +72,8 @@ CREATE TABLE ai_audit (
 	reverted_by LONGTEXT, 
 	prev_hash LONGTEXT NOT NULL, 
 	hash LONGTEXT NOT NULL, 
+	content_hash VARCHAR(255), 
+	emptied_at VARCHAR(255), 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -81,7 +83,7 @@ CREATE INDEX ix_ai_audit_project_id ON ai_audit (project_id);
 
 CREATE INDEX ix_ai_audit_run_id ON ai_audit (run_id);
 
-CREATE INDEX ix_ai_audit_seq ON ai_audit (seq);
+CREATE UNIQUE INDEX ix_ai_audit_seq ON ai_audit (seq);
 
 CREATE TABLE ai_chat (
 	id VARCHAR(255) NOT NULL, 
@@ -337,6 +339,7 @@ CREATE TABLE ai_project_settings (
 	lessons_mode LONGTEXT NOT NULL, 
 	lessons_max INTEGER NOT NULL, 
 	ops LONGTEXT NOT NULL, 
+	audit_retention_confirmed LONGTEXT, 
 	PRIMARY KEY (project_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1928,4 +1931,23 @@ CREATE TABLE board_seen (
 	member_id VARCHAR(255) NOT NULL, 
 	seen_at VARCHAR(255) NOT NULL, 
 	PRIMARY KEY (project_id, member_id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE ai_audit_state (
+	id VARCHAR(255) NOT NULL, 
+	baseline_seq INTEGER NOT NULL, 
+	last_seq INTEGER NOT NULL, 
+	last_hash VARCHAR(255) NOT NULL, 
+	good_seq INTEGER NOT NULL, 
+	good_hash VARCHAR(255) NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	checked_at VARCHAR(255), 
+	checked_entries INTEGER, 
+	broken LONGTEXT, 
+	notified VARCHAR(255), 
+	running_at VARCHAR(255), 
+	check_day VARCHAR(255), 
+	empty_day VARCHAR(255), 
+	removed LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;

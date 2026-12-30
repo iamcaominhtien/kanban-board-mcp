@@ -198,7 +198,7 @@ pub async fn create_run(session: &Session, new: NewRun<'_>) -> Result<ai_run::Mo
             detail,
         },
     )
-    .await?;
+    .await;
     RT.wake.set();
     publish_dict(&run).await;
     Ok(run)

@@ -471,7 +471,7 @@ pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -
             ..audit::Entry::default()
         },
     )
-    .await?;
+    .await;
     Ok(row)
 }
 

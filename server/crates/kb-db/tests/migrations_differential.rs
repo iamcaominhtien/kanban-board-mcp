@@ -71,7 +71,10 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
 
 /// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
 /// what the column adds to the table's SQL on SQLite.
-const POST_PYTHON: [(&str, &str, &str); 9] = [
+const POST_PYTHON: [(&str, &str, &str); 12] = [
+    ("ai_audit", "content_hash", ", content_hash VARCHAR"),
+    ("ai_audit", "emptied_at", ", emptied_at VARCHAR"),
+    ("ai_project_settings", "audit_retention_confirmed", ", audit_retention_confirmed VARCHAR"),
     ("idea_advice", "facts", ", facts VARCHAR"),
     ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
@@ -98,6 +101,7 @@ fn strip_post_python_tables(dump: &mut Value) {
         "board_action",
         "board_checkin",
         "board_seen",
+        "ai_audit_state",
     ] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");

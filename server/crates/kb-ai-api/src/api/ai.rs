@@ -418,7 +418,14 @@ fn set_column(settings: &mut ai_project_settings::Model, key: &str, value: &Valu
         "board_runs_per_day" => settings.board_runs_per_day = int_column(key, value)?,
         "board_at_cap" => settings.board_at_cap = text(),
         "run_memory_limit_mb" => settings.run_memory_limit_mb = int_column(key, value)?.unwrap_or_default(),
-        "audit_retention_days" => settings.audit_retention_days = int_column(key, value)?,
+        "audit_retention_days" => {
+            let days = int_column(key, value)?;
+            // another number than the one an admin agreed to: nothing is emptied until they agree again
+            if days != settings.audit_retention_days {
+                settings.audit_retention_confirmed = None;
+            }
+            settings.audit_retention_days = days;
+        }
         "permission_mode" => settings.permission_mode = text(),
         "lessons_mode" => settings.lessons_mode = text(),
         "lessons_max" => settings.lessons_max = int_column(key, value)?.unwrap_or_default(),

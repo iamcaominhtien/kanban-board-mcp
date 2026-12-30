@@ -16,6 +16,7 @@ pub struct Running {
     docs_convert: JoinHandle<()>,
     idea_digests: JoinHandle<()>,
     board_rounds: JoinHandle<()>,
+    log_care: JoinHandle<()>,
 }
 
 /// Bring the database up and start the background work.
@@ -48,7 +49,8 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     let docs_convert = tokio::spawn(docs_convert_loop());
     let idea_digests = tokio::spawn(kb_assist::assistant::idea_digest::digest_loop());
     let board_rounds = tokio::spawn(kb_assist::assistant::round::round_loop());
-    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests, board_rounds })
+    let log_care = tokio::spawn(kb_ai_run::log_care::care_loop());
+    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests, board_rounds, log_care })
 }
 
 /// Refuses a test's clock on a board whose workspace folder the test did not name, before anything goes by it.
@@ -122,6 +124,7 @@ pub async fn shutdown(running: Running) {
     running.docs_convert.abort();
     running.idea_digests.abort();
     running.board_rounds.abort();
+    running.log_care.abort();
     kb_notify::stop().await;
     // No CLI process outlives the board: cancel the AI runs and kill their process trees
     kb_ai_run::schedules::stop_scheduler().await;

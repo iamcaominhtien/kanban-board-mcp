@@ -1,19 +1,21 @@
 //! Append-only AI audit log. Each entry carries the hash of the one before it, so an edit or a removed row is
 //! detectable (E of the deleted v1 board ai-safety-cost). Entries are redacted before they are written.
+//!
+//! Two processes write it (the server and the runner). Each locks the row of `ai_audit_state` before it reads the end
+//! of the chain, and `seq` is unique, so no number is taken twice. What looks after the log (the check, the emptying of
+//! old texts) is in [`crate::audit_care`].
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Duration, Utc};
 use kb_base::secrets::redact_obj;
 use kb_base::{activity, pyjson, pytext, time};
 use kb_db::Session;
 use kb_db::database;
-use kb_db::entities::{ai_audit, ai_project_settings, ai_run};
+use kb_db::entities::{ai_audit, ai_audit_state, ai_run};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, ExprTrait};
-use kb_db::sea_orm::{
-    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, ModelTrait, QueryFilter, QueryOrder, QuerySelect, Select,
-};
+use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -22,24 +24,54 @@ use sha2::{Digest, Sha256};
 /// closed holding it would block the next one; one `tokio` mutex does the same job here.)
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The hash of an entry over the hash before it (`audit._digest`): SHA-256 of `json.dumps([...], sort_keys=True)`.
+/// The hash of an entry over the hash before it: SHA-256 of a JSON list of the entry's fields.
+///
+/// An entry with a `content_hash` is covered by that hash in place of its content (`detail`), so the content can be
+/// emptied later. One without is in the form of the older app, which covers the content itself.
 pub fn digest(prev: &str, entry: &ai_audit::Model) -> String {
-    // `json.dumps([...], sort_keys=True)`: a list of scalars
-    let body = pyjson::dumps(&json!([
-        prev,
-        entry.id,
-        entry.seq,
-        entry.project_id,
-        entry.member_id,
-        entry.on_behalf_of,
-        entry.run_id,
-        entry.action,
-        entry.target,
-        entry.result,
-        entry.detail,
-        entry.created_at,
-    ]));
-    format!("{:x}", Sha256::digest(body.as_bytes()))
+    let body = match &entry.content_hash {
+        Some(content) => json!([
+            "2",
+            prev,
+            entry.id,
+            entry.seq,
+            entry.project_id,
+            entry.member_id,
+            entry.member_name,
+            entry.on_behalf_of,
+            entry.run_id,
+            entry.action,
+            entry.target,
+            entry.result,
+            content,
+            entry.created_at,
+        ]),
+        // `json.dumps([...], sort_keys=True)`: a list of scalars (`audit._digest`)
+        None => json!([
+            prev,
+            entry.id,
+            entry.seq,
+            entry.project_id,
+            entry.member_id,
+            entry.on_behalf_of,
+            entry.run_id,
+            entry.action,
+            entry.target,
+            entry.result,
+            entry.detail,
+            entry.created_at,
+        ]),
+    };
+    sha256_hex(&pyjson::dumps(&body))
+}
+
+/// The hash of the content of an entry: its `detail`, the one field that holds free text.
+pub fn content_digest(detail: &str) -> String {
+    sha256_hex(detail)
+}
+
+fn sha256_hex(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
 /// The group of the "What" filter that holds the changes of tickets and Docs pages.
@@ -50,6 +82,23 @@ pub const GROUP_RUNS: &str = "runs";
 pub const GROUP_TEAMS: &str = "teams";
 /// The group of the "What" filter that holds what Board AI did.
 pub const GROUP_BOARD_AI: &str = "board_ai";
+
+/// The nightly job emptied old texts; its `detail` says up to which day, so that the check knows the stubs are right.
+pub const LOG_EMPTIED: &str = "log_emptied";
+/// An AI made a ticket through an MCP tool.
+pub const TICKET_CREATED: &str = "ticket_created";
+/// An AI changed a ticket through an MCP tool.
+pub const TICKET_CHANGED: &str = "ticket_changed";
+/// An AI deleted a ticket through an MCP tool.
+pub const TICKET_DELETED: &str = "ticket_deleted";
+/// An AI made a Docs page through an MCP tool.
+pub const PAGE_CREATED: &str = "page_created";
+/// An AI changed a Docs page through an MCP tool.
+pub const PAGE_CHANGED: &str = "page_changed";
+/// An AI deleted a Docs page through an MCP tool.
+pub const PAGE_DELETED: &str = "page_deleted";
+/// Claude Code's guard refused a tool call of a run.
+pub const GUARD_REFUSED: &str = "guard_refused";
 
 /// Every action an entry may have, with the groups of the "What" filter it stands in. The one list: the page has a
 /// sentence for each (`ui/src/components/aiteam/logWords.ts`), and [`record`] refuses any other in debug builds and
@@ -64,6 +113,7 @@ pub const ACTIONS: &[(&str, &[&str])] = &[
     ("project_paused", &[GROUP_TEAMS]),
     ("project_resumed", &[GROUP_TEAMS]),
     ("account_signin", &[GROUP_TEAMS]),
+    (LOG_EMPTIED, &[GROUP_TEAMS]),
     ("ticket_edited_during_run", &[GROUP_TICKETS, GROUP_RUNS]),
     ("ask_person", &[GROUP_RUNS]),
     ("answer_question", &[GROUP_RUNS]),
@@ -85,6 +135,13 @@ pub const ACTIONS: &[(&str, &[&str])] = &[
     ("board_ai_start", &[GROUP_BOARD_AI, GROUP_RUNS]),
     ("board_ai_answer", &[GROUP_BOARD_AI, GROUP_TICKETS]),
     ("board_ai_restart", &[GROUP_BOARD_AI, GROUP_RUNS]),
+    (TICKET_CREATED, &[GROUP_TICKETS]),
+    (TICKET_CHANGED, &[GROUP_TICKETS]),
+    (TICKET_DELETED, &[GROUP_TICKETS]),
+    (PAGE_CREATED, &[GROUP_TICKETS]),
+    (PAGE_CHANGED, &[GROUP_TICKETS]),
+    (PAGE_DELETED, &[GROUP_TICKETS]),
+    (GUARD_REFUSED, &[GROUP_RUNS]),
 ];
 
 /// The actions a value of the "What" filter means: the group of that name, or else the value itself.
@@ -111,27 +168,51 @@ pub struct Entry {
     pub detail: Map<String, Value>,
 }
 
+/// How often a writer tries again when the number it read is taken by another one.
+const TRIES: u32 = 20;
+/// A writer gives up after this long, so that the action it writes down is not held up for ever.
+const GIVE_UP: Duration = Duration::from_secs(10);
+
 /// Append an entry in its own session, so it is kept even when the action itself fails.
 ///
-/// # Errors
-///
-/// When the database fails, and in debug builds (tests) for an action that is not in [`ACTIONS`].
-pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) -> Result<ai_audit::Model, DbErr> {
+/// The action the entry is about never stops for it: an entry that cannot be written after 20 tries is `None`, and the
+/// reason is in the server's log.
+pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) -> Option<ai_audit::Model> {
     if cfg!(debug_assertions) && !ACTIONS.iter().any(|(name, _)| *name == action) {
-        return Err(DbErr::Custom(format!("'{action}' is not in kb_ai::audit::ACTIONS")));
+        tracing::error!("The log entry was not written: '{action}' is not in kb_ai::audit::ACTIONS");
+        return None;
     }
+    let draft = draft_of(project_id, action, result, entry);
+    let _guard = LOCK.lock().await;
+    let started = Instant::now(); // real time: how long this took, not what a person sees
+    let mut attempt = 1;
+    loop {
+        match append(draft.clone()).await {
+            Ok(stored) => return Some(stored),
+            Err(why) if attempt >= TRIES || started.elapsed() >= GIVE_UP => {
+                let run = draft.run_id.as_deref().unwrap_or("none");
+                tracing::error!("The log entry '{action}' of run {run} was not written after {attempt} tries: {why}");
+                return None;
+            }
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(u64::from(attempt) * 5)).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
+fn draft_of(project_id: &str, action: &str, result: &str, entry: Entry) -> ai_audit::Model {
     let mut detail = entry.detail;
     if let Some(via) = activity::current_origin().filter(|v| !v.is_empty()) {
         if !detail.contains_key("via") {
             detail.insert("via".into(), json!(via));
         }
     }
-    let _guard = LOCK.lock().await;
-    let session = database::session();
-    let last = ai_audit::Entity::find().order_by_desc(ai_audit::Column::Seq).limit(1).one(&session).await?;
-    let mut draft = ai_audit::Model {
+    let detail = pyjson::dumps(&redact_obj(&Value::Object(detail)));
+    ai_audit::Model {
         id: time::prefixed_id("aud_", 10),
-        seq: last.as_ref().map_or(1, |l| l.seq + 1),
+        seq: 0,
         project_id: project_id.to_string(),
         member_id: entry.member_id,
         member_name: entry.member_name,
@@ -140,17 +221,54 @@ pub async fn record(project_id: &str, action: &str, result: &str, entry: Entry) 
         action: action.to_string(),
         target: entry.target,
         result: result.to_string(),
-        detail: pyjson::dumps(&redact_obj(&Value::Object(detail))),
+        content_hash: Some(content_digest(&detail)),
+        detail,
         created_at: time::now_iso(),
         reverted_at: None,
         reverted_by: None,
-        prev_hash: last.as_ref().map_or(String::new(), |l| l.hash.clone()),
+        prev_hash: String::new(),
         hash: String::new(),
+        emptied_at: None,
+    }
+}
+
+/// One try: lock the state row, read the end of the chain, write the entry after it.
+async fn append(mut draft: ai_audit::Model) -> Result<ai_audit::Model, DbErr> {
+    let session = database::session();
+    let state = lock_state(&session).await?;
+    let last = ai_audit::Entity::find().order_by_desc(ai_audit::Column::Seq).limit(1).one(&session).await?;
+    // the stored end counts when it is further on: a deleted last entry then stays a gap the check sees
+    let (seq, prev_hash) = match last {
+        Some(last) if last.seq > state.last_seq => (last.seq, last.hash),
+        _ => (state.last_seq, state.last_hash.clone()),
     };
+    draft.seq = seq + 1;
+    draft.prev_hash = prev_hash;
     draft.hash = digest(&draft.prev_hash, &draft);
     let stored = ai_audit::ActiveModel::from(draft).reset_all().insert(&session).await?;
+    let mut row = kb_db::edit(state);
+    row.last_seq = Set(stored.seq);
+    row.last_hash = Set(stored.hash.clone());
+    row.update(&session).await?;
     session.commit().await?;
     Ok(stored)
+}
+
+/// The state row, locked until `session` commits; made when it is not there yet.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn lock_state(session: &Session) -> Result<ai_audit_state::Model, DbErr> {
+    if let Some(state) = session.read_for_edit::<ai_audit_state::Entity, _>(ai_audit_state::ROW_ID).await? {
+        return Ok(state);
+    }
+    ai_audit_state::new().insert(session).await?;
+    session.commit().await?;
+    session
+        .read_for_edit::<ai_audit_state::Entity, _>(ai_audit_state::ROW_ID)
+        .await?
+        .ok_or_else(|| DbErr::RecordNotFound("ai_audit_state".to_string()))
 }
 
 /// Marks the entry that wrote down a change of Board AI as taken back. `reverted_at` is not part of the chain's
@@ -184,27 +302,6 @@ pub async fn mark_reverted(
     session.commit().await
 }
 
-/// Recompute the hash chain; report the first entry that does not match. After retention removed the oldest entries
-/// the first remaining one anchors the chain.
-pub async fn verify_chain(session: &Session) -> Result<Map<String, Value>, DbErr> {
-    let rows = ai_audit::Entity::find().order_by_asc(ai_audit::Column::Seq).all(session).await?;
-    let mut prev = rows.first().map_or(String::new(), |r| r.prev_hash.clone());
-    let mut out = Map::new();
-    for row in &rows {
-        if row.prev_hash != prev || digest(&prev, row) != row.hash {
-            out.insert("ok".into(), json!(false));
-            out.insert("broken_at".into(), json!(row.id));
-            out.insert("checked".into(), json!(rows.len()));
-            return Ok(out);
-        }
-        prev = row.hash.clone();
-    }
-    out.insert("ok".into(), json!(true));
-    out.insert("broken_at".into(), Value::Null);
-    out.insert("checked".into(), json!(rows.len()));
-    Ok(out)
-}
-
 /// An audit entry for the API.
 pub fn to_dict(entry: &ai_audit::Model) -> Map<String, Value> {
     let detail = serde_json::from_str::<Value>(if entry.detail.is_empty() { "{}" } else { &entry.detail })
@@ -224,6 +321,10 @@ pub fn to_dict(entry: &ai_audit::Model) -> Map<String, Value> {
     out.insert("created_at".into(), json!(entry.created_at));
     out.insert("reverted_at".into(), json!(entry.reverted_at));
     out.insert("reverted_by".into(), json!(entry.reverted_by));
+    // only of an entry whose text is gone, so every other entry keeps the shape it had
+    if let Some(at) = &entry.emptied_at {
+        out.insert("emptied_at".into(), json!(at));
+    }
     out
 }
 
@@ -441,59 +542,4 @@ pub fn loads_json(value: Option<&str>, default: Option<Value>) -> Value {
         Some(v) if !Value::is_null(&v) => v,
         _ => default.unwrap_or_else(|| Value::Object(Map::new())),
     }
-}
-
-/// Blocked, denied and injection entries are kept at least this long.
-pub const PROTECTED_DAYS: i64 = 365;
-const PROTECTED_RESULTS: [&str; 2] = ["blocked", "denied"];
-
-/// Retention: remove entries older than their project's retention from the start of the chain. Blocked, denied and
-/// injection entries stay a year at least; removal stops at the first entry that has to stay, so the chain remains one
-/// run of consecutive entries.
-pub async fn prune() -> Result<u64, DbErr> {
-    prune_at(kb_base::time::now()).await
-}
-
-/// `prune` at a given moment.
-pub async fn prune_at(now: DateTime<Utc>) -> Result<u64, DbErr> {
-    let session = database::session();
-    let settings: HashMap<String, ai_project_settings::Model> = ai_project_settings::Entity::find()
-        .all(&session)
-        .await?
-        .into_iter()
-        .map(|s| (s.project_id.clone(), s))
-        .collect();
-    if !settings.values().any(|s| s.audit_retention_days.is_some_and(|d| d != 0)) {
-        return Ok(0);
-    }
-    let mut removed = 0;
-    loop {
-        let batch = ai_audit::Entity::find().order_by_asc(ai_audit::Column::Seq).limit(200).all(&session).await?;
-        if batch.is_empty() {
-            break;
-        }
-        let mut stop = false;
-        for e in batch {
-            let days = settings.get(&e.project_id).and_then(|s| s.audit_retention_days).filter(|d| *d != 0);
-            let Some(days) = days else {
-                stop = true;
-                break;
-            };
-            let mut keep = i64::from(days);
-            if PROTECTED_RESULTS.contains(&e.result.as_str()) || e.action == "injection_detected" {
-                keep = std::cmp::max(keep, PROTECTED_DAYS);
-            }
-            if e.created_at >= time::iso(&(now - Duration::days(keep))) {
-                stop = true;
-                break;
-            }
-            e.delete(&session).await?;
-            removed += 1;
-        }
-        session.commit().await?;
-        if stop {
-            break;
-        }
-    }
-    Ok(removed)
 }

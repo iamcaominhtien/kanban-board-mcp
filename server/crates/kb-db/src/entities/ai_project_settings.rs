@@ -34,6 +34,8 @@ pub struct Model {
     pub lessons_mode: String,
     pub lessons_max: i32,
     pub ops: String,
+    /// Who confirmed `audit_retention_days`, and when, as JSON. `None`: nobody did, so nothing is emptied.
+    pub audit_retention_confirmed: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -63,5 +65,6 @@ pub fn new() -> ActiveModel {
         lessons_mode: Set("auto".to_string()),
         lessons_max: Set(40),
         ops: Set("{}".to_string()),
+        audit_retention_confirmed: Set(None),
     }
 }

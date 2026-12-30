@@ -13,7 +13,7 @@ use common::runs_env::{Env, assign, last_run, wait};
 use kb_ai::{quota, transcripts};
 use kb_ai_run::runs;
 use kb_db::database;
-use kb_db::entities::{ai_account_state, ai_audit, ai_run_transcript};
+use kb_db::entities::{ai_account_state, ai_audit, ai_audit_state, ai_run_transcript};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::json;
 
@@ -68,6 +68,7 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     let env = Env::start(&[("FAKE_CLAUDE_MODE", "v2")]).await;
     // (Python starts on a new database: the entries of the project are the first ones)
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;

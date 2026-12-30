@@ -29,6 +29,11 @@ pub struct Model {
     pub reverted_by: Option<String>,
     pub prev_hash: String,
     pub hash: String,
+    /// The hash of the entry's content (`detail`), in place of the content in the chain. `None`: the old form of
+    /// hash, which covers the content itself.
+    pub content_hash: Option<String>,
+    /// When the content was emptied by the nightly job; the entry stays as a stub.
+    pub emptied_at: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -56,5 +61,7 @@ pub fn new() -> ActiveModel {
         reverted_by: Set(None),
         prev_hash: Set("".to_string()),
         hash: Set("".to_string()),
+        content_hash: Set(None),
+        emptied_at: Set(None),
     }
 }

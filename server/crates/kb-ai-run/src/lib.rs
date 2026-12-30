@@ -24,6 +24,7 @@ pub mod compact;
 pub mod driver;
 pub mod health;
 pub mod launch;
+pub mod log_care;
 pub mod messaging;
 pub mod outside;
 pub(crate) mod pynum;

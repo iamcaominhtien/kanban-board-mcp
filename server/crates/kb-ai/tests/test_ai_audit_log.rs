@@ -4,9 +4,10 @@
 mod common;
 
 use kb_ai::audit::{self, Entry, Filters};
+use kb_ai::audit_care::{self, From};
 use kb_ai::audit_log::{self, Ending};
 use kb_db::database;
-use kb_db::entities::ai_audit;
+use kb_db::entities::{ai_audit, ai_audit_state};
 use kb_db::sea_orm::{ActiveValue::Set, EntityTrait};
 use serde_json::{Map, Value, json};
 
@@ -30,6 +31,7 @@ fn seqs(rows: &[ai_audit::Model]) -> Vec<i64> {
 async fn pages_and_counts_split_the_entries_by_how_they_ended() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let (m, _) = common::team(&pid, "Dev team", common::TeamOpts::default()).await;
     let going = common::run(&pid, &m.id, None, "running", |r| r.number = Set(1)).await;
@@ -73,13 +75,15 @@ async fn pages_and_counts_split_the_entries_by_how_they_ended() {
     let board = Filters { board_ai: true, ..Filters::default() };
     let (rows, _) = audit_log::page(&session, &pid, &board, None, None, 10).await.expect("page");
     assert_eq!(seqs(&rows), [5]);
-    assert_eq!(audit::verify_chain(&session).await.expect("chain")["ok"], json!(true), "marking keeps the chain");
+    let verdict = audit_care::verify(&session, From::Baseline).await.expect("chain");
+    assert_eq!(verdict.broken, None, "marking keeps the chain");
 }
 
 #[tokio::test]
 async fn around_an_entry_stand_its_neighbours_of_the_same_ticket_run_or_round() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let round = |target: &str| Entry { detail: detail(&[("round_id", "r1")]), ..on(target) };
     for n in 1..=4 {
@@ -111,6 +115,7 @@ async fn entries_id(project_id: &str, seq: i64) -> String {
 async fn a_project_behind_a_long_log_of_another_still_reads_its_own() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (small, _) = common::project().await;
     let (long, _) = common::project().await;
     write(&small, "ask_person", "info", on("KAN-1")).await;

@@ -79,7 +79,7 @@ pub async fn record_question(ctx: &RunContext, ask: Ask) -> Result<Map<String, V
             detail,
         },
     )
-    .await?;
+    .await;
     let mut out = Map::new();
     out.insert("posted".into(), json!(true));
     out.insert("to".into(), json!(ctx.on_behalf_of));
