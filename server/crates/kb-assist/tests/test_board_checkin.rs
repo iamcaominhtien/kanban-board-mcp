@@ -650,6 +650,36 @@ async fn a_team_that_moved_or_waits_since_the_question_is_not_offered_a_restart(
 }
 
 #[tokio::test]
+async fn a_team_that_said_it_waits_is_not_asked_again() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    ai_settings(&pid, |row| row.board_max_parallel = Set(10)).await;
+    let mut at_work = Vec::new();
+    for team in ["Backend", "Docs", "QA"] {
+        // an account runs two at once, so each team has its own
+        let account = common::account(&format!("waits-{team}")).await;
+        common::login(&account.folder, "team@example.com");
+        at_work.push(working_as(&pid, team, common::TeamOpts { account_id: Some(account.id), ..opts() }).await);
+    }
+    let [waiting, answered, went_on] = &at_work[..] else { panic!("three teams") };
+    for work in &at_work {
+        checkin::ask_team(&work.ticket, PERSON).await.expect("asked");
+        checkin::status(&work.run, "I need the key.", true).await.expect("a status");
+    }
+    checkin::hear(&answered.ticket, "Here is the key.", PERSON).await.expect("heard");
+    ahead(20);
+    step(&went_on.run, 900, "tool", "Reading the code", true).await;
+
+    ahead(150);
+    checkin::look(&pid).await.expect("look");
+
+    assert_eq!(checkins(&waiting.run).await.len(), 1, "it would only say the same again");
+    assert_eq!(checkins(&answered.run).await.len(), 2, "a person wrote: its quiet is news again");
+    assert_eq!(checkins(&went_on.run).await.len(), 2, "it went back to work and is quiet now");
+    stop().await;
+}
+
+#[tokio::test]
 async fn an_older_command_without_a_result_still_explains_the_quiet() {
     let _guard = init(&[]).await;
     let pid = project().await;

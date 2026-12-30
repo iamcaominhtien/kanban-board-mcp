@@ -33,6 +33,8 @@ pub const EVERY_HOURS: i64 = 2;
 pub const PER_LOOK: usize = 3;
 /// After so many minutes without an answer the owner is told.
 pub const NO_ANSWER_MINUTES: i64 = 15;
+/// A team that answers may still take a step or two: what it does within this is part of answering.
+const ANSWERING_MINUTES: i64 = 1;
 /// A team writes a status nobody asked for at most once in so many minutes.
 pub const UNASKED_MINUTES: i64 = 10;
 /// The most characters of an answer that are kept; a longer one ends in "…".
@@ -318,6 +320,28 @@ async fn asked_lately(session: &Session, run: &ai_run::Model, rows: &[board_chec
         .any(|a| after(a.decided_at.as_deref(), since) && tidy::change_of(a).get("run_id") == Some(&json!(run.id))))
 }
 
+/// Whether the team said it waits for words and has done nothing since: asked, it would only say the same again. So it
+/// is when Board AI's last question was answered with "blocked", no later status says otherwise, no person has written,
+/// and no step or restart is newer than the minute in which the team was still answering.
+async fn said_it_waits(
+    session: &Session,
+    run: &ai_run::Model,
+    known: &Known,
+    rows: &[board_checkin::Model],
+) -> Result<bool, DbErr> {
+    let answered = || rows.iter().filter(|r| r.state == state::ANSWERED);
+    let blocked = |row: &&board_checkin::Model| row.blocked == Some(true);
+    let (Some(latest), Some(asked)) = (answered().next(), answered().find(|r| !r.question.is_empty())) else {
+        return Ok(false);
+    };
+    if !blocked(&latest) || !blocked(&asked) {
+        return Ok(false);
+    }
+    let Some(since) = at(latest.answered_at.as_deref()) else { return Ok(false) };
+    let done_answering = (since + Duration::minutes(ANSWERING_MINUTES)).to_rfc3339();
+    Ok(!moved_since(run, known, &done_answering) && !heard_since(session, run, since).await?)
+}
+
 /// Looks at one running run and asks it when it is quiet and nothing explains that; whether a question went out.
 async fn look_at(run_id: &str, may_ask: bool) -> Result<bool, DbErr> {
     let deciding = DECIDING.lock().await;
@@ -347,7 +371,7 @@ async fn look_at(run_id: &str, may_ask: bool) -> Result<bool, DbErr> {
         }
         return Ok(false);
     }
-    if !may_ask || limit_of_run(&session, run).await?.is_some() {
+    if !may_ask || said_it_waits(&session, run, &known, &rows).await? || limit_of_run(&session, run).await?.is_some() {
         return Ok(false);
     }
     row.question = QUESTION.to_string();
