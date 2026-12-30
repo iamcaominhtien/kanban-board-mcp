@@ -127,6 +127,10 @@ pub async fn shutdown(running: Running) {
     kb_ai_run::schedules::stop_scheduler().await;
     kb_ai_run::runs::stop_scheduler().await;
     kb_ai_run::signin::stop_all().await;
+    // what the last tick and the cancelled runs told is still queued, and the loop that writes it has stopped
+    if let Err(err) = kb_notify::flush_pending().await {
+        tracing::error!(target: "kanban.http", "The last notifications were not written: {err}");
+    }
     running.sweeper.abort();
     running.db_watcher.abort();
     running.follow.abort();
