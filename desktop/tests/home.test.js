@@ -722,6 +722,34 @@ test('only the first window of a run is told to open on the start project', asyn
 const second = (over = {}) => ({ ...display(2, 800, 1920, 1080), ...over });
 const list = (w) => w.stored.home.screens;
 
+test('a mirrored screen is one box in Settings, not a second one said to be unplugged', async () => {
+  const w = world({ displays: [display(1, 0), second()] });
+  await w.home.turnOn();
+  w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'side' } });
+  await w.timers.pass(0);
+  w.screen.displays = [display(1, 0), display(2, 0)];
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[1], ['bounds']);
+  await w.timers.pass(0);
+  const view = w.home.screens.view(w.windows[0].webContents);
+  assert.strictEqual(view.mirrored, true);
+  assert.deepStrictEqual(view.screens.map((s) => s.key), ['s1']);
+  // the setup is kept for when the screens show each their own picture again
+  assert.strictEqual(list(w).find((s) => s.key === 's2').layout, 'side');
+});
+
+test('with no screen at all for a moment, as between two cables, nothing breaks', async () => {
+  const w = world({ displays: [display(1, 0)] });
+  await w.home.turnOn();
+  await ask(w);
+  const page = w.windows[0].webContents;
+  w.screen.displays = [];
+  w.screen.getPrimaryDisplay = () => undefined;
+  w.screen.emit('display-removed', {}, { id: 1 });
+  await w.timers.pass(0);
+  assert.doesNotThrow(() => w.home.screens.ask(page, []));
+  assert.doesNotThrow(() => w.home.screens.view(page));
+});
+
 test('a screen set to Nothing has no window and keeps its wallpaper', async () => {
   const w = world({ displays: [display(1, 0), second()] });
   const kept = [];
@@ -757,8 +785,10 @@ test('one screen has the AI step forward, and a screen nobody set up has none', 
   w.home.screens.act({ do: 'change', key: 's2', change: { layout: 'board' } });
   await w.timers.pass(0);
   assert.strictEqual(w.home.screens.hidesWords(), false);
-  w.home.screens.ask(two, ['q-1']);
-  w.home.screens.ask(one, ['q-1']);
+  // the page is told in the same step, so it does not start the call with what it knew before
+  assert.strictEqual(w.home.screens.ask(two, ['q-1']), false);
+  assert.strictEqual(w.home.screens.ask(one, ['q-1']), true);
+  assert.strictEqual(w.home.screens.ask({}, ['q-1']), true);
   // the pointer was on the second screen
   assert.strictEqual(w.home.screens.view(two).elsewhere, false);
   assert.strictEqual(w.home.screens.view(one).elsewhere, true);
@@ -889,11 +919,11 @@ test('"Home settings" shows the desktop for the page behind it, and opens a wind
   w.home.pause();
   w.log.length = 0;
   w.home.openSettings();
-  assert.deepStrictEqual(w.log, ['fallback {"settings":"1"}']);
+  assert.deepStrictEqual(w.log, ['fallback {"home":"1","settings":"1"}']);
   w.home.resume();
   w.home.screens.act({ do: 'change', key: 's1', change: { show: 'nothing' } });
   await w.timers.pass(0);
   w.log.length = 0;
   w.home.openSettings();
-  assert.deepStrictEqual(w.log, ['fallback {"settings":"1"}']);
+  assert.deepStrictEqual(w.log, ['fallback {"home":"1","settings":"1"}']);
 });

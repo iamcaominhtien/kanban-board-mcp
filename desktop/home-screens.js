@@ -71,6 +71,25 @@ function unmirrored(displays, primaryId) {
   return shown;
 }
 
+/**
+ * The keys of the screens that are there but show a copy of another's picture: they are drawn with that one, and are
+ * not said to be unplugged.
+ *
+ * @param {string[]} here - the keys of the screens with a picture of their own
+ */
+function mirroredKeys(displays, primaryId, entries, here) {
+  const shown = unmirrored(displays, primaryId);
+  const left = entries.filter((e) => !here.includes(e.key));
+  const keys = [];
+  for (const desc of displays.filter((d) => !shown.includes(d)).map(describe)) {
+    const sized = (e) => Number(e.match.w === desc.w && e.match.h === desc.h);
+    const alikeFirst = (a, b) => sized(b) - sized(a) || b.used - a.used;
+    const entry = left.filter((e) => groupOf(e.match) === groupOf(desc)).sort(alikeFirst)[0];
+    if (entry) keys.push(...left.splice(left.indexOf(entry), 1).map((e) => e.key));
+  }
+  return keys;
+}
+
 const byPlace = (a, b) => a.desc.x - b.desc.x || a.desc.y - b.desc.y;
 const samePlace = (entry, desc) => entry.match.x === desc.x && entry.match.y === desc.y;
 const keyNumber = (key) => Number(key.slice(1));
@@ -142,7 +161,7 @@ function firstEntries(shown, primaryId, before, now) {
       entry.set_up = true;
       if (before.displays === 'all') entry.same_as = first.key;
       // it showed the painting and nothing else: the layout Picture without its counters
-      else entry.own = { picture: Object.fromEntries(RATIOS.map((ratio) => [ratio, []])) };
+      else entry.own = { picture: paintingOnly() };
     }
     entries.push(entry);
     bound.set(display.id, entry.key);
@@ -466,9 +485,18 @@ function swap(entries, a, b) {
   );
 }
 
+/** The painting and nothing else: the layout Picture without its counters. */
+const paintingOnly = () => Object.fromEntries(RATIOS.map((ratio) => [ratio, []]));
+
+/** What a screen that followed shows once that screen is gone: its own setup, and no counts where it had none. */
+function alone(entry) {
+  const bare = entry.layout === 'picture' && !entry.own.picture;
+  return { ...entry, same_as: null, own: bare ? { ...entry.own, picture: paintingOnly() } : entry.own };
+}
+
 /** Without that screen; who followed it shows its own setup again. */
 function forget(entries, key) {
-  return entries.filter((e) => e.key !== key).map((e) => (e.same_as === key ? { ...e, same_as: null } : e));
+  return entries.filter((e) => e.key !== key).map((e) => (e.same_as === key ? alone(e) : e));
 }
 
 /** A stored list, with every entry this version cannot read left out and every odd value replaced. */
@@ -503,6 +531,7 @@ module.exports = {
   DEFAULT_SETUP,
   describe,
   unmirrored,
+  mirroredKeys,
   identify,
   effective,
   showsTickets,

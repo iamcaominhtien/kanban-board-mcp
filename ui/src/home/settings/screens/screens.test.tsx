@@ -42,6 +42,14 @@ async function open() {
   await wait(200);
 }
 
+/** One of several screens that look alike, standing at `x`. */
+const dell = (key: string, x: number) =>
+  setup(key, {
+    name: 'DELL',
+    match: { label: 'DELL', internal: false, w: 1920, h: 1080 },
+    rect: { x, y: 0, width: 1920, height: 1080 },
+  });
+
 describe('settings of a screen', () => {
   it('takes over what was remembered before, once, and leaves it in the browser', () => {
     const { bridge, told } = app(viewOf([setup('s1')]));
@@ -70,6 +78,34 @@ describe('a page behind the desktop', () => {
     expect(get).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /^KAN last 7 days/ })).toBeTruthy();
     expect(bridge.asking).toHaveBeenLastCalledWith([]);
+  });
+
+  it('does not start a call that the app says is another screen’s, though the view does not say so yet', async () => {
+    const question = {
+      id: 'q1',
+      projectId: 'p1',
+      ticketId: 'KAN-1',
+      asker: { kind: 'team', team: 'Frontend team', role: 'pm' },
+      level: 'stops',
+      state: 'open',
+      text: 'Which name?',
+      options: [],
+      askedAt: '2026-10-14T14:00:00Z',
+    };
+    for (const theirs of [false, true]) {
+      const { bridge } = app(viewOf([setup('s1'), setup('s2')]));
+      bridge.asking.mockReturnValue(theirs);
+      bridge.read.mockResolvedValue({
+        status: 200,
+        etag: '"2"',
+        body: JSON.stringify({ ...board, questions: [question] }),
+      });
+      await open();
+      await wait(1000);
+      expect(document.querySelector('.call-caller') === null).toBe(theirs);
+      cleanup();
+      localStorage.clear();
+    }
   });
 
   it('shows the painting and one line on a screen nobody set up, until Settings or a minute', async () => {
@@ -146,6 +182,27 @@ describe('the part "Screens"', () => {
     return made;
   };
 
+  it('says in words why "Copy from…" and "Same as" are off', async () => {
+    await openPanel(viewOf([setup('s1'), setup('s2', { set_up: false, name: 'TV' })]));
+    expect(screen.getByText('Copy from is off: no other screen is set up.')).toBeTruthy();
+    cleanup();
+    await openPanel(viewOf([setup('s1'), setup('s2', { name: 'TV', same_as: 's1' })]));
+    expect(screen.getByText('TV follows this screen')).toBeTruthy();
+  });
+
+  it('keeps the focus on "Copy from…" when a press outside closes its menu', async () => {
+    await openPanel();
+    await press(/^DELL, 1920/);
+    await press('Copy from…');
+    // a press on empty ground would move the focus to the panel
+    expect(fireEvent.pointerDown(screen.getByRole('heading', { name: 'Screens' }))).toBe(false);
+    expect(screen.queryByRole('menu', { name: 'Copy from' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy from…' }));
+    await press('Copy from…');
+    // a press on another control moves it there, as anywhere else
+    expect(fireEvent.pointerDown(screen.getByRole('button', { name: 'Show numbers' }))).toBe(true);
+  });
+
   it('changes one row of the chosen screen', async () => {
     const { bridge } = await openPanel();
     await press(/^DELL, 1920/);
@@ -176,13 +233,7 @@ describe('the part "Screens"', () => {
   });
 
   it('swaps two screens that look alike, and shows the numbers', async () => {
-    const twin = (key: string, x: number) =>
-      setup(key, {
-        name: 'DELL',
-        match: { label: 'DELL', internal: false, w: 1920, h: 1080 },
-        rect: { x, y: 0, width: 1920, height: 1080 },
-      });
-    const { bridge } = await openPanel(viewOf([twin('s1', 0), twin('s2', 1920)]));
+    const { bridge } = await openPanel(viewOf([dell('s1', 0), dell('s2', 1920)]));
     expect(screen.getByRole('heading', { name: 'Setup of DELL, left' })).toBeTruthy();
     await press('Swap');
     expect(bridge.act).toHaveBeenLastCalledWith({ do: 'swap', key: 's1', from: 's2' });
@@ -220,7 +271,9 @@ describe('the part "Screens"', () => {
     const { bridge } = await openPanel(
       viewOf([setup('s1'), asked, setup('s3', { set_up: false, ask: 's2', name: 'Screen 3' })]),
     );
-    await press(/^Screen 3, /);
+    await press(/^Built-in, /);
+    // while it asks, the new screen stands under the name it asks about
+    await press(/^Screen 2, /);
     await press('Yes');
     expect(bridge.answer).toHaveBeenCalledWith(true, 's3');
   });
@@ -326,13 +379,7 @@ describe('screens that share or look alike', () => {
   };
 
   it('says of three equal screens that they look alike', async () => {
-    const twin = (key: string, x: number) =>
-      setup(key, {
-        name: 'DELL',
-        match: { label: 'DELL', internal: false, w: 1920, h: 1080 },
-        rect: { x, y: 0, width: 1920, height: 1080 },
-      });
-    await openPanel(viewOf([twin('s1', 0), twin('s2', 1920), twin('s3', 3840)]));
+    await openPanel(viewOf([dell('s1', 0), dell('s2', 1920), dell('s3', 3840)]));
     expect(screen.getByText('These screens look alike. Show numbers to tell them apart.')).toBeTruthy();
   });
 
@@ -379,6 +426,30 @@ describe('screens the app does not tell of', () => {
 });
 
 describe('the map', () => {
+  it('draws six screens inside the room of the panel, none narrow, low or on another', () => {
+    const at = (key: string, x: number, y: number, width: number, height: number) =>
+      setup(key, { rect: { x, y, width, height } });
+    const six = [
+      at('s1', 0, 0, 1512, 982),
+      at('s2', 1512, 0, 3440, 1440),
+      at('s3', 4952, 0, 1080, 1920),
+      at('s4', 6032, 0, 1920, 1080),
+      at('s5', 1512, 1440, 3840, 2160),
+      at('s6', 0, 982, 1280, 1024),
+    ];
+    const { list, width } = placed(onMap(six));
+    expect(width).toBeLessThanOrEqual(624);
+    for (const [i, one] of list.entries()) {
+      expect(one.width).toBeGreaterThanOrEqual(94);
+      expect(one.height).toBeGreaterThanOrEqual(86);
+      for (const other of list.slice(i + 1)) {
+        const apartX = one.left + one.width <= other.left || other.left + other.width <= one.left;
+        const apartY = one.top + one.height <= other.top || other.top + other.height <= one.top;
+        expect(apartX || apartY).toBe(true);
+      }
+    }
+  });
+
   it('keeps the places, names the twins and leaves a narrow screen readable', () => {
     const above = setup('s2', { rect: { x: 0, y: -1080, width: 1920, height: 1080 } });
     const narrow = setup('s3', { rect: { x: 1920, y: 0, width: 400, height: 1920 }, name: 'Tall' });

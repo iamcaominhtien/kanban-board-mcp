@@ -24,6 +24,7 @@ type Done =
   | { what: 'swapped' }
   | { what: 'forgotten' }
   | { what: 'no' }
+  | { what: 'back' }
   | { what: 'copied'; from: string }
   | null;
 
@@ -32,11 +33,29 @@ interface MapProps {
   chosen: string;
   /** While the screens show their numbers, the map shows them too. */
   numbers: boolean;
+  /** The screen whose box takes the focus. */
+  focus?: string;
   onChoose: (key: string) => void;
 }
 
+/**
+ * The screens as the map and the heading have them: while one asks which screen it is, it stands under the name it
+ * asks about, and the unplugged one of that name is not drawn beside it.
+ */
+function whileAsking(view: ScreensView): ScreensView {
+  const names = new Map(view.screens.map((s) => [s.key, s.name]));
+  const askedAbout = new Set(view.screens.map((s) => s.ask));
+  const screens = view.screens
+    .filter((s) => s.connected || !askedAbout.has(s.key))
+    .map((s) => (s.ask ? { ...s, name: names.get(s.ask) ?? s.name } : s));
+  return { ...view, screens };
+}
+
+/** Puts the focus on what just appeared: "Yes" of a question, or the box of the screen that "Yes" brought back. */
+const focusOnce = (button: HTMLButtonElement | null) => button?.focus();
+
 /** The screens drawn as they stand; a dashed edge means unplugged. */
-function DeskMap({ view, chosen, numbers, onChoose }: MapProps) {
+function DeskMap({ view, chosen, numbers, focus, onChoose }: MapProps) {
   const { list, width, height } = placed(onMap(view.screens));
   // the order of the app's own numbers: the connected screens from left to right
   const order = numbers ? view.screens.filter((s) => s.connected).sort(leftToRight) : [];
@@ -49,6 +68,7 @@ function DeskMap({ view, chosen, numbers, onChoose }: MapProps) {
           return (
             <button
               key={screen.key}
+              ref={screen.key === focus ? focusOnce : undefined}
               type="button"
               className={screen.connected ? 'mon' : 'mon mon-off'}
               style={at}
@@ -105,7 +125,11 @@ function CopyMenu({
   useEffect(() => {
     root.current?.querySelector('button')?.focus();
     const outside = (e: Event) => {
-      if (!root.current?.parentElement?.contains(e.target as Node)) close.current();
+      const at = e.target as Element;
+      if (root.current?.parentElement?.contains(at)) return;
+      // on empty ground the press would take the focus from the button that opened the menu
+      if (!at.closest('button, input, select, textarea, a')) e.preventDefault();
+      close.current();
     };
     const keys = (e: KeyboardEvent) => {
       const items = [...(root.current?.querySelectorAll('button') ?? [])];
@@ -148,7 +172,11 @@ function Buttons({ view, screen, onNumbers, onCopy, onSwap }: ButtonsProps) {
   const noNumbers = numbersOff(view);
   const noCopy = copyOff(view, screen);
   const twins = alike(screen, view.screens).filter((s) => s.key !== screen.key);
-  const swap = () => (twins.length === 1 ? onSwap(twins[0].key) : setMenu(menu === 'swap' ? null : 'swap'));
+  // with one twin there is nothing to choose
+  const swap = () => {
+    if (twins.length === 1) return onSwap(twins[0].key);
+    setMenu(menu === 'swap' ? null : 'swap');
+  };
   return (
     <div>
       <div className="btns desk-btns">
@@ -261,7 +289,7 @@ function SetupRows({ view, screen, projects, change }: SetupProps) {
           onChoose={(show) => change({ show })}
         />
       </Row>
-      <Row name="Same as" help="One setup for several screens.">
+      <Row name="Same as" help={followed ?? 'One setup for several screens.'}>
         <Choice
           name="Same as"
           value={screen.same_as ?? NONE}
@@ -364,6 +392,7 @@ function ResultLine({ view, done, onUndo }: Pick<LinesProps, 'view' | 'done' | '
   if (done.what === 'swapped') return <Line>Swapped. Each setup moved to the other screen.</Line>;
   if (done.what === 'forgotten') return <Line>The screen is forgotten. Plugged in again, it is a new screen.</Line>;
   if (done.what === 'no') return <Line>Kept as a new screen. Its old setup is still saved.</Line>;
+  if (done.what === 'back') return <Line>Its setup is back.</Line>;
   const from = view.screens.find((s) => s.key === done.from);
   return (
     <Line>
@@ -395,9 +424,6 @@ function aboutScreen({ view, screen, projects }: Pick<LinesProps, 'view' | 'scre
   ];
   return lines.find(([holds]) => holds)?.[1] ?? null;
 }
-
-/** "Yes" takes the focus when the question appears. */
-const focusOnce = (button: HTMLButtonElement | null) => button?.focus();
 
 /** The lines under the buttons: the question, then what was done, else what there is to say of the screen. */
 function Lines(props: LinesProps) {
@@ -448,6 +474,9 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
     if (!ok) onFail();
     setDone(ok ? next : null);
   };
+  const drawn = whileAsking(view);
+  // with one screen alone "Show numbers" already says why there is nothing to do between screens
+  const sayCopyOff = copyOff(view, screen) !== undefined && (screen.same_as !== null || onMap(view.screens).length > 1);
   const forget = () => {
     run(act({ do: 'forget', key: screen.key }), { what: 'forgotten' });
     setChosen(view.key);
@@ -456,9 +485,10 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
     <>
       <h3 className="panel-h">Screens</h3>
       <DeskMap
-        view={view}
+        view={drawn}
         chosen={screen.key}
         numbers={done?.what === 'numbers'}
+        focus={done?.what === 'back' ? screen.key : undefined}
         onChoose={(key) => {
           setChosen(key);
           setDone(null);
@@ -475,8 +505,8 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
         onCopy={(from) => run(act({ do: 'copy', key: screen.key, from }), { what: 'copied', from })}
         onSwap={(from) => run(act({ do: 'swap', key: screen.key, from }), { what: 'swapped' })}
       />
-      <h3 className="panel-h">{`Setup of ${nameOf(screen, view.screens)}`}</h3>
-      {screen.same_as && copyOff(view, screen) && <p className="set-help">{copyOff(view, screen)}</p>}
+      <h3 className="panel-h">{`Setup of ${nameOf(drawn.screens.find((s) => s.key === screen.key) ?? screen, drawn.screens)}`}</h3>
+      {sayCopyOff && <p className="set-help">{copyOff(view, screen)}</p>}
       <Lines
         view={view}
         screen={screen}
@@ -484,8 +514,10 @@ export function ScreensPart({ screens, projects, onFail }: ScreensPartProps) {
         done={done}
         onUndo={() => run(act({ do: 'undo' }), null)}
         onAnswer={(yes) => {
+          // the screen that asked now is the one it was asked about
+          if (yes && screen.ask) setChosen(screen.ask);
           answer(yes, screen.key);
-          setDone(yes ? null : { what: 'no' });
+          setDone({ what: yes ? 'back' : 'no' });
         }}
       />
       <SetupRows

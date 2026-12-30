@@ -74,7 +74,7 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
   const entries = () => screens.readScreens(home().screens);
   const shared = () => readShared(home().shared);
   const store = (part) => save({ home: { ...home(), ...part } }) !== false;
-  const primaryId = () => screen.getPrimaryDisplay().id;
+  const primaryId = () => screen.getPrimaryDisplay()?.id;
 
   /** Reads which screens are there and which entry each one is; returns them. */
   function sync() {
@@ -241,11 +241,19 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
   function view(key) {
     const list = entries();
     const primary = mainKey();
+    const displays = screen.getAllDisplays();
+    const copies = screens.mirroredKeys(
+      displays,
+      primaryId(),
+      list,
+      connected.map((c) => c.key),
+    );
+    const drawn = list.filter((entry) => !copies.includes(entry.key));
     return {
       key,
       main: key === primary,
-      mirrored: screen.getAllDisplays().length > connected.length,
-      screens: list.map((entry) => {
+      mirrored: displays.length > connected.length,
+      screens: drawn.map((entry) => {
         const conn = connected.find((c) => c.key === entry.key);
         const bounds = conn?.display.bounds;
         return {

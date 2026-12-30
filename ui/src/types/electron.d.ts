@@ -94,7 +94,7 @@ interface Window {
       act: (action: import('../home/desktop/screens').ScreenAction) => boolean;
       answer: (yes: boolean, key?: string) => boolean;
       helloShown: () => void;
-      asking: (ids: string[]) => void;
+      asking: (ids: string[]) => boolean | null;
       showNumbers: () => void;
       onChange: (callback: (view: import('../home/desktop/screens').ScreensView) => void) => () => void;
       onOpenSettings: (callback: () => void) => () => void;

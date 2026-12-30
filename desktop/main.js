@@ -684,7 +684,8 @@ onHomeScreens('write', (sender, settings) => desktopHome.screens.write(sender, s
 onHomeScreens('act', (_sender, action) => desktopHome.screens.act(action ?? {}), false);
 onHomeScreens('answer', (sender, yes, key) => desktopHome.screens.answer(sender, yes === true, key), false);
 onHomeScreens('hello', (sender) => desktopHome.screens.helloShown(sender), false);
-onHomeScreens('asking', (sender, ids) => desktopHome.screens.ask(sender, ids), false);
+// no answer is `null`: the page then goes by what it was last told
+onHomeScreens('asking', (sender, ids) => desktopHome.screens.ask(sender, ids), null);
 onHomeScreens('numbers', () => desktopHome.screens.showNumbers(), false);
 // the pages behind the icons read the board through the app, so that several screens do not each ask the server
 ipcMain.handle('home-read', (event, request) => (desktopHome?.owns(event.sender) ? homeReader.read(request ?? {}) : null));

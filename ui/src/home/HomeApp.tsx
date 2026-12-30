@@ -559,7 +559,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const away = useAway();
   const { project: chosen, days } = settings;
   const desk = useDeskHome(desktop);
-  const { screens, fresh, unsure, elsewhere, restored, several } = useScreenHome();
+  const { screens, fresh, unsure, restored, several } = useScreenHome();
   // a screen with only the painting shows nothing of the board; Settings on a new one needs the projects
   const [setting, setSetting] = useState(false);
   const painting = desk.painting || unsure;
@@ -575,7 +575,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   useEffect(() => setSetting(open), [open]);
   useOpenOnAsk(layouts);
   const choices = useChoices(settings, change, several);
-  useAsking(data);
+  const elsewhere = useAsking(data, screens.view);
   const defaults = placesOf(current, windowBox.ratio, designCols(windowBox.ratio));
   const stored = settings.own?.[current]?.[ratioKey(windowBox.ratio)];
   const box = boxFor(windowBox, current, layouts.proposal?.places ?? stored ?? defaults);

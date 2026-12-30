@@ -218,8 +218,13 @@ const OPEN: Record<string, () => Promise<void>> = {
   },
   'list.unnamed': async () => {
     await settings(asking('s1'));
-    shows('Is this Screen 2?', 'Yes', 'No');
+    shows('Is this Screen 2?', 'Yes', 'No', 'Setup of Screen 2');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes' }));
+    // two boxes: the screen that asks stands under the name it may be
+    expect([...document.querySelectorAll('.mon')].map((box) => box.getAttribute('title'))).toEqual([
+      'Built-in',
+      'Screen 2',
+    ]);
   },
   'list.unnamed_no': async () => {
     const refused = viewOf([laptop(), named('s3', 'Screen 3', 1920, { set_up: false })]);
@@ -299,5 +304,21 @@ describe('the design states of the screens', () => {
 
   it.each(Object.entries(OPEN))('screens.%s', async (_id, open) => {
     await open();
+  });
+});
+
+describe('after "Yes" to "Is this Screen 2?"', () => {
+  it('stays on that screen, puts the focus on its box and says that its setup is back', async () => {
+    const back = viewOf([laptop(), named('s2', 'Screen 2', 1920, {})]);
+    await settings(asking('s1'), (made) =>
+      made.bridge.answer.mockImplementation(() => {
+        made.told.view = back;
+        return true;
+      }),
+    );
+    await press('Yes');
+    shows('Its setup is back.', 'Setup of Screen 2');
+    expect(document.activeElement?.getAttribute('title')).toBe('Screen 2');
+    expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
   });
 });

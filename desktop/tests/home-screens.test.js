@@ -275,6 +275,19 @@ test('Copy from, Swap and Forget', () => {
   assert.equal(app.entry('s3').same_as, null);
 });
 
+test('a screen that only followed the forgotten one is left with the painting, not with counts', () => {
+  const app = book();
+  app.see([laptop(), wide(), tall()], 1);
+  app.set('s2', { layout: 'side' });
+  app.set('s3', { same_as: 's2' });
+  app.state.entries = screens.forget(app.state.entries, 's2');
+  assert.deepEqual(Object.values(app.entry('s3').own.picture), [[], [], [], []]);
+  // one with a layout of its own gets that back untouched
+  app.set('s3', { layout: 'board', same_as: 's1' });
+  app.state.entries = screens.forget(app.state.entries, 's1');
+  assert.deepEqual([app.entry('s3').layout, app.entry('s3').same_as], ['board', null]);
+});
+
 test('a stored list with odd values is read with the defaults, and unknown entries are left out', () => {
   const read = screens.readScreens([
     { key: 's1', match: { label: 'x' }, layout: 'board_shelf', days: 'many', show: 'all', own: 3 },

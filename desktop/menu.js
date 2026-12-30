@@ -19,6 +19,11 @@ const VIEWS = [
   { id: 'ideas', label: 'Idea Space' },
 ];
 
+/** The setup of the screens, on the page of Home behind the icons; nothing while Home is not on the desktop. */
+function homeSettingsItems(ctx, command) {
+  return ctx.homeDesktop?.on ? [command('home-settings', 'Home settings', { needs: ['backend'] })] : [];
+}
+
 /**
  * Builds the menu template (the array `Menu.buildFromTemplate` takes, with an `id` on every item).
  *
@@ -153,8 +158,7 @@ function buildMenuTemplate(ctx) {
             }),
           ]
         : []),
-      // the setup of the screens, on the page of Home behind the icons
-      ...(ctx.homeDesktop?.on ? [command('home-settings', 'Home settings', { needs: ['backend'] })] : []),
+      ...homeSettingsItems(ctx, command),
       command('ask-ai', 'Ask AI', { accelerator: 'CmdOrCtrl+J', needs: BACKEND }),
       // The computer stays awake while an AI runs (main.js holds a power save blocker); not a page command
       { id: 'keep-awake', label: 'Keep awake while AI runs', type: 'checkbox', checked: keepAwake, click: () => dispatch('keep-awake') },

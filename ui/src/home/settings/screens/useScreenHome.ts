@@ -1,5 +1,5 @@
 /** What having a setup for each screen changes about Home: whose turn a call is, and what a choice on Home stores. */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { calls } from '../../call/entries';
 import { asksSettings, desktopPage, ownScreen, severalScreens, useScreens } from '../../desktop/screens';
 import type { ScreensView } from '../../desktop/screens';
@@ -36,18 +36,24 @@ export function useScreenHome() {
     /** A screen nobody has set up shows the painting and one line. */
     fresh,
     unsure,
-    elsewhere: view?.elsewhere === true,
     restored: view?.restored === true,
     several: severalScreens(view),
   };
 }
 
-/** Tells the app of the open questions, so that one screen has the AI step forward. */
-export function useAsking(data: HomeSnapshot | null) {
+/**
+ * Tells the app of the open questions, so that one screen has the AI step forward.
+ *
+ * @returns Whether the questions are another screen's. It is asked while the page draws: what `view` says of it may
+ *   still be from before these questions, and a call started then would stand on two screens.
+ */
+export function useAsking(data: HomeSnapshot | null, view: ScreensView | null): boolean {
   const ids = JSON.stringify((data?.questions ?? []).filter(calls).map((q) => q.id));
-  useEffect(() => {
-    window.electronAPI?.homeScreens?.asking(JSON.parse(ids) as string[]);
-  }, [ids]);
+  const reply = useMemo(
+    () => ({ theirs: window.electronAPI?.homeScreens?.asking(JSON.parse(ids) as string[]), view }),
+    [ids, view],
+  );
+  return reply.theirs ?? reply.view?.elsewhere === true;
 }
 
 /**

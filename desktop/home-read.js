@@ -55,10 +55,9 @@ function createHomeReader({ port, secret, fetch: get = fetch, now = Date.now }) 
       if (answers.size > KEPT) answers.delete(answers.keys().next().value);
     }
     const answer = await entry.answer;
-    if (!answer || (answer.status !== 200 && answer.status !== 404)) {
-      // what failed is asked again by the next page
-      if (answers.get(key) === entry) answers.delete(key);
-    }
+    // what failed is asked again by the next page
+    const failed = !answer || (answer.status !== 200 && answer.status !== 404);
+    if (failed && answers.get(key) === entry) answers.delete(key);
     if (!answer) return { status: 0, etag: '', body: null };
     if (etag && answer.status === 200 && etag === answer.etag) return { status: 304, etag, body: null };
     return answer;

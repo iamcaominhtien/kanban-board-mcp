@@ -25,6 +25,10 @@
   border: var(--space-2) solid var(--line-field);
   text-align: center;
 }
+/* a box with its number has no room for the name: the number stands for it */
+.desk .mon .mon-num ~ b {
+  display: none;
+}
 .desk .mon:hover {
   border-color: var(--night);
 }

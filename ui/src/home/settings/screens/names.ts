@@ -2,7 +2,7 @@
 import type { ScreenSetup } from '../../desktop/screens';
 
 /** The room of the map: its width inside the panel, its highest, and the narrowest screen on it. */
-const MAP = { width: 624, height: 154, narrowest: 94, lowest: 64, gap: 10 };
+const MAP = { width: 624, height: 154, narrowest: 94, lowest: 86, gap: 10 };
 /** How large a usual screen is drawn: the laptop's is 136 px wide. */
 const USUAL = 136 / 1512;
 
@@ -37,13 +37,16 @@ export interface Placed {
   height: number;
 }
 
-/** True places and proportions, scaled into the panel, no screen too small to be read and pressed. */
-export function placed(screens: ScreenSetup[]): { list: Placed[]; width: number; height: number } {
+interface Drawn {
+  list: Placed[];
+  width: number;
+  height: number;
+}
+
+/** The screens at `scale`, none smaller than the least box. */
+function drawn(screens: ScreenSetup[], scale: number): Drawn {
   const minX = Math.min(...screens.map((s) => s.rect.x));
   const minY = Math.min(...screens.map((s) => s.rect.y));
-  const spanX = Math.max(...screens.map((s) => s.rect.x + s.rect.width)) - minX;
-  const spanY = Math.max(...screens.map((s) => s.rect.y + s.rect.height)) - minY;
-  const scale = Math.min(USUAL, MAP.width / spanX, MAP.height / spanY);
   const list = screens.map((screen) => ({
     screen,
     left: Math.round((screen.rect.x - minX) * scale),
@@ -63,4 +66,26 @@ export function placed(screens: ScreenSetup[]): { list: Placed[]; width: number;
     width: Math.max(...list.map((p) => p.left + p.width)),
     height: Math.max(...list.map((p) => p.top + p.height)),
   };
+}
+
+/** True places and proportions, scaled into the panel, no screen too small to be read and pressed. */
+export function placed(screens: ScreenSetup[]): Drawn {
+  const span = (from: (s: ScreenSetup) => number, to: (s: ScreenSetup) => number) =>
+    Math.max(...screens.map(to)) - Math.min(...screens.map(from));
+  const spanX = span(
+    (s) => s.rect.x,
+    (s) => s.rect.x + s.rect.width,
+  );
+  const spanY = span(
+    (s) => s.rect.y,
+    (s) => s.rect.y + s.rect.height,
+  );
+  let scale = Math.min(USUAL, MAP.width / spanX, MAP.height / spanY);
+  let map = drawn(screens, scale);
+  // screens held at their least size push the others past the room: then the whole map is drawn smaller
+  for (let tries = 0; tries < 40 && map.width > MAP.width; tries += 1) {
+    scale *= 0.9;
+    map = drawn(screens, scale);
+  }
+  return map;
 }

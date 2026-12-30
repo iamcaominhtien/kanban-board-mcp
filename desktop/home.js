@@ -229,7 +229,7 @@ function createDesktopHome(deps) {
     callKey = screenForCalls({
       connected: eligible(),
       entries: book.entries(),
-      primaryId: screen.getPrimaryDisplay().id,
+      primaryId: screen.getPrimaryDisplay()?.id,
       pointer: screen.getCursorScreenPoint?.(),
     });
   }
@@ -262,14 +262,19 @@ function createDesktopHome(deps) {
     deps.screensChanged?.();
   }
 
-  /** The page of `sender` knows of these open questions. */
+  /**
+   * The page of `sender` knows of these open questions. Returns whether they are another screen's: the page is told in
+   * the same step, before it starts a call with what it knew earlier.
+   */
   function ask(sender, ids) {
     const key = screenKeyOf(sender);
-    if (!key) return;
-    asking.set(key, new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []));
-    const before = callKey;
-    routeCalls();
-    if (callKey !== before) screensChanged();
+    if (key) {
+      asking.set(key, new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []));
+      const before = callKey;
+      routeCalls();
+      if (callKey !== before) screensChanged();
+    }
+    return elsewhere(key);
   }
 
   /**
@@ -675,7 +680,7 @@ function createDesktopHome(deps) {
     const point = screen.getCursorScreenPoint?.();
     const under = point && screen.getDisplayNearestPoint?.(point);
     const entry = windows.get(under?.id) ?? windowOf(book.mainKey()) ?? windows.values().next().value;
-    if (!entry || paused) return void deps.openFallback({ settings: '1' });
+    if (!entry || paused) return void deps.openFallback({ home: '1', settings: '1' });
     deps.showDesktop?.();
     send(entry.win, 'home-screens-open');
   }
