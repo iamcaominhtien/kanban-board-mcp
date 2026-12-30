@@ -50,6 +50,7 @@ const shown = vi.hoisted(() => ({
   logCare: undefined as unknown,
 }));
 const openTicket = vi.hoisted(() => vi.fn());
+const askChat = vi.hoisted(() => vi.fn());
 
 vi.mock('../../api/assist', () => ({
   assistApi: api,
@@ -95,6 +96,7 @@ vi.mock('./AssistContext', () => ({
     healthOpen: false,
     setHealthOpen: vi.fn(),
     onOpenTicket: openTicket,
+    ask: askChat,
   }),
 }));
 
@@ -271,6 +273,14 @@ describe('the Board health panel', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '4 hours' }));
     expect(api.insight).toHaveBeenCalledWith('i1', 'snooze', 4);
     expect(document.activeElement?.textContent).not.toBe('Try again');
+  });
+
+  it('asks from the desk in a new chat about this project', () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Ask Board AI'), { target: { value: ' What is late? ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(close).toHaveBeenCalled();
+    expect(askChat).toHaveBeenCalledWith({ scope: 'project', text: 'What is late?', fresh: true });
   });
 
   it('before the first round says when it comes', () => {

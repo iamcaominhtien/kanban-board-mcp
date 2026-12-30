@@ -1,4 +1,5 @@
 import type { AiProvider, AiStatus } from './ai';
+import type { AnswerOffer, AnswerSource, ChatBlocked } from './boardAnswer';
 
 export type AssistScope = 'ticket' | 'project' | 'all' | 'doc' | 'idea';
 export type FeatureKey = 'chat' | 'drafting' | 'health' | 'docs' | 'sketch';
@@ -145,6 +146,8 @@ export interface AssistState {
     connection: 'local' | 'api_key' | 'inbox' | null;
     metered: boolean;
     status: AiStatus | null;
+    /** Why the chat cannot be asked at all; absent while it can. */
+    blocked?: ChatBlocked;
   };
   features: AssistFeature[];
   language: string;
@@ -211,6 +214,9 @@ export interface ContextSummary {
   team?: string;
   /** Set once the answer was posted as a comment. */
   posted?: { commentId: string; at: string; by: string };
+  /** Board AI's chat: what the answer was written from, and the button under it (issue #541). */
+  sources?: AnswerSource[];
+  offer?: AnswerOffer;
 }
 
 export type MessageState = 'queued' | 'thinking' | 'streaming' | 'done' | 'stopped' | 'error' | 'rate_limited';

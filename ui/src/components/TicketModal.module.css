@@ -11,6 +11,8 @@
   transition: opacity 0.2s ease;
   cursor: pointer;
   padding: 16px;
+  /* beside Board AI's chat, which stays on top: nothing of the ticket is under it (components/assist/AssistDock.tsx) */
+  padding-right: calc(16px + var(--as-chat-w, 0px));
   box-sizing: border-box;
 }
 

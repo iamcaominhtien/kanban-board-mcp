@@ -5,6 +5,7 @@
 //! uncaught exception (a missing `--session-id`, a closed stdin at the sign-in prompt) this program prints one line on
 //! stderr and exits 1, as Python does after its traceback.
 
+mod board_ask;
 mod checkin;
 mod release;
 
@@ -806,7 +807,8 @@ fn auth_login(login_file: &str) -> ! {
 }
 
 /// An assistant turn (AI v2 stage 7): one board read, then the answer; FAKE_CLAUDE_ASSISTANT_JSON is the structured
-/// answer, FAKE_CLAUDE_ASSISTANT_TEXT the plain one; FAKE_CLAUDE_PROMPTS keeps each prompt it was given.
+/// answer, FAKE_CLAUDE_ASSISTANT_TEXT the plain one; FAKE_CLAUDE_PROMPTS keeps each prompt it was given;
+/// FAKE_CLAUDE_BOARD_ASK makes it read the board with `board_ai` (`board_ask`).
 /// FAKE_CLAUDE_CONTEXT=`<used>,<window>` reports how full the conversation is, as the CLI does: the message's usage
 /// (`input_tokens`) and the result's `modelUsage.<model>.contextWindow`.
 fn assistant_turn(args: &[String], prompt_text: &str, session: &str) -> ! {
@@ -861,7 +863,8 @@ fn assistant_turn(args: &[String], prompt_text: &str, session: &str) -> ! {
             structured = Some(value).filter(|v| !v.is_null());
         }
     }
-    let answer = env_or("FAKE_CLAUDE_ASSISTANT_TEXT", "Here is the answer.");
+    let answer = board_ask::turn(args, prompt_text)
+        .unwrap_or_else(|| env_or("FAKE_CLAUDE_ASSISTANT_TEXT", "Here is the answer."));
     let mut result = Map::new();
     result.insert("type".into(), json!("result"));
     result.insert("subtype".into(), json!("success"));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLogLink, daysOf, rangeOf, readLogState } from './logAddress';
+import { buildLogLink, daysOf, rangeOf, rangeWords, readLogState } from './logAddress';
 
 describe('the address of the Log tab', () => {
   it('gives back the filters and the open entry it was built from', () => {
@@ -21,5 +21,14 @@ describe('the address of the Log tab', () => {
     }
     expect(daysOf(rangeOf('one', '2026-10-01', now), now)).toBe('one');
     expect(daysOf({}, now)).toBe('');
+  });
+
+  it('names a range that no choice of days gives', () => {
+    const since = new Date(2026, 9, 1, 0, 0).toISOString();
+    const until = new Date(2026, 9, 15, 18, 0).toISOString();
+    expect(daysOf({ since }, new Date(2026, 9, 20))).toBe('range');
+    expect(rangeWords({ since })).toBe('Since 1 October');
+    expect(rangeWords({ since, until })).toBe('1 October to 15 October, 18:00');
+    expect(rangeWords({ until })).toBe('Before 15 October, 18:00');
   });
 });

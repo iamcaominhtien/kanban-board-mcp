@@ -19,7 +19,7 @@ use crate::assistant::drafts::{self, NewDraft};
 use crate::assistant::engine::{self, Access, Schema, Turn, TurnOpts};
 use crate::assistant::errors::{AssistError, Error};
 use crate::assistant::settings::{self as svc_settings, round_to};
-use crate::assistant::{ideas, receipt, sessions};
+use crate::assistant::{facts, ideas, receipt, sessions};
 use crate::seams;
 
 /// The keyword arguments of `send`.
@@ -344,6 +344,8 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
     row.finished_at = Set(Some(now_iso()));
     if let (None, Some(run_ref)) = (&out, &run_ref) {
         // the turn died after its tools may have acted: the receipt is still read, so Undo stays possible
+        // nothing is written under an answer that never came
+        let _ = facts::take_sources(run_ref);
         let mut ctx0 = dict(&ai.context);
         let merged0 = match receipt::collect(&session, None, run_ref, Some(&started)).await {
             Ok(found) => receipt::merge(ctx0.get("receipt"), found, run_ref),
@@ -359,7 +361,6 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
         let answer = data.get("answer").filter(|a| pyjson::truthy(a)).map(py_text);
         let text =
             answer.or_else(|| Some(out.text.clone()).filter(|t| !t.is_empty())).unwrap_or_else(|| ai.text.clone());
-        row.text = Set(text);
         row.cost = Set(out.cost.into());
         row.tokens_in = Set(i32::try_from(out.tokens_in).unwrap_or(i32::MAX));
         row.tokens_out = Set(i32::try_from(out.tokens_out).unwrap_or(i32::MAX));
@@ -387,6 +388,11 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
                 ctx.shift_remove("receipt");
             }
         }
+        row.text = Set(if skill == "board-ask" {
+            stamp_board_answer(&session, by, &out.run_id, state == "done", text, &mut ctx).await?
+        } else {
+            text
+        });
         row.context = Set(pyjson::dumps(&ctx));
         let ideas: Vec<String> = data
             .get("ideas")
@@ -484,4 +490,37 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
     drop(session);
     events::publish(events::INVALIDATE, &[]).await;
     Ok(())
+}
+
+/// What the board itself writes under an answer of Board AI: where it comes from, from the reads of the turn, and the
+/// button the AI named, when it is possible. Gives the answer without the line that named it.
+async fn stamp_board_answer(
+    session: &Session,
+    by: &str,
+    run_id: &str,
+    done: bool,
+    said: String,
+    ctx: &mut Map<String, Value>,
+) -> Result<String, DbErr> {
+    let reads = facts::take_sources(run_id);
+    let sources: Vec<Value> = reads.iter().map(facts::Source::to_value).collect();
+    let marked = said.contains("[[offer:");
+    let (mut said, wish) = facts::offer::take(&said);
+    // a marked line that was only quoted from a ticket names nothing this turn read on the board
+    let wish = wish.filter(|wish| reads.iter().any(|read| read.named.contains(wish.names())));
+    let offer = match wish.filter(|_| done) {
+        Some(wish) => facts::offer::check(session, by, &wish).await?,
+        None => None,
+    };
+    ctx.shift_remove("sources");
+    ctx.shift_remove("offer");
+    if done && !sources.is_empty() {
+        ctx.insert("sources".into(), Value::Array(sources));
+    }
+    if let Some(offer) = offer {
+        ctx.insert("offer".into(), offer);
+    } else if done && marked && said.trim().is_empty() {
+        said = "There is nothing to add.".to_string();
+    }
+    Ok(said)
 }

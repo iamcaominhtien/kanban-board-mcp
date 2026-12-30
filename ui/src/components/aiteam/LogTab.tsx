@@ -20,7 +20,17 @@ import { LogEntryCard, type Said } from './LogEntryCard';
 import { LogKeep } from './LogKeep';
 import { openRun } from './runLink';
 import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
-import { DAYS, WHOLE_KEY, dayValue, daysOf, rangeOf, readLogState, syncLogAddress, type Days } from './logAddress';
+import {
+  DAYS,
+  WHOLE_KEY,
+  dayValue,
+  daysOf,
+  rangeOf,
+  rangeWords,
+  readLogState,
+  syncLogAddress,
+  type Days,
+} from './logAddress';
 import { clockTime, dayName, LogFace, Skeleton } from './logParts';
 import './aiLog.css';
 
@@ -135,7 +145,7 @@ function DayField({ filters, onFilters, off }: Pick<FilterProps, 'filters' | 'on
       <Pick
         label="Which days"
         value={days}
-        options={DAYS}
+        options={days === 'range' ? [...DAYS, ['range', rangeWords(filters)] as [Days, string]] : DAYS}
         off={off}
         onPick={(value) => {
           setOneDay(value === 'one');

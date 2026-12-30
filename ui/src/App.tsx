@@ -18,6 +18,7 @@ import { releaseApi, releaseKeys } from './api/aiReleases';
 import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT } from './components/aiteam/runLink';
 import { OPEN_TIMELINE_EVENT } from './components/aiteam/timelineLink';
 import { OPEN_SETTINGS_EVENT } from './components/aiteam/settingsLink';
+import { OPEN_LOG_EVENT } from './components/aiteam/logLink';
 import { RecycleBin } from './components/RecycleBin';
 import { useProjects, useCreateProject, useDeleteProject, useUpdateProject } from './api/projects';
 import { useMembers } from './api/members';
@@ -707,7 +708,7 @@ export default function App() {
       url.searchParams.delete('ticket');
       window.history.replaceState({}, '', url.toString());
     };
-    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT];
+    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT, OPEN_LOG_EVENT];
     for (const link of links) window.addEventListener(link, open);
     return () => {
       for (const link of links) window.removeEventListener(link, open);

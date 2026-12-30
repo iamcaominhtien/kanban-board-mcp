@@ -27,7 +27,8 @@ use crate::store::{get_profile, get_settings, now_iso};
 pub const ONLY_READS: &str = "This run only reads";
 
 /// The tools that change nothing, whatever their action.
-const READING_TOOLS: [&str; 9] = [
+const READING_TOOLS: [&str; 10] = [
+    "board_ai",
     "get_projects",
     "list_tickets",
     "get_ticket",
