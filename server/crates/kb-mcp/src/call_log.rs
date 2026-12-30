@@ -112,13 +112,24 @@ fn creates(tool: &str, arguments: &Map<String, Value>) -> bool {
 fn fields(arguments: &Map<String, Value>) -> Vec<String> {
     let mut names = BTreeSet::new();
     for (name, value) in arguments {
-        match value {
+        // a client may send a list or an object as JSON text: the tool reads it as one, and so does the log
+        let sent = match value {
+            Value::String(s) if matches!(name.as_str(), "items" | "fields" | "clear_fields") => {
+                serde_json::from_str::<Value>(s).ok()
+            }
+            _ => None,
+        };
+        match sent.as_ref().unwrap_or(value) {
             Value::Null => {}
             Value::Array(items) if name == "items" => {
                 let inner = items.iter().filter_map(Value::as_object).flat_map(Map::keys);
                 names.extend(inner.filter(|k| !SELECTORS.contains(&k.as_str())).cloned());
             }
             Value::Object(inner) if name == "fields" => names.extend(inner.keys().cloned()),
+            // the fields a call empties are the ones it names here
+            Value::Array(cleared) if name == "clear_fields" => {
+                names.extend(cleared.iter().filter_map(Value::as_str).map(str::to_string));
+            }
             _ if SELECTORS.contains(&name.as_str()) => {}
             _ if CONTENT.contains(&name.as_str()) => {
                 names.insert("content".to_string());
@@ -213,47 +224,30 @@ fn action_of(tool: &str, arguments: &Map<String, Value>, tables: &BTreeSet<Strin
     Some(names[kind])
 }
 
-/// The ticket a call is about to change, as it is now. Nothing for a call that creates or deletes one.
-async fn as_it_is(tool: &str, arguments: &Map<String, Value>) -> Option<ticket::Model> {
-    let id = text(arguments, "ticket_id").filter(|_| !creates(tool, arguments) && !deletes(tool, arguments))?;
-    ticket::Entity::find_by_id(id).one(&async_session()).await.unwrap_or_else(|err| {
-        tracing::warn!("Ticket {id} could not be read for the log: {err}");
-        None
-    })
-}
-
 /// A person or a team as a reader knows them; the id where it has no name any more.
-async fn name_of(id: Option<&String>) -> Value {
+async fn name_of(id: Option<&str>) -> Value {
     let Some(id) = id else { return Value::Null };
     let row = member::Entity::find_by_id(id).one(&async_session()).await.ok().flatten();
-    Value::from(row.map_or_else(|| id.clone(), |m| m.name))
+    Value::from(row.map_or_else(|| id.to_string(), |m| m.name))
 }
 
-fn tag_words(stored: &str) -> Value {
-    let tags: Vec<String> = serde_json::from_str(stored).unwrap_or_default();
-    if tags.is_empty() { Value::Null } else { Value::from(tags.join(", ")) }
+fn tag_words(tags: &Value) -> Value {
+    let words: Vec<&str> = tags.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if words.is_empty() { Value::Null } else { Value::from(words.join(", ")) }
 }
 
-/// What the short fields the call wrote were before it and are now, for those that did change.
-async fn changes(arguments: &Map<String, Value>, was: &ticket::Model) -> Vec<Value> {
-    let Ok(Some(is)) = ticket::Entity::find_by_id(&was.id).one(&async_session()).await else { return Vec::new() };
-    let written = fields(arguments);
+/// What the call's own write changed on the ticket's short fields, as the log tells it: names for who is assigned,
+/// the tags as one line.
+async fn changes(told: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
-    for name in ["status", "priority", "start_date", "due_date", "assignee", "tags"] {
-        if !written.iter().any(|f| f == name) {
-            continue;
-        }
-        let (old, new) = match name {
-            "status" => (Value::from(was.status.clone()), Value::from(is.status.clone())),
-            "priority" => (Value::from(was.priority.clone()), Value::from(is.priority.clone())),
-            "start_date" => (Value::from(was.start_date.clone()), Value::from(is.start_date.clone())),
-            "due_date" => (Value::from(was.due_date.clone()), Value::from(is.due_date.clone())),
-            "assignee" => (name_of(was.assignee.as_ref()).await, name_of(is.assignee.as_ref()).await),
-            _ => (tag_words(&was.tags), tag_words(&is.tags)),
+    for change in told {
+        let (field, from, to) = (&change["field"], &change["from"], &change["to"]);
+        let (old, new) = match field.as_str() {
+            Some("assignee") => (name_of(from.as_str()).await, name_of(to.as_str()).await),
+            Some("tags") => (tag_words(from), tag_words(to)),
+            _ => (from.clone(), to.clone()),
         };
-        if old != new {
-            out.push(json!({"field": name, "old": old, "new": new}));
-        }
+        out.push(json!({"field": field, "old": old, "new": new}));
     }
     out
 }
@@ -290,10 +284,12 @@ where
 {
     let page = if tool == "docs_write" { page_of_comment_call(arguments).await } else { None };
     let before = if deletes(tool, arguments) { find(arguments, page.as_deref(), None).await } else { None };
-    let was = as_it_is(tool, arguments).await;
     let seen = Seen::default();
+    let written = activity::Changes::default();
     let token = ctx::set(seen.clone());
+    let collecting = ctx::set(written.clone());
     let result = run.await;
+    ctx::reset(collecting);
     ctx::reset(token);
     let Wrote { tables, ai } = std::mem::take(&mut *seen.0.lock().unwrap_or_else(PoisonError::into_inner));
     let Some(action) = action_of(tool, arguments, &tables) else { return result };
@@ -304,8 +300,8 @@ where
     match found {
         Some(found) => {
             let mut entry = entry(tool, arguments, ai, found.target);
-            if let Some(was) = was.filter(|_| action == audit::TICKET_CHANGED) {
-                let changes = changes(arguments, &was).await;
+            if let Some(id) = text(arguments, "ticket_id").filter(|_| action == audit::TICKET_CHANGED) {
+                let changes = changes(&written.first_of(id)).await;
                 if !changes.is_empty() {
                     entry.detail.insert("changes".into(), Value::Array(changes));
                 }

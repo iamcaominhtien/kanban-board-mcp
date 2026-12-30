@@ -57,6 +57,15 @@ async fn each_writing_call_on_a_ticket_adds_one_entry_and_a_read_adds_none() {
     assert_eq!(new[0].2["changes"], json!([{"field": "priority", "old": "high", "new": "low"}]));
     assert!(!new[0].2.to_string().contains("LONGTEXT-MARKER"));
 
+    // a field that is emptied is named like any other, with what it was
+    call(&mcp, "manage_ticket", json!({"action": "update", "ticket_id": id, "due_date": "2027-01-05"})).await;
+    since(&s, &mut seen).await;
+    call(&mcp, "manage_ticket", json!({"action": "update", "ticket_id": id, "clear_fields": ["due_date"]})).await;
+    let new = since(&s, &mut seen).await;
+    one(&new, "ticket_changed", &id, &["due_date"]);
+    assert_eq!(new[0].2["changes"][0]["new"], Value::Null);
+    assert!(new[0].2["changes"][0]["old"].as_str().is_some_and(|was| was.starts_with("2027-01-05")));
+
     let comment =
         json!({"ticket_id": id, "item": "comment", "action": "add", "text": "LONGTEXT-MARKER", "author": "a"});
     call(&mcp, "ticket_items", comment).await;
@@ -147,4 +156,64 @@ async fn a_change_of_a_docs_comment_is_logged_on_its_page() {
         assert_eq!(new.len(), 1, "{arguments}: {new:?}");
         one(&new, "page_changed", &id, &fields);
     }
+}
+
+/// Two writers at the same moment: an entry says what its own call changed, not what the ticket held around it.
+#[tokio::test]
+async fn what_somebody_else_writes_at_the_same_moment_is_not_told_as_this_calls_change() {
+    let s = common::start().await;
+    let (mcp, person) = (s.mcp(), s.client());
+    let project = call(&mcp, "manage_project", json!({"action": "create", "name": "Log", "prefix": "LOG"})).await;
+    let create = json!({"action": "create", "project_id": project["id"], "title": "Two at once"});
+    let ticket = call(&mcp, "manage_ticket", create).await;
+    let id = ticket["id"].as_str().expect("an id");
+    let path = format!("/tickets/{id}");
+    for _ in 0..20 {
+        let update = json!({"action": "update", "ticket_id": id, "priority": "low"});
+        let theirs = person.patch(&path, json!({"priority": "critical"}));
+        let (_, patched) = tokio::join!(call(&mcp, "manage_ticket", update), theirs);
+        patched.assert_status(200);
+    }
+    // exactly what this AI's own writes are on the ticket's activity: its old values too, and none left out
+    let dump = s.dump_db().await;
+    let activity = dump["ticket"][0]["activity_log"].as_str().expect("an activity log");
+    let activity: Vec<Value> = serde_json::from_str(activity).expect("activity");
+    let own: Vec<Value> = activity
+        .iter()
+        .filter(|e| e["field"] == json!("priority") && e["to"] == json!("low"))
+        .map(|e| json!({"field": "priority", "old": e["from"], "new": "low"}))
+        .collect();
+    assert!(!own.is_empty());
+    assert_eq!(changes_told(&s).await, own);
+}
+
+/// Every change of a short field that the log tells, oldest first.
+async fn changes_told(server: &testkit::Server) -> Vec<Value> {
+    log(server).await.iter().filter_map(|(_, _, d)| d["changes"].as_array().cloned()).flatten().collect()
+}
+
+#[tokio::test]
+async fn a_reopen_and_a_list_sent_as_text_tell_what_they_changed() {
+    let s = common::start().await;
+    let mcp = s.mcp();
+    let project = call(&mcp, "manage_project", json!({"action": "create", "name": "Log", "prefix": "LOG"})).await;
+    let create = json!({"action": "create", "project_id": project["id"], "title": "Again", "status": "done",
+        "due_date": "2027-01-05"});
+    let ticket = call(&mcp, "manage_ticket", create).await;
+    let id = ticket["id"].clone();
+    let mut seen = 0;
+    since(&s, &mut seen).await;
+
+    call(&mcp, "manage_ticket", json!({"action": "reopen", "ticket_id": id, "reason": "not done"})).await;
+    let new = since(&s, &mut seen).await;
+    assert_eq!(new[0].2["changes"], json!([{"field": "status", "old": "done", "new": "todo"}]), "{new:?}");
+
+    // the status it has already is no change, and a list sent as JSON text is read as the tool reads it
+    let update = json!({"action": "update", "ticket_id": id, "status": "todo", "clear_fields": "[\"due_date\"]"});
+    call(&mcp, "manage_ticket", update).await;
+    let new = since(&s, &mut seen).await;
+    one(&new, "ticket_changed", &id, &["due_date", "status"]);
+    let told = new[0].2["changes"].as_array().expect("changes");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!((&told[0]["field"], &told[0]["new"]), (&json!("due_date"), &Value::Null));
 }

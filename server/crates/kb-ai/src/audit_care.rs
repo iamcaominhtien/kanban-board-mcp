@@ -312,8 +312,12 @@ async fn end_fault(
         let since = stored.checked_at.clone();
         return Ok(Some(Broken { ended_with, since, ..walk.broken(walk.seq + 1, Fault::End) }));
     }
-    let rewritten = entry_at(session, stored.last_seq).await?.is_some_and(|row| row.hash != stored.last_hash);
-    Ok(rewritten.then(|| walk.broken(stored.last_seq, Fault::End)))
+    // the last entry is there with another hash than the one noted of it: it was changed, not lost
+    let rewritten = entry_at(session, stored.last_seq).await?.filter(|row| row.hash != stored.last_hash);
+    Ok(rewritten.map(|row| {
+        let (at, project_id) = (Some(row.created_at), Some(row.project_id));
+        Broken { at, project_id, ..walk.broken(stored.last_seq, Fault::Changed) }
+    }))
 }
 
 /// Follows the chain and reports the first wrong place. Writes nothing.

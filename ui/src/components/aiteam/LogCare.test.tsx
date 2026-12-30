@@ -236,6 +236,32 @@ describe('the check of the log', () => {
     expect(screen.queryByRole('button', { name: 'Show it' })).toBeNull();
   });
 
+  it('scrolls to the place of a missing entry that is far down the list', async () => {
+    const missing = broken({ fault: 'missing', at: at(2, 2, 4), until: at(2, 2, 14), entryId: null });
+    mount({
+      care: care({ state: 'broken', broken: missing }),
+      entries: [entry(4311, at(2, 2, 14)), entry(4309, at(2, 2, 4))],
+    });
+    await red();
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const top = this.dataset.testid === 'log-gap' ? 2000 : 0;
+      return new DOMRect(0, top, 100, 100);
+    });
+    document.body.style.overflowY = 'auto';
+    Object.defineProperty(document.body, 'scrollTop', { configurable: true, writable: true, value: 0 });
+    try {
+      fireEvent.click(button('Show it'));
+      await screen.findByTestId('log-gap');
+      await waitFor(() => expect(document.body.scrollTop).toBe(1992));
+    } finally {
+      rect.mockRestore();
+      document.body.style.overflowY = '';
+      Reflect.deleteProperty(document.body, 'scrollTop');
+    }
+  });
+
   it('shows the gap also when no entry before it is on the list', async () => {
     const missing = broken({ fault: 'missing', at: at(2, 2, 4), until: at(2, 2, 14), entryId: null });
     mount({ care: care({ state: 'broken', broken: missing }), entries: [entry(4311, at(2, 2, 14))] });

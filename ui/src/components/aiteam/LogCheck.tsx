@@ -5,6 +5,7 @@ import { FocusButton } from './FocusButton';
 import { brokenWords, checkWords, count, shownFacts } from './logCareWords';
 import { Facts } from './LogEntryCard';
 import { clockTime } from './logParts';
+import { useBroughtIntoList } from './useBroughtIntoList';
 
 interface MarkProps {
   state: 'done' | 'work' | 'off' | 'bad';
@@ -176,8 +177,10 @@ export function LogCheck(props: Readonly<Props>) {
 export function LogGap({ broken, onClose }: Readonly<{ broken: Broken; onClose: () => void }>) {
   const title = `Entry ${count(broken.seq)} is missing here`;
   const between = [broken.at, broken.until].flatMap((at) => (at ? [clockTime(at)] : []));
+  const ref = useRef<HTMLElement>(null);
+  useBroughtIntoList(ref);
   return (
-    <section className="lg-card" aria-label={title} data-testid="log-gap">
+    <section className="lg-card" aria-label={title} data-testid="log-gap" ref={ref}>
       <div className="lg-card-head">
         <span className="lg-time">{between.join(' to ')}</span>
         <Mark state="bad" />

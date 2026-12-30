@@ -40,6 +40,8 @@ where
         // a task of its own is the board's work: it must not write under the name of the outside AI whose call
         // started it
         let _ = crate::activity::set_client(None);
+        // nor tell that call what it changes: the call's log entry would take it for its own
+        let _ = set(crate::activity::Changes::default());
         fut.await
     }))
 }

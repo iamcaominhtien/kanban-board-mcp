@@ -9,6 +9,7 @@ import { keptText, type Taken } from '../assist/useSuggestionAnswers';
 import { FocusButton } from './FocusButton';
 import { changeOf, fieldWords, gap, sentenceOf } from './logWords';
 import { clockTime, dayMonth, dayName, LogFace, Skeleton } from './logParts';
+import { useBroughtIntoList } from './useBroughtIntoList';
 
 const PUT_BACK = 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.';
 const RIGHT = 'You can read this project, not change it.';
@@ -305,18 +306,6 @@ function Answer({ text, bad }: { text: string; bad: boolean }) {
   return <output className="lg-line">{text}</output>;
 }
 
-/**
- * Scrolls the list that holds the card, and nothing around it: `scrollIntoView` would also move the page, and put the
- * heading and the tabs under the top bar.
- */
-function bringIntoList(card: HTMLElement) {
-  let list = card.parentElement;
-  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
-  if (!list) return;
-  const [at, frame] = [card.getBoundingClientRect(), list.getBoundingClientRect()];
-  if (at.top < frame.top || at.bottom > frame.bottom) list.scrollTop += at.top - frame.top - 8;
-}
-
 /** The open entry, in the place of its line. */
 export function LogEntryCard(props: Props) {
   const { entry, you, offline, said, onSaid, onClose, onOpenTicket, onOpenRun, onChanged, wrong } = props;
@@ -324,11 +313,8 @@ export function LogEntryCard(props: Props) {
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, run } = useUndo(full.actionId, entry.id, onSaid, onChanged);
   const ref = useRef<HTMLElement>(null);
-  // an entry opened by its address may lie far down the list; one already in view does not move
-  useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-    if (ref.current) bringIntoList(ref.current);
-  }, []);
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useBroughtIntoList(ref);
   useEffect(() => {
     const card = ref.current;
     const onKey = (e: KeyboardEvent) => {

@@ -141,6 +141,15 @@ async fn an_entry_changed_and_hashed_again_is_named_and_not_the_one_after_it() {
     let hash = audit::digest(&second.prev_hash, &second);
     sql(&format!("UPDATE ai_audit SET result = 'allowed', hash = '{hash}' WHERE seq = 2")).await;
     assert_eq!(check().await, Some((2, Fault::Changed)));
+    // the same on the last entry: it is there, so it is not called missing, and the next write does not tell it again
+    let project = four_entries().await;
+    let mut last = all().await.remove(3);
+    last.result = "allowed".to_string();
+    let hash = audit::digest(&last.prev_hash, &last);
+    sql(&format!("UPDATE ai_audit SET result = 'allowed', hash = '{hash}' WHERE seq = 4")).await;
+    assert_eq!(run_check().await, Some((4, Fault::Changed)));
+    write(&project, "team_resumed", "info").await;
+    assert_eq!(run_check().await, None);
     four_entries().await;
     sql("UPDATE ai_audit SET seq = 90 WHERE seq = 2").await;
     sql("UPDATE ai_audit SET seq = 2 WHERE seq = 4").await;
