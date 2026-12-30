@@ -305,6 +305,121 @@ describe('the settings', () => {
   });
 });
 
+/** Makes every write to the storage fail; returns how to let them through again. */
+function failingStorage() {
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('full');
+  });
+  return () => spy.mockRestore();
+}
+
+const ids = (layout: string) => stored()?.own?.[layout]?.['16:10']?.map((p: { id: string }) => p.id);
+
+describe('what a layout keeps is its own', () => {
+  it('does not write a change that could not be stored into another layout', async () => {
+    await open();
+    await chooseLayout('Side');
+    await takeOff('Overdue');
+    await chooseLayout('Board and shelf');
+    const mend = failingStorage();
+    await takeOff('Review');
+    mend();
+    await chooseLayout('Side');
+    expect(widgets()).not.toContain('open_board');
+    expect(widgets()).toContain('review');
+    await takeOff('Apps');
+    expect(ids('side')).not.toContain('apps');
+    expect(ids('side')).not.toContain('open_board');
+    expect(ids('board-shelf')).not.toContain('review');
+    expect(ids('board-shelf')).toContain('open_board');
+  });
+
+  it('offers no "Put back" of a kept wish once something else was changed', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    await wish('tokens');
+    await press('Keep');
+    await press('Widgets');
+    await press('Done');
+    expect(screen.queryByText('Kept as your own layout')).toBeNull();
+  });
+
+  it('keeps the rest out of reach while a proposal is shown', async () => {
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    await wish('tokens');
+    for (const name of ['Widgets', 'Layouts', 'Settings, Home and lock screen']) {
+      expect(screen.getByRole('button', { name }).closest('[inert]')).toBeTruthy();
+    }
+    expect(document.querySelector('.place')?.closest('[inert]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep' }).closest('[inert]')).toBeNull();
+  });
+
+  it('keeps the layout on screen when Reset cannot be stored', async () => {
+    await open();
+    await takeOff('Review');
+    const mend = failingStorage();
+    await press('Layouts');
+    await press('Reset');
+    fireEvent.click(screen.getByRole('dialog', { name: /^Reset/ }).querySelector('.bt:not(.bt-sand)')!);
+    await wait();
+    expect(screen.getByText("Couldn't save Home.")).toBeTruthy();
+    expect(widgets()).not.toContain('review');
+    mend();
+  });
+
+  it('stores no ticket of the day with a layout, and keeps every square when a ticket leaves', async () => {
+    const doing = (key: string) => ({ ...ticket(key), status: 'in-progress' as const });
+    data = snapshot({ columns: columns([doing('KAN-1'), doing('KAN-2'), doing('KAN-3')]) });
+    await open();
+    await chooseLayout('Shelf');
+    const at = () =>
+      places()
+        .filter((p) => p.startsWith('ticket'))
+        .map((p) => p.split(' ').slice(1).join(' '));
+    const before = at();
+    expect(before).toHaveLength(3);
+    await takeOff('Overdue');
+    expect(JSON.stringify(stored().own.shelf)).not.toContain('KAN-');
+    data = snapshot({ columns: columns([doing('KAN-3')]) });
+    await wait(60_000);
+    expect(at()).toEqual(before);
+  });
+
+  it('closes the menu when "Layouts" is pressed again', async () => {
+    await open();
+    await press('Layouts');
+    const button = screen.getByRole('button', { name: 'Layouts' });
+    fireEvent.blur(document.activeElement!, { relatedTarget: button });
+    fireEvent.click(button);
+    await wait();
+    expect(screen.queryByRole('dialog', { name: 'Layouts' })).toBeNull();
+  });
+
+  it('keeps Tab inside the settings and the Reset question', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    expect(document.querySelector('.place')?.closest('[inert]')).toBeTruthy();
+    await press('Done');
+    await press('Layouts');
+    await press('Reset');
+    const dialog = screen.getByRole('dialog', { name: /^Reset/ });
+    const [cancel, reset] = [...dialog.querySelectorAll('button')];
+    expect(document.activeElement).toBe(reset);
+    fireEvent.keyDown(reset, { key: 'Tab' });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(reset);
+  });
+
+  it('does not suggest the layout on screen', async () => {
+    await open();
+    await chooseLayout('Picture');
+    await press('Layouts');
+    expect(screen.queryByText(/^Suggested now/)).toBeNull();
+  });
+});
+
 describe('the suggestion', () => {
   const questions = (n: number) => Array.from({ length: n }, () => ({})) as HomeSnapshot['questions'];
   const working = (n: number) => columns(Array.from({ length: n }, (_, i) => ticket(`KAN-${i}`, true)));

@@ -100,10 +100,13 @@ export interface Place {
   column?: string;
   /** The name of that column, as the board called it. */
   columnName?: string;
+  /** A Ticket of a ready layout that picks its ticket itself: the how-manieth of them it is, from 0. */
+  auto?: number;
 }
 
 /** What tells two places apart: Ticket and One column may stand more than once, with another ticket or column. */
-export const keyOf = (place: Pick<Place, 'id' | 'ticket' | 'column'>): string => {
+export const keyOf = (place: Pick<Place, 'id' | 'ticket' | 'column' | 'auto'>): string => {
+  if (place.auto !== undefined) return `${place.id}#${place.auto}`;
   const about = place.ticket ?? place.column;
   return about === undefined ? place.id : `${place.id}:${about}`;
 };

@@ -84,6 +84,29 @@ fn test_your_turn_stays_while_a_question_waits() {
 }
 
 #[test]
+fn test_the_same_ticket_widget_twice_is_shown_once() {
+    let answer = layout(&[at("ticket", "2x1", 0, 1), at("ticket", "2x1", 2, 1)]);
+    assert_eq!(check(answer, 0, &[]).unwrap(), [("ticket".into(), 0, 1)]);
+}
+
+#[test]
+fn test_a_screen_past_the_limits_is_not_asked_about() {
+    let widgets = widgets();
+    let screen = |cols, rows, widgets| Screen { grid: Grid { cols, rows }, widgets, current: &[], waiting: 0 };
+    assert!(home_layout::within_limits(&screen(16, 12, &widgets[..])));
+    assert!(!home_layout::within_limits(&screen(3000, 3000, &widgets[..])));
+    assert!(!home_layout::within_limits(&screen(0, 2, &widgets[..])));
+    let mut long = widgets.clone();
+    long[0].name = "a".repeat(81);
+    assert!(!home_layout::within_limits(&screen(6, 2, &long[..])));
+    let mut flat = widgets.clone();
+    flat[0].sizes = vec!["0x1".into()];
+    assert!(!home_layout::within_limits(&screen(6, 2, &flat[..])));
+    let many: Vec<Widget> = (0..65).map(|_| widgets[0].clone()).collect();
+    assert!(!home_layout::within_limits(&screen(6, 2, &many[..])));
+}
+
+#[test]
 fn test_a_ticket_keeps_what_it_is_about() {
     let about = |key: &str, col| Place {
         id: "ticket".into(),
@@ -130,6 +153,9 @@ async fn test_the_wish_routes_answer_a_layout_or_say_why_not() {
 
     f.c.post("/api/home/wish", wish("   ")).await.assert_status(422);
     f.c.post("/api/home/wish", wish(&"a".repeat(501))).await.assert_status(422);
+    let mut huge = wish("tokens");
+    huge["grid"] = json!({"cols": 3000, "rows": 3000});
+    f.c.post("/api/home/wish", huge).await.assert_status(422);
 
     f.fake(&[("FAKE_CLAUDE_MODE", "logged_out")]);
     let signed_out = f.c.get("/api/home/wish").await;

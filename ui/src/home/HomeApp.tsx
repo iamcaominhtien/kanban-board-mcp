@@ -13,15 +13,16 @@ import { client } from '../api/client';
 import './arrange/arrange.css';
 import { ArrangeLayer } from './arrange/ArrangeLayer';
 import { Gallery, type GalleryProps } from './arrange/Gallery';
-import { useArrange, type Arrangement, type Scene } from './arrange/useArrange';
+import { useArrange, type Mode, type Arrangement, type Scene } from './arrange/useArrange';
 import { useHands } from './arrange/useHands';
 import { canReadLayout } from './arrange/useStoredPlaces';
 import './layouts/layouts.css';
+import { filled } from './layouts/filled';
 import { boxFor, KINDS, placesOf } from './layouts/layouts';
 import { LayoutsButtons } from './layouts/LayoutsButtons';
 import { LayoutsMenu } from './layouts/LayoutsMenu';
 import { Preview } from './layouts/Preview';
-import { suggestionOf } from './layouts/suggest';
+import { otherThan, suggestionOf } from './layouts/suggest';
 import { useLayouts, useShared } from './layouts/useLayouts';
 import { SettingsPanel } from './settings/SettingsPanel';
 import { HEADER_TAKEN, WidgetsButton } from './arrange/WidgetsButton';
@@ -423,6 +424,15 @@ interface MenuProps {
   read: ReturnType<typeof useLayoutRead>;
 }
 
+/** A proposal and "Put back" hold for the layout, the screen and the moment they were made at. */
+function useDropped(layouts: ReturnType<typeof useLayouts>, mode: Mode, ratio: Box['ratio']) {
+  const { clear, setKept } = layouts;
+  useEffect(() => {
+    if (mode !== 'closed') setKept(null);
+  }, [mode, setKept]);
+  useEffect(() => clear(), [ratio, clear]);
+}
+
 /** The Layouts menu with what it takes from Home. */
 function Menu({ box, layouts, arranging, data, places, now, settings, read }: MenuProps) {
   const shared = useShared(true);
@@ -431,7 +441,7 @@ function Menu({ box, layouts, arranging, data, places, now, settings, read }: Me
     <LayoutsMenu
       box={box}
       current={layouts.current}
-      suggestion={suggested ? suggestionOf(data, new Date(now).getHours(), shared) : null}
+      suggestion={suggested ? otherThan(layouts.current, suggestionOf(data, new Date(now).getHours(), shared)) : null}
       places={places}
       waiting={data?.questions?.length ?? 0}
       loading={read.layout === 'loading'}
@@ -447,6 +457,7 @@ function Menu({ box, layouts, arranging, data, places, now, settings, read }: Me
       }}
       onReset={arranging.reset}
       onClose={() => layouts.close('layouts')}
+      onLeft={() => layouts.close(null)}
     />
   );
 }
@@ -517,7 +528,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const windowBox = useBox();
   const layouts = useLayouts(settings);
   const { current } = layouts;
-  const defaults = placesOf(current, windowBox.ratio, designCols(windowBox.ratio), data);
+  const defaults = placesOf(current, windowBox.ratio, designCols(windowBox.ratio));
   const stored = settings.own?.[current]?.[ratioKey(windowBox.ratio)];
   const box = boxFor(windowBox, current, layouts.proposal?.places ?? stored ?? defaults);
   const { board } = KINDS[current];
@@ -540,7 +551,8 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const appShows = useSyncExternalStore(onStorage, appProject);
   const asked = placesAsked(window.location.search, box.cols, box.ratio === '9x16' ? 4 : 3);
   const arranging = useArrange({ settings, change, box, snapshot: data, sample: scene, layout: current, defaults });
-  const places = asked ?? layouts.proposal?.places ?? arranging.places;
+  const places = filled(asked ?? layouts.proposal?.places ?? arranging.places, data);
+  useDropped(layouts, arranging.mode, windowBox.ratio);
   const rows = shelfRows(box, rowsAsked(box, places));
   const hands = useHands(box, arranging, asked !== null);
   const layout = useLayoutRead(reading, scene);
@@ -549,7 +561,9 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
   const offered = !noProject && !asked;
-  const covered = outOfReach(mode !== 'closed' || layouts.open === 'settings');
+  // a proposal or the settings leave only their own panel to act on
+  const held_back = layouts.proposal !== null || layouts.open === 'settings';
+  const covered = outOfReach(mode !== 'closed' || held_back);
   const columns = useWanted(held.columns, settings.backlog !== false);
   const facts = useBoardFacts({ data, columns, box, off, days: settings.days });
   const { older, nothing, period, otherWaits } = facts;
@@ -638,25 +652,27 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
           )}
         </div>
         {!noProject && (
-          <WidgetsArea
-            box={box}
-            arranging={arranging}
-            hands={hands}
-            places={places}
-            shown={{
-              snapshot: data,
-              state: boardState,
-              now,
-              off,
-              backAt: away?.backAt,
-              otherProject: otherThanApps(project, appShows),
-              ask,
-              retry: reading.retry,
-            }}
-            layout={layout}
-            live={!still}
-            scene={scene}
-          />
+          <div {...outOfReach(held_back)}>
+            <WidgetsArea
+              box={box}
+              arranging={arranging}
+              hands={hands}
+              places={places}
+              shown={{
+                snapshot: data,
+                state: boardState,
+                now,
+                off,
+                backAt: away?.backAt,
+                otherProject: otherThanApps(project, appShows),
+                ask,
+                retry: reading.retry,
+              }}
+              layout={layout}
+              live={!still}
+              scene={scene}
+            />
+          </div>
         )}
         {board && !noProject && !empty && data && mode !== 'arrange' && (
           <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />

@@ -14,6 +14,7 @@ import {
   type Place,
   type WidgetSize,
 } from '../layout';
+import { filled } from '../layouts/filled';
 import { defaultPlaces } from '../places';
 import { ratioKey, type HomeSettings, type Layout } from '../settings';
 import type { HomeSnapshot } from '../types';
@@ -32,6 +33,7 @@ import {
   type Direction,
   type Grid,
   type Moved,
+  tidy,
 } from './grid';
 import { useStoredPlaces } from './useStoredPlaces';
 
@@ -227,7 +229,8 @@ export function useArrange(options: ArrangeOptions) {
   const addWidget = (id: string, size: WidgetSize, at?: Asked['at']) => {
     const there = onHome(id)[0];
     if (id === 'ticket' || id === 'one_column') {
-      if (choicesFor(id, snapshot, places).length) return setNote({ text: '', ask: { id, size, at } });
+      if (choicesFor(id, snapshot, filled(places, snapshot)).length)
+        return setNote({ text: '', ask: { id, size, at } });
       // every ticket or column is on Home already; with no ticket in progress the widget picks one itself
     }
     if (there) return already(there);
@@ -351,13 +354,17 @@ export function useArrange(options: ArrangeOptions) {
     const stored = store.save(next);
     history.current = [];
     baseline.current = next;
-    return { stored, undo: () => (before ? store.restore(before) : store.forget()) };
+    const first = tidy(options.defaults ?? []);
+    // without a list before, the default places again; written out when the list cannot be taken away
+    const undo = () => (before ? store.restore(before) : store.forget() || store.restore(first));
+    return { stored, undo };
   };
 
   /** "Reset": the layout on screen gets its first places again. */
   const reset = () => {
-    history.current = [];
-    return store.forget();
+    const done = store.forget();
+    if (done) history.current = [];
+    return done;
   };
 
   return {

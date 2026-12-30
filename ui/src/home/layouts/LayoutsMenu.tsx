@@ -28,6 +28,8 @@ export interface LayoutsMenuProps {
   /** Puts the layout on screen back to its first places; `false` when it could not be stored. */
   onReset: () => boolean;
   onClose: () => void;
+  /** The focus went to another control: close, and leave the focus there. */
+  onLeft: () => void;
 }
 
 /** "Reset Board and shelf?": Reset has the focus, Escape is Cancel. */
@@ -37,6 +39,13 @@ function ResetQuestion({ name, onReset, onCancel }: { name: string; onReset: () 
     reset.current?.focus();
   }, []);
   const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      // two buttons: Tab goes from one to the other, never behind the veil
+      e.preventDefault();
+      const [first, second] = [...e.currentTarget.querySelectorAll('button')];
+      (document.activeElement === first ? second : first)?.focus();
+      return;
+    }
     if (e.key !== 'Escape') return;
     e.stopPropagation();
     onCancel();
@@ -123,6 +132,15 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
   }, []);
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      // Tab past the last control leaves the menu, as past any other
+      const all = [...(root.current?.querySelectorAll<HTMLElement>('button, input:not(:disabled)') ?? [])];
+      if (document.activeElement === all[e.shiftKey ? 0 : all.length - 1]) {
+        e.preventDefault();
+        onClose();
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (wish.asking) wish.stop();
@@ -131,7 +149,9 @@ export function LayoutsMenu(props: LayoutsMenuProps) {
   // Tab leaves a menu and closes it
   const onBlur = (e: FocusEvent) => {
     const next = e.relatedTarget as Node | null;
-    if (next && !asked && !root.current?.contains(next)) onClose();
+    if (!next || asked || root.current?.contains(next)) return;
+    // "Layouts" closes the menu with its own click
+    if (!(next as Element).closest('[data-focus="layouts"]')) props.onLeft();
   };
   const reset = () => {
     setAsked(false);

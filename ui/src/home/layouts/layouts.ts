@@ -2,11 +2,9 @@
  * The six ready layouts: where their widgets stand on each screen ratio (`design/detail/layouts.html`, `LAYS`), and
  * what each does with the board. Every layout keeps the person's own changes for each ratio.
  */
-import { listed } from '../widgets/cardsOf';
 import { designCols, freeRows, keyOf, mostRows, PITCH, rowsAsked, type Box, type Place, type Ratio } from '../layout';
 import { defaultPlaces, narrowed } from '../places';
 import type { Layout } from '../settings';
-import type { HomeSnapshot } from '../types';
 
 export interface LayoutKind {
   name: string;
@@ -78,24 +76,10 @@ const PLACED: Record<Exclude<Layout, 'board-shelf'>, Line[]> = {
   ],
 };
 
-/** The tickets the Ticket widgets of a layout show: those a team or an outside AI is at first. */
-function ticketKeys(snapshot: HomeSnapshot | null): string[] {
-  const all = listed(snapshot, 'in-progress', 'review');
-  const worked = all.filter(({ ticket }) => ticket.worker);
-  return [...worked, ...all.filter(({ ticket }) => !ticket.worker)].map(({ card }) => card.key);
-}
-
-/** Gives each Ticket its ticket; one there is no ticket for is left out, but never the first. */
-function withTickets(places: Place[], snapshot: HomeSnapshot | null): Place[] {
-  const keys = ticketKeys(snapshot);
+/** Gives each Ticket its number among them; which ticket that is, is picked when it is drawn. */
+function numbered(places: Place[]): Place[] {
   let n = 0;
-  return places.flatMap((place) => {
-    if (place.id !== 'ticket') return [place];
-    const ticket = keys[n];
-    n += 1;
-    if (ticket) return [{ ...place, ticket }];
-    return n === 1 ? [place] : [];
-  });
+  return places.map((place) => (place.id === 'ticket' ? { ...place, auto: n++ } : place));
 }
 
 /** The same widgets in the same order on an upright screen: each on the first free square, from the top row down. */
@@ -126,11 +110,11 @@ function upright(lines: Line[]): Line[] {
  * @param cols - How many squares across the window has.
  * @param snapshot - Names the tickets the Ticket widgets show.
  */
-export function placesOf(layout: Layout, ratio: Ratio, cols: number, snapshot: HomeSnapshot | null): Place[] {
+export function placesOf(layout: Layout, ratio: Ratio, cols: number): Place[] {
   if (layout === 'board-shelf') return defaultPlaces(ratio, cols);
   const lines = ratio === '9x16' ? upright(PLACED[layout]) : PLACED[layout];
   const places = lines.map(([id, size, col, row]) => ({ id, size, col, row }));
-  return narrowed(withTickets(places, snapshot), cols);
+  return narrowed(numbered(places), cols);
 }
 
 /**

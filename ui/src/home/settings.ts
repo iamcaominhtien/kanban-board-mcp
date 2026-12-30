@@ -69,6 +69,7 @@ function isPlace(value: unknown): value is Place {
     SIZES.has(p.size as string) &&
     isCount(p.col) &&
     isCount(p.row) &&
+    (p.auto === undefined || isCount(p.auto)) &&
     isText(p.ticket) &&
     isText(p.column) &&
     isText(p.columnName)

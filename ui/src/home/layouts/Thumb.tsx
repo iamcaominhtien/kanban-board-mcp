@@ -24,16 +24,17 @@ const at = (left: number, top: number, width: number, height: number): CSSProper
 /** The small drawing of a layout on its tile. */
 export function Thumb({ layout }: { layout: Layout }) {
   const { board } = KINDS[layout];
-  const places = placesOf(layout, '16x10', 10, null);
+  const places = placesOf(layout, '16x10', 10);
   const cards = layout === 'board-shelf' ? 3 : 4;
   return (
     <span className="thumb" aria-hidden="true">
       <b className="sun" />
       <b className="tree" />
       {board &&
-        Array.from({ length: 5 * cards }, (_, i) => (
-          <i key={i} className="top" style={at(5 + Math.floor(i / cards) * 28, 14 + (i % cards) * 14, 24, 11)} />
-        ))}
+        Array.from({ length: 5 * cards }, (_, i) => {
+          const [x, y] = [5 + Math.floor(i / cards) * 28, 14 + (i % cards) * 14];
+          return <i key={`${x} ${y}`} className="top" style={at(x, y, 24, 11)} />;
+        })}
       {places.map((place) => {
         const [wide, tall] = place.size.split('x').map(Number);
         return (

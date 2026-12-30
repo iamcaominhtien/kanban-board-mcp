@@ -76,9 +76,49 @@ pub struct Screen<'a> {
     pub waiting: u32,
 }
 
+/// The most squares across and high a screen is asked about.
+const MOST_SQUARES: (u32, u32) = (16, 12);
+
+/// The most widgets the registry or the screen may name.
+const MOST_WIDGETS: usize = 64;
+
+/// The longest id, name or key, in characters.
+const MOST_TEXT: usize = 80;
+
+/// The size of a widget as squares across and high, each 1 to 6.
 fn squares(size: &str) -> Option<(u32, u32)> {
     let (wide, tall) = size.split_once('x')?;
-    Some((wide.parse().ok()?, tall.parse().ok()?))
+    let side = |text: &str| text.parse().ok().filter(|n| (1..=6).contains(n));
+    Some((side(wide)?, side(tall)?))
+}
+
+fn short(text: &str) -> bool {
+    text.chars().count() <= MOST_TEXT
+}
+
+fn short_or_none(text: Option<&String>) -> bool {
+    text.is_none_or(|t| short(t))
+}
+
+/// Whether the screen is small enough to be asked about: all of it goes into what Claude reads.
+pub fn within_limits(screen: &Screen<'_>) -> bool {
+    let Grid { cols, rows } = screen.grid;
+    let widget = |w: &Widget| {
+        short(&w.id) && short(&w.name) && w.sizes.len() <= 8 && w.sizes.iter().all(|s| squares(s).is_some())
+    };
+    let place = |p: &Place| {
+        short(&p.id)
+            && squares(&p.size).is_some()
+            && short_or_none(p.ticket.as_ref())
+            && short_or_none(p.column.as_ref())
+            && short_or_none(p.column_name.as_ref())
+    };
+    (1..=MOST_SQUARES.0).contains(&cols)
+        && (1..=MOST_SQUARES.1).contains(&rows)
+        && screen.widgets.len() <= MOST_WIDGETS
+        && screen.current.len() <= MOST_WIDGETS
+        && screen.widgets.iter().all(widget)
+        && screen.current.iter().all(place)
 }
 
 /// Whether two places share a square.
@@ -136,21 +176,21 @@ fn place_of(entry: &Value, screen: &Screen<'_>, taken: &[Place]) -> Result<Place
 /// Where Your turn can still stand: column by column from the left, from the bottom row up.
 fn room_for_your_turn(screen: &Screen<'_>, taken: &[Place]) -> Option<Place> {
     let widget = screen.widgets.iter().find(|w| w.id == "your_turn")?;
-    let spots = |size: &String| {
-        (0..screen.grid.cols)
-            .flat_map(move |col| (0..screen.grid.rows).map(move |row| (col, row)))
-            .map(|(col, row)| Place {
-                id: widget.id.clone(),
-                size: size.clone(),
-                col,
-                row,
-                ticket: None,
-                column: None,
-                column_name: None,
-            })
-            .collect::<Vec<_>>()
-    };
-    widget.sizes.iter().flat_map(spots).find(|p| inside(screen.grid, p) && !taken.iter().any(|t| overlap(t, p)))
+    let cells = (0..screen.grid.cols).flat_map(|col| (0..screen.grid.rows).map(move |row| (col, row)));
+    widget
+        .sizes
+        .iter()
+        .flat_map(|size| cells.clone().map(move |(col, row)| (size, col, row)))
+        .map(|(size, col, row)| Place {
+            id: widget.id.clone(),
+            size: size.clone(),
+            col,
+            row,
+            ticket: None,
+            column: None,
+            column_name: None,
+        })
+        .find(|p| inside(screen.grid, p) && !taken.iter().any(|t| overlap(t, p)))
 }
 
 /// Checks Claude's answer against the registry and the grid.
@@ -172,8 +212,12 @@ pub fn check(answer: &Value, screen: &Screen<'_>) -> Result<Proposal, String> {
     for entry in entries {
         let place = place_of(entry, screen, &places)?;
         let about = (place.id.clone(), place.ticket.clone(), place.column.clone());
-        if !seen.insert(about) && !REPEATABLE.contains(&place.id.as_str()) {
-            return Err(refused(&format!("Home shows {} only once.", words_of(&place.id))));
+        if !seen.insert(about) {
+            if !REPEATABLE.contains(&place.id.as_str()) {
+                return Err(refused(&format!("Home shows {} only once.", words_of(&place.id))));
+            }
+            // one about the same ticket or column stands there already
+            continue;
         }
         places.push(place);
     }

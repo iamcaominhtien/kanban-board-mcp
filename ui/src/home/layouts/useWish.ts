@@ -45,6 +45,14 @@ function lineOf(error: unknown): WishLine {
   return { text: "Claude didn't answer. Nothing changed.", bad: true };
 }
 
+/** A Ticket Claude left as it was goes on picking its ticket itself. */
+function automatic(proposed: Place[], current: readonly Place[]): Place[] {
+  return proposed.map((place) => {
+    const was = current.find((p) => p.auto !== undefined && p.id === place.id && p.ticket === place.ticket);
+    return was ? { ...place, ticket: undefined, auto: was.auto } : place;
+  });
+}
+
 export interface WishOptions {
   box: Box;
   places: readonly Place[];
@@ -77,12 +85,12 @@ export function useWish({ box, places, waiting, onProposal }: WishOptions) {
       wish: words,
       grid: gridOf(box),
       widgets: WIDGETS.map(({ id, sizes }) => ({ id, name: nameOf(id), sizes })),
-      current: places,
+      current: places.filter((p) => p.auto === undefined || p.ticket).map(({ auto: _, ...p }) => p),
       waiting,
     };
     client
       .post<Proposal>('/api/home/wish', body, { signal: own.signal, rawKeys: ['widgets', 'current'] })
-      .then((r) => call.current === own && onProposal(r.data))
+      .then((r) => call.current === own && onProposal({ ...r.data, places: automatic(r.data.places, places) }))
       .catch((error: unknown) => call.current === own && setLine(lineOf(error)))
       .finally(() => {
         if (call.current !== own) return;

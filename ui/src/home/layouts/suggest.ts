@@ -34,9 +34,14 @@ export function suggestionOf(snapshot: HomeSnapshot | null, hour: number, shared
   const reviews = snapshot.reviews?.length ?? 0;
   if (questions > 2) return { layout: 'turn', why: waitWords(questions, reviews) };
   const working = atWork(snapshot);
-  if (working >= 3) return { layout: 'board', why: `${counted(working, 'ticket')} are being worked on.` };
+  const busy = counted(working, 'ticket');
+  if (working >= 3) return { layout: 'board', why: `${busy} are being worked on.` };
   if (shared) return { layout: 'picture', why: 'The screen is shared.' };
   if (hour >= EVENING) return { layout: 'picture', why: 'It is after 19:00.' };
   if (!questions && !reviews) return { layout: 'picture', why: 'Nothing is waiting for your answer.' };
   return null;
 }
+
+/** No line for the layout that is on screen already. */
+export const otherThan = (current: Layout, suggestion: Suggestion | null): Suggestion | null =>
+  suggestion?.layout === current ? null : suggestion;

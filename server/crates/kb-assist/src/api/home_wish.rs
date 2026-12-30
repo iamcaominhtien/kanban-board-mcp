@@ -71,6 +71,10 @@ async fn post_wish(Body(body): Body<Wish>) -> Res<(StatusCode, Json<Value>)> {
     if wish.is_empty() || wish.chars().count() > home_layout::WISH_MAX {
         return Err(refusal(422, "bad_wish", "Say what you want to see, in 500 characters at most."));
     }
+    let screen = Screen { grid: body.grid, widgets: &body.widgets, current: &body.current, waiting: body.waiting };
+    if !home_layout::within_limits(&screen) {
+        return Err(refusal(422, "bad_wish", "This screen is too large to ask about."));
+    }
     let mut inputs = Map::new();
     inputs.insert("wish".into(), json!(wish));
     inputs.insert("grid".into(), json!(body.grid));
@@ -91,7 +95,6 @@ async fn post_wish(Body(body): Body<Wish>) -> Res<(StatusCode, Json<Value>)> {
         return Err(refusal(502, "ai_failed", NO_ANSWER));
     }
     let answer = turn.structured.map(Value::Object).or_else(|| serde_json::from_str(&turn.text).ok());
-    let screen = Screen { grid: body.grid, widgets: &body.widgets, current: &body.current, waiting: body.waiting };
     let proposal = home_layout::check(&answer.unwrap_or(Value::Null), &screen)
         .map_err(|words| refusal(422, "not_possible", &words))?;
     Ok((StatusCode::OK, Json(json!(proposal))))
