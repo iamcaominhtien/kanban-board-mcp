@@ -1,0 +1,82 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "bird": {
+   "file": "magpie-bird.webp",
+   "frameSize": 270
+  },
+  "chimney": {
+   "file": "magpie-chimney.webp",
+   "frameSize": 338
+  },
+  "chimney-far": {
+   "file": "magpie-chimney-far.webp",
+   "frameSize": 315
+  },
+  "sparkle": {
+   "file": "magpie-sparkle.webp",
+   "frameSize": 202
+  },
+  "sparkle-low": {
+   "file": "magpie-sparkle-low.webp",
+   "frameSize": 202
+  },
+  "sparkle-right": {
+   "file": "magpie-sparkle-right.webp",
+   "frameSize": 202
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "magpie-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "bird", "x": 387, "y": 634, "size": 270 },
+    { "strip": "chimney", "x": 1703, "y": 169, "size": 338 },
+    { "strip": "chimney-far", "x": 2038, "y": 198, "size": 315 },
+    { "strip": "sparkle", "x": 227, "y": 1235, "size": 202 },
+    { "strip": "sparkle-low", "x": 718, "y": 1640, "size": 202 },
+    { "strip": "sparkle-right", "x": 2437, "y": 1235, "size": 202 }
+   ]
+  },
+  "16x9": {
+   "file": "magpie-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "bird", "x": 516, "y": 732, "size": 360 },
+    { "strip": "chimney", "x": 2271, "y": 111, "size": 450 },
+    { "strip": "chimney-far", "x": 2718, "y": 150, "size": 420 },
+    { "strip": "sparkle", "x": 303, "y": 1533, "size": 270 },
+    { "strip": "sparkle-low", "x": 957, "y": 2073, "size": 270 },
+    { "strip": "sparkle-right", "x": 3249, "y": 1533, "size": 270 }
+   ]
+  },
+  "21x9": {
+   "file": "magpie-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "bird", "x": 462, "y": 339, "size": 322 },
+    { "strip": "chimney", "x": 2034, "y": -218, "size": 403 },
+    { "strip": "chimney-far", "x": 2435, "y": -183, "size": 376 },
+    { "strip": "sparkle", "x": 271, "y": 1056, "size": 242 },
+    { "strip": "sparkle-right", "x": 2911, "y": 1056, "size": 242 }
+   ]
+  },
+  "9x16": {
+   "file": "magpie-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "bird", "x": 481, "y": 989, "size": 335 },
+    { "strip": "sparkle", "x": 282, "y": 1736, "size": 252 },
+    { "strip": "sparkle-low", "x": 892, "y": 2239, "size": 252 }
+   ]
+  }
+ }
+}

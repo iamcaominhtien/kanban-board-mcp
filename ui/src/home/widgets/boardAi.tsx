@@ -7,6 +7,7 @@ import { client } from '../../api/client';
 import type { HomeSnapshot } from '../types';
 import { short } from './format';
 import { RINGS_AI } from './moreArt';
+import { Drawn } from '../paint/drawings';
 import type { WidgetProps } from './types';
 import { useFocusBack } from './useFocusBack';
 import { Art, Empty, Frame, Head } from './Widget';
@@ -122,7 +123,11 @@ export function BoardAi(props: WidgetProps) {
       {ready ? (
         <>
           {/* the count stands where the rings are */}
-          {yes === 0 && <Art size="2x1">{RINGS_AI}</Art>}
+          {yes === 0 && (
+            <Art size="2x1">
+              <Drawn own={RINGS_AI} paint={(d) => d.big(258, 32, 31, 'help')} />
+            </Art>
+          )}
           {yes > 0 ? (
             <h2 className="wg-h">
               <span>Board AI</span>

@@ -1,0 +1,86 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "top": {
+   "file": "sunflowers-top.webp",
+   "frameSize": 450
+  },
+  "dark-eye": {
+   "file": "sunflowers-dark-eye.webp",
+   "frameSize": 472
+  },
+  "disc": {
+   "file": "sunflowers-disc.webp",
+   "frameSize": 382
+  },
+  "pale-eye": {
+   "file": "sunflowers-pale-eye.webp",
+   "frameSize": 382
+  },
+  "red-heart": {
+   "file": "sunflowers-red-heart.webp",
+   "frameSize": 428
+  },
+  "pompom": {
+   "file": "sunflowers-pompom.webp",
+   "frameSize": 405
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "sunflowers-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "top", "x": 2052, "y": -29, "size": 450 },
+    { "strip": "dark-eye", "x": 1444, "y": 333, "size": 472 },
+    { "strip": "disc", "x": 2030, "y": 474, "size": 382 },
+    { "strip": "pale-eye", "x": 2382, "y": 699, "size": 382 },
+    { "strip": "red-heart", "x": 1678, "y": 626, "size": 428 },
+    { "strip": "pompom", "x": 1920, "y": 811, "size": 405 }
+   ]
+  },
+  "16x9": {
+   "file": "sunflowers-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "top", "x": 2787, "y": -35, "size": 540 },
+    { "strip": "dark-eye", "x": 2058, "y": 400, "size": 567 },
+    { "strip": "disc", "x": 2760, "y": 568, "size": 459 },
+    { "strip": "pale-eye", "x": 3182, "y": 838, "size": 459 },
+    { "strip": "red-heart", "x": 2339, "y": 751, "size": 513 },
+    { "strip": "pompom", "x": 2629, "y": 974, "size": 486 }
+   ]
+  },
+  "21x9": {
+   "file": "sunflowers-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "top", "x": 2614, "y": -23, "size": 360 },
+    { "strip": "dark-eye", "x": 2128, "y": 266, "size": 378 },
+    { "strip": "disc", "x": 2596, "y": 379, "size": 306 },
+    { "strip": "pale-eye", "x": 2877, "y": 559, "size": 306 },
+    { "strip": "red-heart", "x": 2315, "y": 500, "size": 342 },
+    { "strip": "pompom", "x": 2508, "y": 649, "size": 324 }
+   ]
+  },
+  "9x16": {
+   "file": "sunflowers-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "top", "x": 735, "y": 699, "size": 418 },
+    { "strip": "dark-eye", "x": 171, "y": 1035, "size": 439 },
+    { "strip": "disc", "x": 714, "y": 1165, "size": 355 },
+    { "strip": "pale-eye", "x": 1041, "y": 1374, "size": 355 },
+    { "strip": "red-heart", "x": 388, "y": 1306, "size": 397 },
+    { "strip": "pompom", "x": 613, "y": 1479, "size": 376 }
+   ]
+  }
+ }
+}

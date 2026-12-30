@@ -1,4 +1,5 @@
 /** The widgets that show a number: "Review", "Overdue", "Tokens this week" and "Apps". */
+import { useDrawings } from '../paint/drawings';
 import { age, short, sinceDay, weekday } from './format';
 import { SHEET_WIDE } from './moreArt';
 import { appTiles, CLOCK_ART, cypresses, foldedApps, SHEET_ART } from './shelfArt';
@@ -93,6 +94,7 @@ export function Overdue(props: WidgetProps) {
 
 /** The tokens of the last seven days, a cypress for each. */
 export function Tokens(props: WidgetProps) {
+  const drawings = useDrawings();
   const week = (props.snapshot?.tokensByDay ?? []).slice(-7);
   const total = week.reduce((sum, d) => sum + d.tokens, 0);
   return (
@@ -105,7 +107,12 @@ export function Tokens(props: WidgetProps) {
         </>
       ) : (
         <>
-          <Art size="2x1">{cypresses(week.map((d) => ({ ...d, letter: weekday(d.day)[0] })))}</Art>
+          <Art size="2x1">
+            {cypresses(
+              week.map((d) => ({ ...d, letter: weekday(d.day)[0] })),
+              drawings,
+            )}
+          </Art>
           <Head right={short(total)}>Tokens this week</Head>
           <span className="sr">{week.map((d) => `${weekday(d.day)} ${d.tokens}`).join(', ')}</span>
         </>

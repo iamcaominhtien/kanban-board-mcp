@@ -1,6 +1,7 @@
 /** "Done today": how many tickets went to Done today. */
 import { short } from './format';
 import { STARS_DONE } from './moreArt';
+import { Drawn } from '../paint/drawings';
 import type { WidgetProps } from './types';
 import { Art, Empty, Frame } from './Widget';
 
@@ -24,7 +25,19 @@ export function DoneToday(props: WidgetProps) {
     >
       {done ? (
         <>
-          {!long && <Art size="1x1">{STARS_DONE}</Art>}
+          {!long && (
+            <Art size="1x1">
+              <Drawn
+                own={STARS_DONE}
+                paint={(d) => (
+                  <>
+                    {d.small(84, 38, 15)}
+                    {d.small(114, 74, 14)}
+                  </>
+                )}
+              />
+            </Art>
+          )}
           <span className={long ? 'wg-n n-42' : 'wg-n'}>{short(done)}</span>
           <span className="wg-b b-17 low">done today</span>
         </>

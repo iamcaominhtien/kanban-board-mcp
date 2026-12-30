@@ -22,6 +22,8 @@ export interface ScreenSetup {
   last: string | null;
   days: Period;
   movement: Movement;
+  /** The painting of this screen; read it with `paintingOf`. */
+  background: string;
   lock: 'board' | 'numbers' | 'picture';
   set_up: boolean;
   hello_shown: boolean;

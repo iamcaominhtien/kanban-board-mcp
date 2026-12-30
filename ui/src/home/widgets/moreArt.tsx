@@ -2,6 +2,7 @@
  * The drawings of the widgets of B7b (`design/detail/art.js` and `desk.js`): each colour is a name of the tokens.
  * The characters on top of them are `characters/`.
  */
+import type { Drawings } from '../paint/drawings';
 import type { DaySpan, Stone } from '../types';
 
 export const ARROW_ART = (
@@ -501,8 +502,9 @@ function Tip({ x, state }: { x: number; state: Stroke }) {
  * The brush line of a ticket.
  * @param part - How far it is done, 0 to 1.
  * @param state - How the work goes: its colour and the mark at its tip.
+ * @param paint - The drawings of the painting, when it is not The Starry Night.
  */
-export function brush(part: number, state: Stroke) {
+export function brush(part: number, state: Stroke, paint?: Drawings) {
   const tip = Math.round(20 + 250 * Math.min(1, Math.max(0, part)));
   return (
     <>
@@ -525,7 +527,11 @@ export function brush(part: number, state: Stroke) {
         strokeLinecap="round"
         strokeDasharray="22 9"
       />
-      <Tip x={tip} state={state} />
+      {paint && (state === 'working' || state === 'waits' || state === 'own') ? (
+        paint.tip(tip, Number(wave(tip)), state === 'waits')
+      ) : (
+        <Tip x={tip} state={state} />
+      )}
     </>
   );
 }

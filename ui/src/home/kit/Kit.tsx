@@ -12,6 +12,9 @@ import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
 import { CallScene } from './CallScene';
 import { DesktopScene } from './DesktopScene';
+import { PaintingContext } from '../paint/context';
+import { paintingOf } from '../paint/paintings';
+import { loadSettings } from '../settings';
 import { GalleryScene } from './GalleryScene';
 import { LockScene } from './LockScene';
 import { LayoutScene } from './LayoutScene';
@@ -139,12 +142,15 @@ function Widgets({ only }: { only: string | null }) {
     };
   }, []);
   const all = [...STATES, ...MORE_STATES, ...BOARD_SAMPLES];
+  const painting = paintingOf(loadSettings().background);
   const shown = only ? all.filter((s) => s.id === only) : all;
   return (
-    <main className="desk is-live kit">
-      {shown.map((sample) => (
-        <Tile key={sample.id} sample={sample} />
-      ))}
-    </main>
+    <PaintingContext.Provider value={painting}>
+      <main className="desk is-live kit" data-painting={painting}>
+        {shown.map((sample) => (
+          <Tile key={sample.id} sample={sample} />
+        ))}
+      </main>
+    </PaintingContext.Provider>
   );
 }

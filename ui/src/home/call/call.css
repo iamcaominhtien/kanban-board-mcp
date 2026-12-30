@@ -361,6 +361,10 @@
   outline-color: var(--ring);
   outline-offset: calc(var(--space-3) * -1);
 }
+/* the other paintings' deep colour is too close to their orange */
+.desk[data-painting]:not([data-painting='starry']) :is(.call-rows, .call-stack) button:focus-visible {
+  outline-color: var(--night);
+}
 .desk .call-item {
   display: flex;
   align-items: center;

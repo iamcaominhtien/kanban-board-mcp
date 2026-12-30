@@ -16,6 +16,7 @@ export const setup = (key: string, over: Partial<ScreenSetup> = {}): ScreenSetup
   last: 'p1',
   days: 7,
   movement: 'full',
+  background: 'starry',
   lock: 'board',
   set_up: true,
   hello_shown: true,

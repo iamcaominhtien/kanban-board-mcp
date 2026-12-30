@@ -301,3 +301,15 @@
   cursor: default;
   filter: opacity(0.55);
 }
+
+/* the small picture of a painting, before its name */
+.desk .sel-thumb {
+  flex-shrink: 0;
+  width: var(--size-30);
+  height: var(--size-18);
+  object-fit: cover;
+  border-radius: var(--radius-4);
+}
+.desk .sel-thumb + .sel-words {
+  margin-right: auto;
+}

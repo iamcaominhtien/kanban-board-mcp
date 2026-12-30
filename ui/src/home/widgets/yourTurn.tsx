@@ -25,6 +25,7 @@ import { opener } from './open';
 import { short, when } from './format';
 import { SUN_SMALL, SUN_WIDE } from './moreArt';
 import { SUN_ART } from './shelfArt';
+import { Drawn } from '../paint/drawings';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head, Why } from './Widget';
 
@@ -365,7 +366,12 @@ function QuestionBody({ question, more, right, wide, why, children }: QuestionBo
   const rest = more > 0 ? `${short(more)} more` : null;
   return (
     <>
-      <Art size={wide ? '3x1' : '2x2'}>{wide ? SUN_WIDE : SUN_ART}</Art>
+      <Art size={wide ? '3x1' : '2x2'}>
+        <Drawn
+          own={wide ? SUN_WIDE : SUN_ART}
+          paint={(d) => (wide ? d.big(404, 66, 71, 'warm') : d.big(238, 58, 64, 'warm'))}
+        />
+      </Art>
       {why ? <Why words={why} className="wg-one" /> : <Head right={right ?? rest}>{askerOf(question)} asks</Head>}
       <span className={wide ? 'wg-b b-17 up-5' : 'wg-b b-25 wg-ask'}>{question.text}</span>
       {children}
@@ -491,7 +497,11 @@ function ToAnswer(props: WidgetProps) {
       onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
       openLabel="Open Your turn"
     >
-      {first && !long && <Art size="1x1">{SUN_SMALL}</Art>}
+      {first && !long && (
+        <Art size="1x1">
+          <Drawn own={SUN_SMALL} paint={(d) => d.big(112, 30, 46, 'warm')} />
+        </Art>
+      )}
       <span className={long ? 'wg-n n-42' : 'wg-n'}>{short(open.length)}</span>
       <span className="wg-b b-17 low">to answer</span>
     </Frame>

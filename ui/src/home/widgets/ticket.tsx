@@ -2,6 +2,7 @@
  * "Ticket": one ticket an AI is at, with its steps as a brush stroke. It shows the ticket it was asked for; without one
  * it takes the first of In progress, then of Review, that a team or an outside AI has to do with.
  */
+import { useDrawings } from '../paint/drawings';
 import { stepLine } from '../cards';
 import { AtTicket } from '../characters/standing';
 import { listed, type Listed } from './cardsOf';
@@ -77,6 +78,7 @@ function lineOf({ ticket }: Listed, stroke: Stroke): string {
 
 /** One ticket an AI is at, with how far it is. */
 export function Ticket(props: WidgetProps) {
+  const drawings = useDrawings();
   const found = chosen(props);
   const stroke = found ? strokeOf(found) : 'working';
   let part = 0;
@@ -97,7 +99,7 @@ export function Ticket(props: WidgetProps) {
       >
         {found ? (
           <>
-            <Art size="2x1">{brush(part, stroke)}</Art>
+            <Art size="2x1">{brush(part, stroke, drawings)}</Art>
             <Head right={stepLine(found.card, props.now) || undefined}>{found.card.whoName}</Head>
             <span className="wg-b wg-b-one b-18 up-6">{found.card.title}</span>
             <span

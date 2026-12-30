@@ -1,7 +1,6 @@
 /**
  * "Settings, Home & lock screen" (`HaSet`): every change is saved at once and Home follows. "Lock screen" opens
- * a panel of its own. A setting of a later piece is not shown until that piece is there: Background (B16) and
- * gathering icons (B15).
+ * a panel of its own. A setting of a later piece is not shown until that piece is there: gathering icons (B15).
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import '../layouts/layouts.css';
@@ -20,6 +19,7 @@ import { dayWords, MOVEMENT_WORDS } from './words';
 import { keepInside } from './keys';
 import type { Box } from '../layout';
 import { LockSettings } from '../lock/LockSettings';
+import { offered, paintingOf, PAINTING_NAMES, previewOf } from '../paint/paintings';
 import { readLock } from '../lock/prefs';
 
 /** "The last one shown" in the list of projects. */
@@ -118,6 +118,14 @@ function OneScreen({ settings, save, projects, lockRow, onLock }: PartProps & Lo
   return (
     <>
       <h3 className="panel-h">Look</h3>
+      <Row name="Background" help="The widgets change paint with it.">
+        <Choice
+          name="Background"
+          value={paintingOf(settings.background)}
+          options={offered().map((value) => ({ value, words: PAINTING_NAMES[value], picture: previewOf(value) }))}
+          onChoose={(background) => save({ background })}
+        />
+      </Row>
       <Row name="Movement" help="Always still on battery.">
         <Choice
           name="Movement"

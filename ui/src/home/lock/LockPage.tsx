@@ -82,6 +82,7 @@ export default function LockPage() {
   return (
     <CastContext.Provider value={cast}>
       <LockView
+        background={settings.background}
         box={box}
         data={data}
         state={state}

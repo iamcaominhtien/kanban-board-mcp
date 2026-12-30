@@ -5,6 +5,7 @@ import { Tile } from './Tile';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
 import { useCast } from './characters/stage';
+import { useDrawings } from './paint/drawings';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
 
 const STAR = (
@@ -23,16 +24,24 @@ const STAR = (
   </svg>
 );
 
-/** One dash for each step, the star after the last one done. */
+/** One dash for each step, the painting's small mark after the last one done. */
 function Steps({ done, total }: { done: number; total: number }) {
+  const drawings = useDrawings();
   if (!total) return null;
+  const mark = drawings ? (
+    <svg className="tk-star" viewBox="0 0 28 28" aria-hidden="true">
+      {drawings.small(14, 14, 12)}
+    </svg>
+  ) : (
+    STAR
+  );
   const width = Math.max(12, Math.round((222 - 6 * total) / total));
   return (
     <span className="tk-brush" aria-hidden="true">
       {Array.from({ length: total }, (_, i) => i + 1).map((step) => (
         <Fragment key={step}>
           <i className={`${step <= done ? 'on' : 'off'} ${step % 2 ? 'tilt-a' : 'tilt-b'}`} style={{ width }} />
-          {step === done && <span>{STAR}</span>}
+          {step === done && <span>{mark}</span>}
         </Fragment>
       ))}
     </span>

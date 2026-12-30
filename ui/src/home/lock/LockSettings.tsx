@@ -237,6 +237,7 @@ export function LockSettings(props: LockSettingsProps) {
               <div key={prefs.show} className="lock-mini">
                 <LockView
                   preview
+                  background={settings.background}
                   box={MINI}
                   data={snapshot}
                   state="ready"

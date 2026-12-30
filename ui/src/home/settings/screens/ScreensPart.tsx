@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ownScreen, type ScreenSetup, type Screens, type ScreensView } from '../../desktop/screens';
 import { KINDS } from '../../layouts/layouts';
 import { LAYOUTS, MOVEMENTS, PERIODS } from '../../settings';
+import { offered, paintingOf, PAINTING_NAMES, previewOf } from '../../paint/paintings';
 import type { HomeProject } from '../../types';
 import { Choice, Row, type Option } from '../controls';
 import { dayWords, MOVEMENT_WORDS } from '../words';
@@ -339,6 +340,15 @@ function SetupRows({ view, screen, projects, change }: SetupProps) {
           words={dayWords(screen.days)}
           off={off.rows}
           onChoose={(days) => change({ days })}
+        />
+      </Row>
+      <Row name="Background" help="">
+        <Choice
+          name="Background"
+          value={paintingOf(screen.background)}
+          options={offered().map((value) => ({ value, words: PAINTING_NAMES[value], picture: previewOf(value) }))}
+          off={off.rows}
+          onChoose={(background) => change({ background })}
         />
       </Row>
       <Row name="Movement" help="">

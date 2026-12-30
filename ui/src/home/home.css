@@ -1294,6 +1294,21 @@ body:has(.desk) {
 .desk .t-run-0 {
   color: var(--orange);
 }
+/* on the other paintings' deep ground the warm colour is too close to it to read */
+.desk[data-painting]:not([data-painting='starry']) .t-run-0 {
+  color: var(--butter-soft);
+}
+/* the big drawings stand behind the heading's right: its words keep the widget's ground around them */
+.desk[data-painting]:not([data-painting='starry']) .wg.t-orange .wg-h span + span {
+  text-shadow:
+    0 0 4px var(--orange),
+    0 0 6px var(--orange),
+    0 0 10px var(--orange);
+}
+/* on the light paintings a yellow ring is lost in the picture: what stands right on it takes a dark one */
+.desk:is([data-painting='magpie'], [data-painting='flowers']) :is(.dchip, .tk, .col-head):focus-visible {
+  outline-color: var(--night);
+}
 .desk .t-run-1 {
   color: var(--work);
 }

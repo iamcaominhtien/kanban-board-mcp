@@ -12,8 +12,8 @@ interface Drawn {
   words: string;
 }
 
-/** States of pieces that are not built yet: Background (B16), the lock screen (B11), other displays (B10). */
-const LATER = ['choosing_background', 'choosing_lock', 'choosing_displays'].map((n) => `layouts.settings.${n}`);
+/** States of pieces that are not built yet: the lock screen (B11), other displays (B10). */
+const LATER = ['choosing_lock', 'choosing_displays'].map((n) => `layouts.settings.${n}`);
 
 // the UI's own CI job checks out ui/ alone: there the design folder is absent and only the check against it cannot run
 const found = import.meta.glob<Drawn[] | { states: Drawn[] }>('../../../../design/detail/states.json', {
@@ -49,13 +49,14 @@ const opened = (id: string) =>
  * a project of the design's own list.
  */
 const NOT_HERE = new Set([
-  'Background',
   'Other displays',
   'Computer',
   'Home on the desktop',
   'No file is moved or renamed.',
   'Lock screen',
   'All runs',
+  // a sample name of the design's list: the paintings offered are the ticket's seven
+  'Wheat Field with Cypresses',
 ]);
 
 /** What the page says, with the words of its fields and the names its widgets go by. */
@@ -128,6 +129,7 @@ const SHOWS: Record<string, string> = {
   'settings.failed': '.panel-settings .line-bad button:focus',
   'settings.open': '.panel-settings .settings-body',
   'settings.choosing': '[role="listbox"]',
+  'settings.choosing_background': '[role="listbox"]',
   'settings.choosing_start': '[role="listbox"]',
   'settings.choosing_days': '[role="listbox"]',
   'settings.choosing_layout': '[role="listbox"]',
