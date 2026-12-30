@@ -218,6 +218,8 @@ export interface Release {
   asked?: ReleaseAnswer[];
   /** The questions for which the board took a choice because nobody answered. */
   chose?: ReleaseAnswer[];
+  /** The last pass over the whole app is not over. */
+  looking?: boolean;
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */
@@ -276,6 +278,8 @@ export interface BeforeGoLine {
   until?: string;
   /** A second sentence: what the board does about it. */
   more?: string;
+  /** What the line is about, when its usual words would claim more than was done. */
+  head?: string;
 }
 
 /** One picture for the demo; `url` is null for a ticket that has none. */

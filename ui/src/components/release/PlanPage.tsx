@@ -92,7 +92,7 @@ function Doing({ release, onceMore }: Readonly<{ release: Release; onceMore: boo
   if (state === 'planning')
     return (
       <>
-        <Working>{again ? 'PM and BA are changing the plan' : 'PM and BA are writing the plan'}</Working>
+        <Working>{again ? 'The team is changing the plan' : 'The team is writing the plan'}</Working>
         <p className="gl-muted">
           {again ? 'The tickets you have are kept, and nothing is made twice.' : 'You can close the page.'}
         </p>

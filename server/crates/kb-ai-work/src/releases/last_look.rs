@@ -80,6 +80,33 @@ pub(crate) struct LastLook {
     pub held: Option<HeldBack>,
     /// The files a person called fine at Go, with what they held then.
     pub fine: Vec<Fine>,
+    /// What the owner answered each time they were asked about bugs.
+    pub decided: Vec<Decided>,
+}
+
+/// One answer to "Two last runs found bugs. What now?".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Decided {
+    /// When it was given.
+    pub at: String,
+    /// The button that was pressed, in its words.
+    pub answer: String,
+}
+
+impl LastLook {
+    /// The answers about bugs, each `{id, question, answer, ticket}` like an answered question.
+    pub(super) fn answered_bugs(&self) -> impl Iterator<Item = Value> {
+        self.decided.iter().map(|one| {
+            let id = format!("bugs:{}", one.at);
+            json!({"id": id, "question": "Two last runs found bugs. What now?", "answer": one.answer, "ticket": null})
+        })
+    }
+
+    /// Whether a pass is not over: at work, waiting to start, or resting until it can go on.
+    pub(super) fn looking(&self) -> bool {
+        self.pass.as_ref().is_some_and(|pass| matches!(pass.state, PassState::Running | PassState::Rests))
+    }
 }
 
 /// The files a Go was held back for.
@@ -136,6 +163,8 @@ pub(crate) struct Left {
     pub title: String,
     /// The ticket that was made for it: with that ticket in the release, the bug is not left.
     pub ticket: Option<String>,
+    /// The test case that recorded it, as [`Bug::case`]: a later pass may word its title anew.
+    pub case: String,
 }
 
 /// A bug the pass found.
@@ -320,23 +349,28 @@ fn left_bugs(look: &LastLook, rows: &[release_ticket::Model]) -> Vec<Left> {
     let out = TicketState::MovedOut.name();
     let in_release = |id: &String| rows.iter().any(|row| &row.ticket_id == id && row.state != out);
     let found = look.pass.iter().flat_map(|pass| &pass.bugs).filter(|bug| bug.ticket.is_some());
-    let found = found.map(|bug| Left { title: bug.title.clone(), ticket: bug.ticket.clone() });
+    let found = found.map(|bug| Left { title: bug.title.clone(), ticket: bug.ticket.clone(), case: bug.case.clone() });
     let mut left = look.left.clone();
     also_left(&mut left, found.collect());
     left.retain(|one| !one.ticket.as_ref().is_some_and(in_release));
     left
 }
 
-/// Adds `more` to the bugs left before. One title is kept once, with its newest ticket.
+/// Adds `more` to the bugs left before. One bug is kept once, with its newest ticket.
 fn also_left(left: &mut Vec<Left>, more: Vec<Left>) {
     for one in more {
-        left.retain(|old| old.title != one.title);
+        left.retain(|old| !is_same(old, &one.title, &one.case));
         left.push(one);
     }
 }
 
-fn is_left(left: &[Left], title: &str) -> bool {
-    left.iter().any(|one| one.title == title)
+/// The same bug: by its title, or by the case that recorded it.
+fn is_same(one: &Left, title: &str, case: &str) -> bool {
+    one.title == title || (!case.is_empty() && one.case == case)
+}
+
+fn is_left(left: &[Left], bug: &Bug) -> bool {
+    left.iter().any(|one| is_same(one, &bug.title, &bug.case))
 }
 
 /// What the run of the last pass is told.
@@ -346,15 +380,20 @@ fn instruction(release: &release::Model, keys: &[String], left: &[String]) -> St
     let known = if left.is_empty() {
         String::new()
     } else {
-        format!("\n- These are known and left for the next release, do not record them again: {}.", left.join("; "))
+        let known = left.join("; ");
+        format!(
+            "\n- These are known and left for the next release, do not record them again or retitle their cases: {known}."
+        )
     };
     format!(
         "This is the last look at release {version} ({key}) before it goes out. Your folder holds branch {branch} with \
          every ticket of the release in it: {tickets}. Try the whole app the way the owner will use it: have QA and the \
          User tester test it, and have a writer draft the release notes.\n\
-         - For every thing you try, add a test case on {key}, with status pass or fail. A failed one says in its \
-         description the steps to see the bug and in expected_result what should happen. When a case of an earlier last \
-         look is there already, update it instead of adding another.\n\
+         - For every thing you try, add a test case on {key}, with status pass or fail. A failed one is a bug the owner \
+         decides about from its title alone: the title says what goes wrong and where (\"Saving a note on the Notes \
+         page loses its last line\"), never what should happen, so give a case that fails such a title even when it had \
+         another before. It says in its description the steps to see the bug and in expected_result what should happen. \
+         When a case of an earlier last look is there already, update it instead of adding another.\n\
          - For each of these tickets ({tickets}), add one test case titled \"Last look\" on that ticket, with one \
          screenshot of it working as its proof, `![what it shows](path)`. Save the screenshots under {SHOTS}/ in your \
          folder.\n\
@@ -527,7 +566,7 @@ async fn found(session: &Session, release: &release::Model, look: &LastLook, pas
     let key = &release.ticket_id;
     let ended = standing(session, release).await?.map(|(_, _, head)| head).unwrap_or_default();
     let mut bugs = Box::pin(bugs_of(session, key, pass)).await?;
-    bugs.retain(|bug| !is_left(&look.left, &bug.title));
+    bugs.retain(|bug| !is_left(&look.left, bug));
     if bugs.is_empty() {
         return change(key, |look| {
             if let Some(pass) = &mut look.pass {
@@ -858,6 +897,9 @@ pub(crate) struct Line {
     /// A second sentence under the line: what the board does about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub more: Option<&'static str>,
+    /// What the line is about, when its usual words would claim more than was done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 impl Line {
@@ -997,12 +1039,30 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
 /// The checks line that is ticked, naming the kinds `ticket` had no command for.
 async fn passed_line(session: &Session, ticket: &str) -> Result<Line, Error> {
     let rows = checks::latest(session, ticket).await?;
-    let skipped: Vec<String> = rows.into_iter().filter(|row| row.state == "skipped").map(|row| row.kind).collect();
+    let (skipped, ran): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.state == "skipped");
     let mut line = Line::done("checks");
     if !skipped.is_empty() {
+        let skipped: Vec<&str> = skipped.iter().map(|row| row.kind.as_str()).collect();
         line.text = Some(format!("No check set for {}, so it was not checked.", skipped.join(" and ")));
+        line.head = Some(passed_head(&ran.iter().map(|row| row.kind.as_str()).collect::<Vec<_>>()));
     }
     Ok(line)
+}
+
+/// "Tests and lint pass on the release branch": only the kinds in `ran`, which may be none.
+fn passed_head(ran: &[&str]) -> String {
+    let names: Vec<String> = ran
+        .iter()
+        .enumerate()
+        .map(|(at, kind)| if at == 0 { kind_name(kind).into() } else { kind_name(kind).to_lowercase() })
+        .collect();
+    let verb = if matches!(ran, ["lint" | "build"]) { "passes" } else { "pass" };
+    match names.split_last() {
+        // a check may be left out for want of a command, or be switched off as known to fail
+        None => "Nothing was run on the release branch".into(),
+        Some((last, [])) => format!("{last} {verb} on the release branch"),
+        Some((last, rest)) => format!("{} and {last} {verb} on the release branch", rest.join(", ")),
+    }
 }
 
 /// While the release runs, its branch holds the very files the newest ticket was checked with when it joined: the
@@ -1070,7 +1130,7 @@ fn held<'a>(look: &'a LastLook, rows: &[release_ticket::Model]) -> Vec<&'a Bug> 
         let out = TicketState::MovedOut.name();
         rows.iter().any(|row| &row.ticket_id == id && row.state != out)
     };
-    let holds = |bug: &&Bug| !is_left(&look.left, &bug.title) && bug.ticket.as_ref().is_none_or(in_release);
+    let holds = |bug: &&Bug| !is_left(&look.left, bug) && bug.ticket.as_ref().is_none_or(in_release);
     pass.bugs.iter().filter(holds).collect()
 }
 
@@ -1408,10 +1468,15 @@ pub async fn decide_bugs(key: &str, choice: Bugs) -> Result<(), Error> {
             bug.ticket = Some(made);
         } else {
             bug.ticket = None;
-            dropped.push(Left { title: bug.title.clone(), ticket: Some(made) });
+            dropped.push(Left { title: bug.title.clone(), ticket: Some(made), case: bug.case.clone() });
         }
     }
+    let answer = match choice {
+        Bugs::Build => "Build them",
+        Bugs::Leave => "Leave them for the next release",
+    };
     change(key, |look| {
+        look.decided.push(Decided { at: kb_base::time::now_iso(), answer: answer.into() });
         look.ask.clear();
         look.bug_passes = 0;
         also_left(&mut look.left, dropped);
@@ -1553,6 +1618,38 @@ mod tests {
     }
 
     #[test]
+    fn the_checks_line_names_only_what_ran() {
+        assert_eq!(super::passed_head(&["test"]), "Tests pass on the release branch");
+        assert_eq!(super::passed_head(&["lint"]), "Lint passes on the release branch");
+        assert_eq!(super::passed_head(&["test", "build"]), "Tests and build pass on the release branch");
+        assert_eq!(super::passed_head(&[]), "Nothing was run on the release branch");
+    }
+
+    #[test]
+    fn the_last_pass_is_told_to_title_a_bug_by_what_goes_wrong_and_where() {
+        let release = release::Model {
+            ticket_id: "KAN-9".into(),
+            project_id: "p".into(),
+            version: "1.0".into(),
+            branch: "release/1.0".into(),
+            base_branch: "main".into(),
+            state: "ready".into(),
+            pause_reason: String::new(),
+            approved_by: None,
+            approved_at: None,
+            pr_number: None,
+            pr_url: None,
+            created_at: String::new(),
+            goal: None,
+            points: None,
+            last_look: None,
+        };
+        let said = super::instruction(&release, &["KAN-1".into()], &[]);
+        assert!(said.contains("the title says what goes wrong and where"), "{said}");
+        assert!(said.contains("never what should happen"), "{said}");
+    }
+
+    #[test]
     fn the_tickets_that_are_not_in_are_counted_by_what_happens_to_them() {
         let rows = [
             row("A", TicketState::AtWork),
@@ -1601,7 +1698,7 @@ mod tests {
         };
         let bugs = vec![bug("out", Some("A")), bug("in", Some("B")), bug("no ticket", None)];
         let look = LastLook {
-            left: vec![Left { title: "answered".into(), ticket: Some("Z".into()) }],
+            left: vec![Left { title: "answered".into(), ticket: Some("Z".into()), ..Left::default() }],
             pass: Some(Pass { bugs, ..Pass::default() }),
             ..LastLook::default()
         };
@@ -1615,8 +1712,17 @@ mod tests {
     }
 
     #[test]
+    fn a_left_bug_stays_left_when_its_case_is_worded_anew() {
+        let left = [Left { title: "A note keeps its last line".into(), ticket: None, case: "KAN-9 TC-2".into() }];
+        let bug = |title: &str, case: &str| Bug { title: title.into(), case: case.into(), ..Bug::default() };
+        assert!(is_left(&left, &bug("Saving a note loses its last line", "KAN-9 TC-2")));
+        assert!(!is_left(&left, &bug("Saving a note loses its last line", "KAN-9 TC-3")));
+    }
+
+    #[test]
     fn a_new_answer_keeps_what_was_left_before() {
-        let one = |title: &str, ticket: &str| Left { title: title.into(), ticket: Some(ticket.into()) };
+        let one =
+            |title: &str, ticket: &str| Left { title: title.into(), ticket: Some(ticket.into()), ..Left::default() };
         let mut left = vec![one("first", "A"), one("again", "B")];
         also_left(&mut left, vec![one("again", "C"), one("second", "D")]);
         assert_eq!(left, [one("first", "A"), one("again", "C"), one("second", "D")]);

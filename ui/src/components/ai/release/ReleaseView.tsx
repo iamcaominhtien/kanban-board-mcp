@@ -19,7 +19,7 @@ import {
   NO_RIGHT,
   NO_TICKETS,
   PAUSING,
-  RELEASE_CHIP,
+  releaseChip,
   STOPPING,
   closedNote,
   countWords,
@@ -477,7 +477,7 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
             </p>
           </div>
           <div className="rl-line">
-            <StateChip chip={RELEASE_CHIP[release.state]} mark={release.state} />
+            <StateChip chip={releaseChip(release)} mark={release.state} />
             <span className="rl-muted">{countWords(release)}</span>
             {release.prNumber && release.prUrl && (
               <a className="rl-link" href={release.prUrl} target="_blank" rel="noreferrer">

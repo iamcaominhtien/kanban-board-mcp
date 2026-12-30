@@ -316,6 +316,12 @@ describe('release.head', () => {
     expect(button('Add ticket')).toBeTruthy();
   });
 
+  it('ready while the last pass goes on: the chip does not say Ready', async () => {
+    show(release({ state: 'ready', tickets: DONE(), looking: true }));
+    await shows('Last look', '10 of 11 in, 1 moved out');
+    expect(words()).not.toContain('Ready');
+  });
+
   it('handed_over: the pull request is a link', async () => {
     show(release({ state: 'handed_over', tickets: DONE(), prNumber: 812, prUrl: 'https://example.org/pull/812' }));
     await shows('Handed over');

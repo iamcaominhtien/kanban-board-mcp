@@ -961,7 +961,7 @@ export default {
       await openRelease(goalRelease);
       await page.getByRole("button", { name: "Plan it" }).click();
       await page.getByRole("heading", { name: "The plan of release 7.0" }).waitFor({ timeout: 40000 });
-      await page.getByText("PM and BA are writing the plan").waitFor();
+      await page.getByText("The team is writing the plan").waitFor();
       await page.getByText("You can close the page.").waitFor();
       await page.getByRole("button", { name: "Stop" }).waitFor();
       // left and opened again, it shows what is true and the run goes on
@@ -971,7 +971,7 @@ export default {
       const off = await page.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-disabled");
       if (off !== "true") throw new Error("Approve is on while the reader reads");
       await page.getByText("3 tickets, all ready").waitFor({ timeout: 60000 });
-      await page.getByText("The BA answered the question. The reader does not read a second time.").waitFor();
+      await page.getByText("The team answered the question. The reader does not read a second time.").waitFor();
       if (await page.getByText("The reader asks:").count()) throw new Error("an answered question is still asked");
       await page.getByText("The first ticket is the thinnest slice that works.").waitFor();
       await s.shot("plan-all-ready");

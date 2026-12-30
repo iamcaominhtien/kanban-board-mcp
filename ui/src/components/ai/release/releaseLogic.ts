@@ -69,6 +69,10 @@ export const RELEASE_CHIP: Record<ReleaseState, Chip> = {
   closed: { text: 'Closed', tone: 'grey' },
 };
 
+/** The chip of a release: one whose tickets are all in is not ready while the last pass goes on. */
+export const releaseChip = ({ state, looking }: Pick<Release, 'state' | 'looking'>): Chip =>
+  state === 'ready' && looking ? { text: 'Last look', tone: 'work' } : RELEASE_CHIP[state];
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Whether the release never changes any more. */

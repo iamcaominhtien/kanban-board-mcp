@@ -282,7 +282,7 @@ function Draft(props: Readonly<SideProps>) {
         )}
         <div className="gl-done-box">
           <output className="gl-working">
-            <span className="ck-spin" /> PM and BA write the plan. You get it once, to approve.
+            <span className="ck-spin" /> The team writes the plan. You get it once, to approve.
           </output>
           <TextLink focus onClick={onUndoPlan}>
             Undo

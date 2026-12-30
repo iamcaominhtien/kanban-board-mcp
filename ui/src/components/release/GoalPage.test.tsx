@@ -245,7 +245,7 @@ describe('goal.page with points', () => {
     await shows('2 points are not clear yet', 'Two points I cannot decide for you', 'Take both suggestions');
     expect(words()).toContain('Works when both points are answered.');
     fireEvent.click(button('Plan it'));
-    expect(words()).not.toContain('PM and BA write the plan');
+    expect(words()).not.toContain('The team writes the plan');
     http.post.mockImplementation(answers(asked({ points: [answered('p1'), point('p2')] })));
     await press(/Yes p1/);
     expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/points/p1/answer', {
@@ -359,7 +359,7 @@ describe('Plan it', () => {
     fireEvent.click(button('Plan it'));
     await advance(0);
     expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/plan');
-    expect(words()).toContain('PM and BA write the plan. You get it once, to approve.');
+    expect(words()).toContain('The team writes the plan. You get it once, to approve.');
     expect(document.activeElement).toBe(button('Undo'));
     noButton('Add a line');
     http.post.mockImplementation(answers(asked({ points: [] })));
@@ -371,7 +371,7 @@ describe('Plan it', () => {
     http.post.mockImplementation(answers(planning()));
     fireEvent.click(button('Plan it'));
     await advance(PLAN_UNDO_MS);
-    expect(words()).toContain('PM and BA are writing the plan');
+    expect(words()).toContain('The team is writing the plan');
     expect(words()).toContain('You can close the page.');
   });
 
@@ -397,7 +397,7 @@ describe('Plan it', () => {
     http.post.mockRejectedValue(refuse(409, 'Add an AI team with a PM first.'));
     await press('Plan it');
     await shows('Add an AI team with a PM first.');
-    expect(words()).not.toContain('PM and BA write the plan');
+    expect(words()).not.toContain('The team writes the plan');
   });
 });
 

@@ -115,7 +115,7 @@ function Line({
         {line.state === 'work' && <span className="ck-spin" />}
       </span>
       <span className="go-grow">
-        <span>{LINE_WORDS[line.key]}</span>
+        <span>{line.head ?? LINE_WORDS[line.key]}</span>
         <span className="ck-sr">: {STATE_WORDS[line.state]}</span>
         {line.text && <span className="go-line-why">{line.text}</span>}
         {line.more && <span className="go-line-why">{line.more}</span>}

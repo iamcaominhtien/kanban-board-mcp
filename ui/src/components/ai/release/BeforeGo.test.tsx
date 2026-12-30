@@ -133,6 +133,16 @@ describe('go.list: the six lines', () => {
     expect(isOff(button(GO))).toBe(!data.ok);
   });
 
+  it('says only what was checked when a kind has no command', async () => {
+    const skipped = {
+      text: 'No check set for lint and build, so it was not checked.',
+      head: 'Tests pass on the release branch',
+    };
+    show(ready({ lines: lines({ checks: skipped }, true) }));
+    await shows('Tests pass on the release branch', 'so it was not checked.');
+    expect(words()).not.toContain('Tests, lint and build pass');
+  });
+
   it('says of each line whether it is done, failed, at work or open', async () => {
     show(open({ checks: { state: 'failed' }, tickets: { ok: true, state: 'done' }, last_pass: { state: 'work' } }));
     await shows('Release notes are written: open');

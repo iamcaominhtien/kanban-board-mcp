@@ -315,11 +315,13 @@ fn said(text: &str) -> String {
     line.chars().take(SAID_MAX - 1).chain(['…']).collect()
 }
 
+const NOT_ON_GITHUB: &str = "origin is not on GitHub, so no pull request can be opened from here.";
+
 /// What gh said, in plain words for the three things a person can set right.
 fn gh_said(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     if lower.contains("known github host") {
-        "origin is not on GitHub, so no pull request can be opened from here.".into()
+        NOT_ON_GITHUB.into()
     } else if lower.contains("gh auth login") {
         "gh is not signed in to GitHub on this computer.".into()
     } else if lower.contains("no such file or directory: 'gh'") {
@@ -374,8 +376,32 @@ async fn hand_over(session: &Session, release: &release::Model, head: &str) -> R
     });
     Ok(match found {
         Some(pr) if code == 0 || text.contains("already exists") => Ok(pr),
+        // gh asks to be signed in before it looks at the remote: neither that nor installing it helps with a folder
+        _ if about_gh_itself(&text) && origin_is_folder(&repo).await => {
+            Err(Failed { kind: "pr_failed".into(), detail: NOT_ON_GITHUB.into() })
+        }
         _ => failed("pr_failed", &text),
     })
+}
+
+/// Whether the advice for these words would be to sign gh in or to install it.
+fn about_gh_itself(text: &str) -> bool {
+    let said = gh_said(text);
+    said.starts_with("gh is not signed in") || said.starts_with("gh, GitHub's command line tool")
+}
+
+/// Whether `origin` of `repo` is a folder on this computer, so that no pull request can be opened for it.
+async fn origin_is_folder(repo: &str) -> bool {
+    let url = git_with(repo, &["remote", "get-url", "origin"], PUSH_TIMEOUT_S, false).await;
+    url.is_ok_and(|out| out.returncode == 0 && is_folder(out.stdout.trim()))
+}
+
+/// Whether a remote's address is a path: not `scheme://…` and not `host:path`. `C:\…` is a path too.
+fn is_folder(url: &str) -> bool {
+    if url.starts_with("file://") {
+        return true;
+    }
+    !url.contains("://") && url.find(':').is_none_or(|colon| colon < 2 || url[..colon].contains(['/', '\\']))
 }
 
 /// The pull request as gh shows it now.
@@ -466,6 +492,16 @@ fn names_of(failing: &[Value]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_that_is_a_path_is_a_folder_and_an_address_is_not() {
+        for folder in ["/srv/git/app.git", "../app", "file:///srv/app.git", "C:\\git\\app", "./a:b"] {
+            assert!(super::is_folder(folder), "{folder}");
+        }
+        for address in ["https://github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@host/o/r", "host:o/r"] {
+            assert!(!super::is_folder(address), "{address}");
+        }
+    }
 
     #[test]
     fn what_git_said_is_one_line_without_the_password() {

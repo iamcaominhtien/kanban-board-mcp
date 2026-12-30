@@ -132,7 +132,8 @@ fn install_gh(b: &Board, dir: &std::path::Path) {
     let dir = dir.to_str().expect("path");
     let script = format!(
         "#!/bin/sh\necho \"$1 $2 $3 $4 $5 $6\" >> '{dir}/gh.log'\ncase \"$1 $2\" in\n\
-         'pr create') if [ -f '{dir}/gh.fail' ]; then echo 'gh: could not create pull request: HTTP 502' >&2; exit 1; fi\n\
+         'pr create') if [ -f '{dir}/gh.out' ]; then echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4; fi\n\
+         if [ -f '{dir}/gh.fail' ]; then echo 'gh: could not create pull request: HTTP 502' >&2; exit 1; fi\n\
          echo https://github.com/o/r/pull/812 ;;\n\
          'pr view') cat '{dir}/gh.view.json' 2>/dev/null || echo '{{\"state\":\"OPEN\",\"statusCheckRollup\":[]}}' ;;\n\
          esac\n"
@@ -256,6 +257,7 @@ async fn test_a_ready_release_is_tried_once_and_goes_out_as_one_pull_request() {
     assert_eq!(all["handover"], "pr");
     assert_eq!(all["pictures"].as_array().map(Vec::len), Some(2));
     assert_eq!(o.line("checks").await["text"], "No check set for lint and build, so it was not checked.");
+    assert_eq!(o.line("checks").await["head"], "Tests pass on the release branch");
     assert!(!o.remote_has("release/5.12"), "nothing leaves before Go");
     assert_eq!(o.created(), 0);
 
@@ -475,6 +477,11 @@ async fn test_two_last_runs_with_a_bug_end_in_one_question() {
 
     // "Leave them": the line is ok and keeps the reason, and no pass follows
     b.act("bugs", json!({"choice": "leave"})).await.assert_status(200);
+    // the answer counts as a time the owner was asked
+    let asked = b.view().await["asked"].clone();
+    assert_eq!(asked[0]["question"], "Two last runs found bugs. What now?", "{asked}");
+    assert_eq!(asked[0]["answer"], "Leave them for the next release");
+    assert_eq!(b.view().await["looking"], false, "the pass is over");
     let line = o.line("last_pass").await;
     assert_eq!((&line["ok"], &line["text"]), (&json!(true), &json!("1 bug is left for the next release.")));
     assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2);
@@ -604,6 +611,15 @@ async fn test_a_local_go_merges_only_into_a_clean_checkout() {
 }
 
 #[tokio::test]
+async fn test_a_release_whose_last_pass_is_at_work_says_it_is_still_looking() {
+    let Some(o) = Out::start("go_looking", 1, "pr", "hang").await else { return };
+    until(90, async || o.b.view().await["looking"] == true).await;
+    let view = o.b.view().await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert_eq!(o.line("last_pass").await["state"], "work");
+}
+
+#[tokio::test]
 async fn test_a_push_or_gh_that_fails_leaves_the_release_ready_with_the_words() {
     let Some(o) = Out::start("go_fails", 1, "pr", "{}").await else { return };
     let b = &o.b;
@@ -635,6 +651,15 @@ async fn test_a_push_or_gh_that_fails_leaves_the_release_ready_with_the_words() 
     );
     assert_eq!(o.before().await["failed"]["kind"], "pr_failed");
     std::fs::remove_file(o.gh.join("gh.fail")).expect("removed");
+    // `origin` is a folder here: signing gh in would not help, whatever it asks for
+    std::fs::write(o.gh.join("gh.out"), "").expect("write");
+    let refused = b.act("go", json!({})).await;
+    assert_eq!(
+        refused.said(),
+        "release/5.12 is pushed, but the pull request could not be opened. origin is not on GitHub, so no pull request \
+         can be opened from here."
+    );
+    std::fs::remove_file(o.gh.join("gh.out")).expect("removed");
     b.act("go", json!({})).await.assert_status(200);
     let all = o.before().await;
     assert_eq!((&all["state"], &all["failed"]), (&json!("handed_over"), &Value::Null));
