@@ -34,7 +34,8 @@ export default {
             arguments: {
               question,
               ticket_id: ticket,
-              options: [
+              // without a first answer it is answered in own words
+              options: yes && [
                 { key: 'yes', label: yes, suggested: true },
                 { key: 'no', label: no },
               ],
@@ -235,6 +236,44 @@ export default {
       await p.getByRole('button', { name: /^ALP-2, .*Ready to read/ }).waitFor({ timeout: 20000 });
       await p.waitForTimeout(1500);
       if (await card.count()) throw new Error('news alone should not call');
+    });
+
+    await s.step('journey: words typed in "Your turn" go out with the mouse while a call waits', async () => {
+      // a question the board itself asked calls nobody, and without first answers "Your turn" draws a field for it
+      const own = 'What should the note say?';
+      await p.route('**/api/home*', async (route) => {
+        const response = await route.fetch();
+        const text = await response.text();
+        // an answer without a body, as for a reading that has not changed, has nothing to rewrite
+        if (!text) return route.fulfill({ response });
+        const json = JSON.parse(text);
+        for (const q of json.questions ?? []) if (q.text === own) q.asker = { ...q.asker, kind: 'board' };
+        await route.fulfill({ response, json });
+      });
+      await p.goto(`${s.server.base}/?home=1&widgets=your_turn:3x1`);
+      await ask('ALP-1', own);
+      const tile = p.locator('.wg-k-your_turn');
+      const field = tile.getByRole('textbox', { name: 'Your answer' });
+      // the widget may still be telling of the answer before this one
+      const next = tile.getByRole('button', { name: 'Show the next question' });
+      await next.or(field).waitFor();
+      if (await next.isVisible()) {
+        await next.click();
+        // for half a second after another question comes, the widget takes no answer
+        await p.waitForTimeout(600);
+      }
+      await field.fill('Say it plainly');
+      const read = p.waitForResponse(async (r) => r.url().includes('/api/home') && (await r.text()).includes('Stop now?'));
+      await ask('ALP-3', 'Stop now?', 'Stop', 'Go on');
+      await read;
+      // the call waits for the typing: the press must not let it in before the click lands
+      const sent = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer'), { timeout: 5000 });
+      await tile.getByRole('button', { name: 'Send' }).click({ delay: 150 });
+      await sent;
+      await asks('Stop now?');
+      await pick('Stop');
+      await card.waitFor({ state: 'detached' });
+      await p.unroute('**/api/home*');
     });
   },
 };

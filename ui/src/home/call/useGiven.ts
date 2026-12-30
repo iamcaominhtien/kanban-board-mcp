@@ -35,12 +35,16 @@ function useTyping(): Typing {
   useEffect(() => {
     // after the focus has landed: one field left for another is still typing
     const read = () => queueMicrotask(() => setTyping(typingNow()));
+    // where it goes to is read when it lands: a browser says nothing has it in between, long enough to draw
+    const left = (e: FocusEvent) => {
+      if (!e.relatedTarget) read();
+    };
     document.addEventListener('focusin', read);
-    document.addEventListener('focusout', read);
+    document.addEventListener('focusout', left);
     read();
     return () => {
       document.removeEventListener('focusin', read);
-      document.removeEventListener('focusout', read);
+      document.removeEventListener('focusout', left);
     };
   }, []);
   return typing;

@@ -262,17 +262,11 @@ function notAnsweredHere(
   data: HomeSnapshot | null,
   here: ReadonlySet<string>,
   justNow: ReadonlySet<string>,
-  putOff: ReadonlySet<string>,
 ): HomeSnapshot | null {
   if (!data) return data;
   const answering = data.answering?.filter((q) => !here.has(q.id));
-  const listed = data.questions?.filter((q) => !justNow.has(q.id));
-  // those put off come last: the others stay within reach
-  const questions = listed && [...listed].sort((a, b) => Number(putOff.has(a.id)) - Number(putOff.has(b.id)));
-  const same =
-    answering?.length === data.answering?.length &&
-    questions?.length === data.questions?.length &&
-    (questions ?? []).every((q, i) => q === data.questions?.[i]);
+  const questions = data.questions?.filter((q) => !justNow.has(q.id));
+  const same = answering?.length === data.answering?.length && questions?.length === data.questions?.length;
   return same ? data : { ...data, answering, questions };
 }
 
@@ -762,7 +756,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
               hands={hands}
               places={places}
               shown={{
-                snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered, called.putOffIds),
+                snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
+                later: called.putOffIds,
                 // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
                 called:
                   called.holding ||

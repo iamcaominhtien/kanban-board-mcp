@@ -180,6 +180,14 @@ function useCheered(state: CastState, once: boolean) {
   return [cheered, setCheered] as const;
 }
 
+/** Whether the picture that played once is still drawn after its turn, while the next one is made: it stands still. */
+function useSpent(state: CastState, once: boolean, drawn: CastState): boolean {
+  const [played, setPlayed] = useState<CastState>();
+  if (once && played !== state) setPlayed(state);
+  if (!once && played && drawn === state) setPlayed(undefined);
+  return !once && played === drawn && drawn !== state;
+}
+
 /** Whether the character would move, as the setting and what happened to it say. */
 function wantsToMove(movement: string, once: boolean, over: boolean, stirred: boolean): boolean {
   if (once) return movement !== 'still' && !over;
@@ -196,18 +204,20 @@ function useFigure({ role, team, state, size, subject, large = false, once = fal
   const stirred = calm && seen !== undefined && calmUntil(seen) > now;
   const [cheered, setCheered] = useCheered(state, once);
   const over = (state === 'done' || once) && cheered;
-  const wants = !face && wantsToMove(movement, once, over, stirred);
   const [running, setRunning] = useState(false);
   const shown = useShown(role, state, running && !large && !once, movement === 'still');
   const { sheet, name } = roleOf(shown.role);
   const color = sheet === 'mcp' ? boardColor(null) : boardColor(team.color);
   const loaded = useSheet(sheet, shown.state, color, true, reading, answers, large ? size : undefined);
   const { url } = loaded;
+  const spent = useSpent(shown.state, once, loaded.state);
+  const wants = !face && !spent && wantsToMove(movement, once, over, stirred);
   const eventAt = seen?.eventAt ?? 0;
   // with "Calm" what happened last goes first
   const changedAt = (calm ? eventAt : seen?.changedAt) ?? 0;
   const moving = usePlace(wants && url ? id : null, subject, changedAt) && wants;
-  if (moving !== running) setRunning(moving);
+  // only a loop that repeats has an end the next picture waits for
+  if ((moving && !once) !== running) setRunning(moving && !once);
   const turn = useTurn(url && loaded.of, shown.role);
   return {
     face,

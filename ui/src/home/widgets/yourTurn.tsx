@@ -210,9 +210,15 @@ function useAnswer(held: Question | undefined, onUndone: (question: Question) =>
 /** How long after a question left by itself a click on an answer is taken for one that was meant for it. */
 const SWAP_MS = 500;
 
-/** The open questions, the longest waiting first. */
-const waiting = (questions: readonly Question[]) =>
-  questions.filter((q) => q.state === 'open').sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt));
+const NONE: ReadonlySet<string> = new Set();
+
+/** The open questions, the longest waiting first; those put off come last, so the others stay within reach. */
+const waiting = (questions: readonly Question[], putOff: ReadonlySet<string> = NONE) =>
+  questions
+    .filter((q) => q.state === 'open')
+    .sort(
+      (a, b) => Number(putOff.has(a.id)) - Number(putOff.has(b.id)) || Date.parse(a.askedAt) - Date.parse(b.askedAt),
+    );
 
 /**
  * The question to draw. While the pointer or the focus is on the widget, it keeps the one it showed: the next one never
@@ -333,7 +339,8 @@ function TextAnswer({ question, off, send, text, setText, row }: FieldProps & { 
         onChange={(e) => setText(e.target.value)}
       />
       <span className="wg-btns">
-        <button type="submit" className="an" disabled={off}>
+        {/* the press leaves the focus in the field: a call that waits for the typing stays out until it is sent */}
+        <button type="submit" className="an" disabled={off} onMouseDown={(e) => e.preventDefault()}>
           Send
         </button>
       </span>
@@ -469,7 +476,7 @@ function NothingToAnswer({ done, why, wide }: { done: number; why: string | null
 
 /** How many questions wait, at 1 × 1: a click opens the one that has waited longest. */
 function ToAnswer(props: WidgetProps) {
-  const open = waiting(props.snapshot?.questions ?? []);
+  const open = waiting(props.snapshot?.questions ?? [], props.later);
   const [first] = open;
   const long = open.length >= 1000;
   return (
@@ -633,7 +640,7 @@ function Turn(props: WidgetProps) {
   const { drafts, setText, takenBack } = useDrafts(focusBack);
   const answer = useAnswer(first?.held, takenBack);
   const listed = useListed(snapshot, answer.restored, answer.forget);
-  const open = waiting(listed).filter((q) => !answer.done.has(q.id));
+  const open = waiting(listed, props.later).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
   const { shown, holds, justSwapped } = useShown(open, flow, answer.posting);
   const more = open.filter((q) => q.id !== shown?.id).length;

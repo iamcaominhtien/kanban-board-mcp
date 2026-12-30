@@ -776,7 +776,8 @@ describe('a call on Home', () => {
   });
 
   it('leaves "Your turn" able to answer what can wait while one is put off', async () => {
-    asked = [THREE[0], question('w1', 'KAN-9', { level: 'can_wait' })];
+    // asked after the one put off: it is not the longest waiting
+    asked = [THREE[0], question('w1', 'KAN-9', { level: 'can_wait', askedAt: '2026-10-14T14:10:00Z' })];
     await open();
     await wait(1200);
     await press('Later, remind me in 10 min');
@@ -957,6 +958,29 @@ describe('a call on Home', () => {
     await wait(80);
     expect(send.isConnected).toBe(true);
     expect(card()).toBeNull();
+  });
+
+  it('leaves the focus where it is when "Send" of "Your turn" is pressed', async () => {
+    asked = [question('w1', 'KAN-9', { level: 'can_wait', options: [] })];
+    await open();
+    const send = within(tile() as HTMLElement).getByRole('button', { name: /^Send/ });
+    expect(fireEvent.mouseDown(send)).toBe(false);
+  });
+
+  it('says a refused "Later" though the next question is being answered', async () => {
+    asked = [THREE[0], question('q2', 'KAN-2', { options: [] })];
+    await open();
+    await wait(1200);
+    let fail = () => undefined as void;
+    http.post.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(refused(403)))));
+    await press('Later, remind me in 10 min');
+    await wait(2400);
+    const field = answerField();
+    field.focus();
+    fireEvent.change(field, { target: { value: 'mid sentence' } });
+    act(() => fail());
+    await wait();
+    expect(words()).toContain('Only the owner of this project can answer.');
   });
 
   it('leaves the field of the next question where it is when "Later" fails late', async () => {

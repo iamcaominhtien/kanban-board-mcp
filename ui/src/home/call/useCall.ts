@@ -297,7 +297,9 @@ function useBoard(
         const typing = writingOnCard();
         change((m, now) => {
           if (!m.later[id]) return m;
-          return typing && m.front !== null ? rejoin(m, id, order) : bring(m, id, order, now);
+          // a refusal has to be said, so it comes forward all the same
+          const stays = typing && m.front !== null && statusOf(error) !== 403;
+          return stays ? rejoin(m, id, order) : bring(m, id, order, now);
         });
         await failed(entry, error, NOTES.notPutOff, NOTES.notPutOff);
       }
