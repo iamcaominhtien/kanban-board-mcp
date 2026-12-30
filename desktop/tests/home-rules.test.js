@@ -10,7 +10,7 @@ const { createHomeState, draws, coveredArea, isCovered, UNKNOWN } = require('../
 const lifecycle = require('../home-lifecycle');
 const { trayTemplate, createHomeTray } = require('../home-tray');
 const { createMonitorReader, readInhibited, createLinuxSignals } = require('../home-signals');
-const { writePreferences } = require('../main-helpers');
+const { writePreferences, mergePreferences } = require('../main-helpers');
 
 test('the preference is off for a new install and for anything that cannot be read', () => {
   const off = { on: false, displays: 'main', startWithComputer: false };
@@ -127,8 +127,10 @@ test('the second start is refused only while the lock is held', () => {
   const one = lifecycle.createSingleInstance(app, () => {});
   assert.strictEqual(one.take(), true);
   assert.strictEqual(one.take(), true);
+  assert.strictEqual(one.held(), true);
   one.release();
   one.release();
+  assert.strictEqual(one.held(), false);
   assert.deepStrictEqual(calls, ['on second-instance', 'off second-instance', 'release']);
   free = false;
   assert.strictEqual(lifecycle.createSingleInstance(app, () => {}).take(), false);
@@ -280,6 +282,20 @@ test('a preference is written whole or not at all', () => {
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { a: 2 });
   assert.deepStrictEqual(fs.readdirSync(root).sort(), ['before', 'preferences.json']);
   fs.rmSync(root, { recursive: true });
+});
+
+test('a copy that does not have Home keeps its own word on it, and writes the other copy\'s back', () => {
+  const file = { home: { on: true }, homeKde: { saved: [1] }, other: 1 };
+  const own = { home: { on: false } };
+  const { written, kept } = mergePreferences({ file, own, change: { keepAwake: false }, holds: false });
+  assert.deepStrictEqual(written, { home: { on: true }, homeKde: { saved: [1] }, other: 1, keepAwake: false });
+  assert.deepStrictEqual(kept.home, { on: false });
+  assert.strictEqual(kept.homeKde, undefined);
+  assert.strictEqual(kept.keepAwake, false);
+  const holder = mergePreferences({ file, own, change: { keepAwake: false }, holds: true });
+  assert.deepStrictEqual(holder.kept, holder.written);
+  // what this copy itself changes it knows, lock or not
+  assert.deepStrictEqual(mergePreferences({ file, own, change: { homeKde: { saved: [] } }, holds: false }).kept.homeKde, { saved: [] });
 });
 
 test('the Linux signals tell that another activity came up', () => {

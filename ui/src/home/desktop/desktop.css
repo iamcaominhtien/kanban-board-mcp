@@ -5,6 +5,9 @@
   bottom: auto;
   max-width: 700px;
   white-space: normal;
+}
+/* not the copy that fades as the line leaves (`data-ghost`): it would come in again */
+.desk .hello.hello-news:not([data-ghost]) {
   animation: home-news-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .desk .hello.hello-news.is-middle {
@@ -112,7 +115,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .desk .hello.hello-news,
+  .desk .hello.hello-news:not([data-ghost]),
   .home-question,
   .home-veil.is-leaving {
     animation: none;

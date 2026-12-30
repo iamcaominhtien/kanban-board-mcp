@@ -40,7 +40,7 @@ function fakeTimers() {
   };
 }
 
-function world({ preferences = {}, displays = [display(1, 0)], failing = false, supported = true, claimed = false } = {}) {
+function world({ preferences = {}, displays = [display(1, 0)], failing = false, supported = true, claimed = false, unwritable = false } = {}) {
   const timers = fakeTimers();
   const log = [];
   const stored = { ...preferences };
@@ -139,14 +139,15 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
       return { show: (paused) => (world_.tray = paused ? 'paused' : 'on'), hide: () => (world_.tray = null) };
     },
     read: () => stored,
-    save: (change) => Object.assign(stored, change),
+    // as the app's own: it remembers also what it could not write
+    save: (change) => Object.assign(stored, change) && !unwritable,
     windowOptions: () => ({ preload: 'preload.js', sandbox: true }),
     indexFile: () => 'index.html',
     wire: () => {},
     openFallback: (query) => log.push(`fallback ${JSON.stringify(query)}`),
     startWithComputer: (on) => log.push(`start with the computer ${on}`),
     claim: () => !claimed,
-    refused: () => log.push('refused'),
+    refused: (why) => log.push(why ? `refused ${why}` : 'refused'),
     openBoard: () => log.push('board'),
     quit: () => log.push('quit'),
     changed: () => world_.told.push(world_.home?.view().status),
@@ -411,6 +412,32 @@ test('with another copy of the app running Home is not turned on, and nothing is
   assert.deepStrictEqual(w.log, ['refused']);
   assert.deepStrictEqual(w.stored, {});
   assert.strictEqual(w.windows.length, 0);
+});
+
+test('when the preferences cannot be written Home stays off and says so', async () => {
+  const w = world({ unwritable: true });
+  await w.home.turnOn();
+  assert.ok(w.log.includes('refused unsaved'), w.log.join(', '));
+  assert.strictEqual(w.home.view().status, 'off');
+  assert.strictEqual(w.home.active(), false);
+  assert.strictEqual(w.tray, null);
+  assert.strictEqual(w.windows.length, 0);
+  assert.ok(!w.log.some((line) => line.startsWith('attach') || line === 'start with the computer true'));
+});
+
+test('a window made again on a screen scaled by a half is still tied to it', async () => {
+  // 2560 pixels at 150% are 1706.67 to Electron, which says 1707
+  const w = world({ displays: [display(1, 0), display(2, 800, 1707, 960, 1.5)] });
+  await w.home.turnOn();
+  await ask(w);
+  w.bridges[0].on.screen('1200,0,2560,1440');
+  await w.timers.pass(0);
+  await w.home.set({ displays: 'all' });
+  await w.timers.pass(0);
+  const made = w.windows.at(-1);
+  assert.strictEqual(w.windows.length, 3);
+  painted(made);
+  assert.strictEqual(w.bridges[0].frames.at(-1)?.[0], '1200,0,2560,1440');
 });
 
 test('a window made again for a changed screen goes on sending its pictures', async () => {

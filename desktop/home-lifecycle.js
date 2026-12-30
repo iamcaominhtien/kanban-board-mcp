@@ -28,6 +28,7 @@ function createSingleInstance(app, onSecond) {
       if (held) app.on('second-instance', onSecond);
       return held;
     },
+    held: () => held,
     release() {
       if (!held) return;
       app.removeListener('second-instance', onSecond);

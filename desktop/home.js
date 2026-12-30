@@ -44,6 +44,9 @@ function distance(rect, display) {
   return Math.min(off(1), off(scale), off(1 / scale));
 }
 
+/** How far the two counts of one screen's pixels may be apart: a size scaled by a half is rounded to a whole pixel. */
+const SAME_PIXELS = 4;
+
 /**
  * The screen a rectangle of the layer is: the layer and Electron may count a scaled screen's pixels differently, so
  * the nearest one is taken. `null` when there is no screen.
@@ -77,7 +80,8 @@ const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width &
  * @param {(query: object) => object} deps.openFallback - the normal Home window
  * @param {(on: boolean) => void} deps.startWithComputer
  * @param {() => boolean} deps.claim - makes this the only copy of the app that may have Home; false when another is
- * @param {() => void} deps.refused - says that Home was not turned on because another copy runs
+ * @param {(why?: 'unsaved') => void} deps.refused - says that Home was not turned on: another copy runs, or, with
+ *   'unsaved', the settings cannot be written
  * @param {() => void} deps.openBoard
  * @param {() => void} deps.quit
  * @param {() => void} deps.changed - the menu and the app's pages read the view again
@@ -290,7 +294,7 @@ function createDesktopHome(deps) {
     for (const key of bridge?.screens() ?? []) {
       const rect = screenRect(key);
       const display = matchDisplay(rect, screen.getAllDisplays());
-      const entry = display && distance(rect, display) === 0 && windows.get(display.id);
+      const entry = display && distance(rect, display) <= SAME_PIXELS && windows.get(display.id);
       if (entry && !entry.key) {
         entry.key = key;
         if (entry.image) bridge.setFrame(key, entry.image);
@@ -527,7 +531,14 @@ function createDesktopHome(deps) {
         return;
       }
       const first = deps.read().homeIntroduced !== true;
-      deps.save({ ...prefs.homeChange(deps.read(), { on: true, startWithComputer: true }), homeIntroduced: true });
+      const on = prefs.homeChange(deps.read(), { on: true, startWithComputer: true });
+      if (deps.save({ ...on, homeIntroduced: true }) === false) {
+        // the file does not say Home is on, so no later step would hold: what is remembered says the same
+        deps.save(prefs.homeChange(deps.read(), { on: false, startWithComputer: false }));
+        deps.refused('unsaved');
+        changed();
+        return;
+      }
       deps.startWithComputer(true);
       done = first;
       paused = false;

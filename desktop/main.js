@@ -34,6 +34,7 @@ const {
   shouldWriteSetupFlag,
   terminateBackendProcess,
   writePreferences,
+  mergePreferences,
   askBeforeLosingDrafts,
   copyText,
   pickDataFolder,
@@ -483,9 +484,15 @@ function handleMenuCommand(id, payload) {
 
 /** False when it could not be written. */
 function savePreference(change) {
-  // read again: another copy of the app writes the same file, and what it saved must not be undone
-  preferences = { ...readPreferences(preferencesFile()), ...change };
-  return writePreferences(preferencesFile(), preferences);
+  const file = preferencesFile();
+  const { written, kept } = mergePreferences({
+    file: readPreferences(file),
+    own: preferencesNow(),
+    change,
+    holds: singleInstance.held(),
+  });
+  preferences = kept;
+  return writePreferences(file, written);
 }
 
 // View › Keep awake while AI runs, and the chip in the page that mirrors it (design ai-story-flow R2)
@@ -579,11 +586,14 @@ function makeDesktopHome() {
     startWithComputer,
     // Home changes the system's wallpaper, so only one copy of the app may have it
     claim: () => singleInstance.take(),
-    refused: () =>
+    refused: (why) =>
       void dialog.showMessageBox(mainWindow ?? undefined, {
         type: 'info',
         message: 'Home was not turned on',
-        detail: 'Another Kanban Board is running. Quit it first, then try again.',
+        detail:
+          why === 'unsaved'
+            ? 'The settings could not be saved. Check the disk, then try again.'
+            : 'Another Kanban Board is running. Quit it first, then try again.',
       }),
     openBoard: showBoard,
     quit: () => app.quit(),
