@@ -1,5 +1,6 @@
 /** What every character of one Home shares: how it may move, the log of readings and who of them moves. */
 import { createContext, useContext, useEffect, useReducer, useState } from 'react';
+import type { CardCall } from '../call/useCall';
 import type { Movement } from '../settings';
 import type { HomeRelease, HomeSnapshot, HomeTicket } from '../types';
 import { Answers } from './answers';
@@ -17,6 +18,8 @@ export interface Cast {
   log: Log;
   now: number;
   movers: Movers;
+  /** What a call makes of a ticket's card, by the ticket's key. */
+  calls?: ReadonlyMap<string, CardCall>;
 }
 
 /** Outside a Home everything stands still. */

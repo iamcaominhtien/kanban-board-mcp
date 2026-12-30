@@ -41,6 +41,10 @@ export interface CharacterProps {
   spoken?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** For one that calls: drawn large, it changes its picture at once and its sheets are let go with it. */
+  large?: boolean;
+  /** One loop, also with "Calm", then still: the cheer after an answer, the wave of a reminder. */
+  once?: boolean;
 }
 
 /** The ticket's number in a subject, for ties; what has none goes after every ticket. */
@@ -132,7 +136,8 @@ const faceStyle = (state: CastState): CSSProperties => ({
 });
 
 /** How the strip runs: endlessly, once for a cheer, or for the whole loops of "Calm". */
-function iterationsOf(state: CastState, calm: boolean): number | 'infinite' {
+function iterationsOf(state: CastState, calm: boolean, once: boolean): number | 'infinite' {
+  if (once) return 1;
   if (calm) return calmLoops(state);
   return state === 'done' ? 1 : 'infinite';
 }
@@ -145,12 +150,13 @@ interface FigureProps {
   /** A cheer that is over keeps its last picture. */
   held: boolean;
   calm: boolean;
+  once: boolean;
   onEnd: () => void;
 }
 
-function Strip({ url, state, face, moving, held, calm, onEnd }: FigureProps) {
+function Strip({ url, state, face, moving, held, calm, once, onEnd }: FigureProps) {
   const strip = useRef<HTMLImageElement>(null);
-  const iterations = iterationsOf(state, calm);
+  const iterations = iterationsOf(state, calm, once);
   useInStep(strip, moving && iterations === 'infinite');
   const classes = [`cast-strip strip-${FRAMES[state]}`, moving && 'is-moving', held && 'is-held'];
   const run = moving ? { animationDuration: `${loopMs(state)}ms`, animationIterationCount: iterations } : undefined;
@@ -168,40 +174,58 @@ function Strip({ url, state, face, moving, held, calm, onEnd }: FigureProps) {
 }
 
 /** Whether the cheer of a run has played: it plays once, and its last picture then stands without taking a place. */
-function useCheered(state: CastState) {
+function useCheered(state: CastState, once: boolean) {
   const [cheered, setCheered] = useState(false);
-  if (state !== 'done' && cheered) setCheered(false);
+  if (state !== 'done' && !once && cheered) setCheered(false);
   return [cheered, setCheered] as const;
 }
 
+/** Whether the picture that played once is still drawn after its turn, while the next one is made: it stands still. */
+function useSpent(state: CastState, once: boolean, drawn: CastState): boolean {
+  const [played, setPlayed] = useState<CastState>();
+  if (once && played !== state) setPlayed(state);
+  if (!once && played && drawn === state) setPlayed(undefined);
+  return !once && played === drawn && drawn !== state;
+}
+
+/** Whether the character would move, as the setting and what happened to it say. */
+function wantsToMove(movement: string, once: boolean, over: boolean, stirred: boolean): boolean {
+  if (once) return movement !== 'still' && !over;
+  return stirred || (movement === 'full' && !over);
+}
+
 /** What moves a character and which picture it has now. */
-function useFigure({ role, team, state, size, subject }: CharacterProps) {
+function useFigure({ role, team, state, size, subject, large = false, once = false }: CharacterProps) {
   const { movement, log, now, reading, answers } = useCast();
   const seen = subject ? log.get(subject) : undefined;
   const id = useId();
   const face = size < FACE_UNDER;
-  const calm = movement === 'calm';
+  const calm = movement === 'calm' && !once;
   const stirred = calm && seen !== undefined && calmUntil(seen) > now;
-  const [cheered, setCheered] = useCheered(state);
-  const wants = !face && (stirred || (movement === 'full' && !(state === 'done' && cheered)));
+  const [cheered, setCheered] = useCheered(state, once);
+  const over = (state === 'done' || once) && cheered;
   const [running, setRunning] = useState(false);
-  const shown = useShown(role, state, running, movement === 'still');
+  const shown = useShown(role, state, running && !large && !once, movement === 'still');
   const { sheet, name } = roleOf(shown.role);
   const color = sheet === 'mcp' ? boardColor(null) : boardColor(team.color);
-  const loaded = useSheet(sheet, shown.state, color, true, reading, answers);
+  const loaded = useSheet(sheet, shown.state, color, true, reading, answers, large ? size : undefined);
   const { url } = loaded;
+  const spent = useSpent(shown.state, once, loaded.state);
+  const wants = !face && !spent && wantsToMove(movement, once, over, stirred);
   const eventAt = seen?.eventAt ?? 0;
   // with "Calm" what happened last goes first
   const changedAt = (calm ? eventAt : seen?.changedAt) ?? 0;
   const moving = usePlace(wants && url ? id : null, subject, changedAt) && wants;
-  if (moving !== running) setRunning(moving);
+  // only a loop that repeats has an end the next picture waits for
+  if ((moving && !once) !== running) setRunning(moving && !once);
   const turn = useTurn(url && loaded.of, shown.role);
   return {
     face,
     calm,
     moving,
-    cheered: cheered && movement === 'full',
-    cheer: () => loaded.state === 'done' && !calm && setCheered(true),
+    cheered: cheered && movement !== 'still' && (once || movement === 'full'),
+    once,
+    cheer: () => (once || (loaded.state === 'done' && !calm)) && setCheered(true),
     url,
     /** The state of the picture, which may still be the last one. */
     drawn: url ? loaded.state : shown.state,
@@ -231,13 +255,15 @@ function Body({ figure, url }: { figure: Figure; url: string }) {
       onAnimationEnd={(e) => e.target === e.currentTarget && !leaving && turn.over()}
     >
       <Strip
-        key={calm ? eventAt : 0}
+        // its one wave starts at its first picture, not where the loop before it stood
+        key={calm ? eventAt : Number(figure.once)}
         url={url}
         state={drawn}
         face={figure.face}
         moving={moving}
         held={figure.cheered}
         calm={calm}
+        once={figure.once}
         onEnd={figure.cheer}
       />
     </span>

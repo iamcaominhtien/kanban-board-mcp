@@ -108,6 +108,37 @@ describe('a character', () => {
     expect(document.querySelector('.pose-ask')).not.toBeNull();
     expect(document.querySelector('.cast-swap')).not.toBeNull();
   });
+
+  it('waves once from its first picture, without waiting for the loop it was in', async () => {
+    const redraw = await draw('full', one());
+    const loop = strip();
+    redraw(<Character role="developer" team={TEAM} state="ask" size={118} subject="ticket:KAN-1" once />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(document.querySelector('.pose-ask')).not.toBeNull();
+    expect(strip()).not.toBe(loop);
+    expect(strip().className).toContain('is-moving');
+    expect(strip().className).not.toContain('is-held');
+    expect(strip().style.animationIterationCount).toBe('1');
+  });
+
+  it('stands still after its one wave, also while the next picture is made, which then comes at once', async () => {
+    const calling = (state: 'ask' | 'rest', once: boolean) => (
+      <Character role="developer" team={TEAM} state={state} size={118} subject="ticket:KAN-1" once={once} />
+    );
+    const redraw = await draw('full', calling('rest', false));
+    redraw(calling('ask', true));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    let made = (_url: string) => {};
+    compose.mockReturnValueOnce(new Promise<string>((done) => (made = done)));
+    forgetSheets();
+    redraw(calling('rest', false));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(document.querySelector('.pose-ask')).not.toBeNull();
+    expect(strip().className).not.toContain('is-moving');
+    await act(async () => made('blob:rest'));
+    expect(document.querySelector('.pose-rest')).not.toBeNull();
+    expect(strip().className).toContain('is-moving');
+  });
 });
 
 const ticket = (n: number, over: Partial<HomeTicket> = {}): HomeTicket => ({

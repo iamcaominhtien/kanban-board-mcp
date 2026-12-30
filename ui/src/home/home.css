@@ -9,7 +9,8 @@ body:has(.desk) {
 
 .desk {
   position: relative;
-  overflow: hidden;
+  /* not `hidden`: a scroll by script (a focus on something off the window) must not move the whole screen */
+  overflow: clip;
   font-family: var(--font-head);
   /* the design pages load the heading face without optical sizes: with them, every word is a tenth wider */
   font-optical-sizing: none;
@@ -972,7 +973,7 @@ body:has(.desk) {
   justify-content: center;
   min-width: var(--space-0);
   min-height: var(--size-touch);
-  padding: var(--space-0) var(--space-12);
+  padding: var(--space-0) var(--space-6);
   border-radius: var(--radius-14);
   background-color: var(--night);
   color: var(--cream);

@@ -75,6 +75,8 @@ export interface DeskHome {
   still: boolean;
   pace: Pace;
   link: DesktopScene['link'];
+  /** Full screen, sharing, Focus, or a locked or covered screen. */
+  away: boolean;
 }
 
 const SCENE_VIEW: DesktopView = {
@@ -109,6 +111,8 @@ export function useDeskHome(scene?: DesktopScene): DeskHome {
     starting: layered && view?.status === 'starting',
     // not painted is not enough: a page that animates keeps the graphics process busy
     still: layered && (pace !== 'live' || state.battery === true),
+    // others see the screen, or nobody does: nothing may call
+    away: [state.covered, state.fullscreen, state.sharing, state.focus, state.locked].includes(true),
     pace,
     link: scene?.link,
   };

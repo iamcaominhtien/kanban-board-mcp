@@ -210,9 +210,15 @@ function useAnswer(held: Question | undefined, onUndone: (question: Question) =>
 /** How long after a question left by itself a click on an answer is taken for one that was meant for it. */
 const SWAP_MS = 500;
 
-/** The open questions, the longest waiting first. */
-const waiting = (questions: readonly Question[]) =>
-  questions.filter((q) => q.state === 'open').sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt));
+const NONE: ReadonlySet<string> = new Set();
+
+/** The open questions, the longest waiting first; those put off come last, so the others stay within reach. */
+const waiting = (questions: readonly Question[], putOff: ReadonlySet<string> = NONE) =>
+  questions
+    .filter((q) => q.state === 'open')
+    .sort(
+      (a, b) => Number(putOff.has(a.id)) - Number(putOff.has(b.id)) || Date.parse(a.askedAt) - Date.parse(b.askedAt),
+    );
 
 /**
  * The question to draw. While the pointer or the focus is on the widget, it keeps the one it showed: the next one never
@@ -333,7 +339,8 @@ function TextAnswer({ question, off, send, text, setText, row }: FieldProps & { 
         onChange={(e) => setText(e.target.value)}
       />
       <span className="wg-btns">
-        <button type="submit" className="an" disabled={off}>
+        {/* the press leaves the focus in the field: a call that waits for the typing stays out until it is sent */}
+        <button type="submit" className="an" disabled={off} onMouseDown={(e) => e.preventDefault()}>
           Send
         </button>
       </span>
@@ -469,7 +476,7 @@ function NothingToAnswer({ done, why, wide }: { done: number; why: string | null
 
 /** How many questions wait, at 1 × 1: a click opens the one that has waited longest. */
 function ToAnswer(props: WidgetProps) {
-  const open = waiting(props.snapshot?.questions ?? []);
+  const open = waiting(props.snapshot?.questions ?? [], props.later);
   const [first] = open;
   const long = open.length >= 1000;
   return (
@@ -479,7 +486,7 @@ function ToAnswer(props: WidgetProps) {
       name="Your turn"
       tone="orange"
       what="your questions"
-      title={first?.text}
+      title={props.called ? undefined : first?.text}
       empty={!first}
       onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
       openLabel="Open Your turn"
@@ -487,6 +494,26 @@ function ToAnswer(props: WidgetProps) {
       {first && !long && <Art size="1x1">{SUN_SMALL}</Art>}
       <span className={long ? 'wg-n n-42' : 'wg-n'}>{short(open.length)}</span>
       <span className="wg-b b-17 low">to answer</span>
+    </Frame>
+  );
+}
+
+/** How many questions wait, while a character asks the first of them beside this widget. */
+function Counted({ open, ...props }: WidgetProps & { open: readonly Question[] }) {
+  const [first] = open;
+  return (
+    <Frame
+      {...props}
+      id="your_turn"
+      name="Your turn"
+      tone="cream"
+      what="your questions"
+      empty={false}
+      onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
+      openLabel="Open Your turn"
+    >
+      <span className="wg-n">{short(open.length)}</span>
+      <span className="wg-b b-25 low">waiting for your answer</span>
     </Frame>
   );
 }
@@ -535,12 +562,16 @@ interface TurnView {
 /** The question with its answers to pick from. */
 function choicesBody(view: TurnView, shown: Question): ReactNode {
   const { props, why, wide, more, sending, send, openTicket } = view;
+  // a question that can wait has no time to run out: it says so, with how many there are
+  const calm = !wide && shown.level === 'can_wait' && !shown.defaultAt;
   // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
-  const under = wide ? null : <Deadline question={shown} now={props.now} />;
+  let under: ReactNode = null;
+  if (calm) under = <span className="wg-s">It can wait. {more + 1} in all.</span>;
+  else if (!wide) under = <Deadline question={shown} now={props.now} />;
   return (
     <QuestionBody
       question={shown}
-      more={more}
+      more={calm ? 0 : more}
       wide={wide}
       right={wide ? headDeadline(shown, props.now) : null}
       why={wide ? why : null}
@@ -609,7 +640,7 @@ function Turn(props: WidgetProps) {
   const { drafts, setText, takenBack } = useDrafts(focusBack);
   const answer = useAnswer(first?.held, takenBack);
   const listed = useListed(snapshot, answer.restored, answer.forget);
-  const open = waiting(listed).filter((q) => !answer.done.has(q.id));
+  const open = waiting(listed, props.later).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
   const { shown, holds, justSwapped } = useShown(open, flow, answer.posting);
   const more = open.filter((q) => q.id !== shown?.id).length;
@@ -638,6 +669,9 @@ function Turn(props: WidgetProps) {
     next: answer.next,
     undo: answer.undo,
   });
+
+  // the question already has its buttons on the card of the one who asks
+  if (props.called && !flow && open.length > 0) return <Counted {...props} open={open} />;
 
   return (
     <>

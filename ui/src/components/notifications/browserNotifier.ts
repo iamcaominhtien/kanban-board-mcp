@@ -20,6 +20,8 @@ export interface Notice {
   /** One tag per row, so a newer notice for the same row replaces the older one. */
   tag: string;
   needs: boolean;
+  /** Everything in it that needs you is a question: such a sound plays once a minute. */
+  question?: boolean;
   open: NoticeOpen;
 }
 
@@ -51,6 +53,7 @@ export function noticeFor(rows: NotificationRow[]): Notice {
       body: `${where}${row.body}`.trim(),
       tag: row.id,
       needs: row.needs,
+      question: row.kind === 'question' && !row.reminded,
       open: row,
     };
   }
@@ -65,6 +68,8 @@ export function noticeFor(rows: NotificationRow[]): Notice {
     body: `${titles.join(' · ')}${more}`,
     tag: 'kanban-group',
     needs: needs > 0,
+    // a reminder in the group is no new question: the group sounds as a reminder always did
+    question: rows.filter((r) => r.needs).every((r) => r.kind === 'question' && !r.reminded),
     open: { group: true, ids: rows.map((r) => r.id), needs: needs > 0 },
   };
 }

@@ -118,6 +118,8 @@ function looking(at: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // one question sounds a minute: no test starts in the quiet minute of another
+  localStorage.clear();
   FakeChannel.all = [];
   vi.stubGlobal('BroadcastChannel', FakeChannel);
   installLocks();

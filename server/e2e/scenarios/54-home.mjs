@@ -180,6 +180,8 @@ export default {
             arguments: {
               question: 'Take the picture from staging?',
               ticket_id: 'ALP-2',
+              // one that can wait: Home does not call for it, so it is answered in "Your turn" (58 covers the call)
+              level: 'can_wait',
               options: [
                 { key: 'yes', label: 'Yes, staging', suggested: true },
                 { key: 'no', label: 'No, wait' },

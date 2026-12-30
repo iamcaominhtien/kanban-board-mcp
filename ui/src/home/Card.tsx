@@ -2,6 +2,7 @@
 import { Fragment } from 'react';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
+import { useCast } from './characters/stage';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
 
 const STAR = (
@@ -95,14 +96,23 @@ export interface CardProps {
 /** A card at `x`, `y`; a click opens its ticket in the app. */
 export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
-  const { cast } = card;
-  const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
+  const call = useCast().calls?.get(card.key);
+  // one who asks keeps its place on the card, though its AI has said nothing for a while
+  const asker = call?.state && call.person ? call.person : null;
+  const cast = card.cast ?? (asker && { role: asker.role, color: asker.team.color, state: 'rest' as const });
+  const team = card.team || (asker?.team.name ?? '');
+  const shown = cast === card.cast ? card : { ...card, cast, team };
+  // what a call makes of it is said by the name as by the picture
+  const state = call?.state ?? cast?.state ?? 'rest';
+  const who = cast ? nameOf(cast.role, team, state) : undefined;
   const label = cardLabel(card, whole);
   // the card's own words name the team: it is said once
-  const said = cast && nameOf(cast.role, label.includes(card.team) ? '' : card.team, cast.state);
+  const said = cast && nameOf(cast.role, label.includes(team) ? '' : team, state);
   let shape = whole ? ' tk-whole' : '';
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   if (cast && tipLeft) shape += ' tip-left';
+  const spoken = said ? `${label}. ${said}` : label;
+  if (call?.tag) shape += ' tk-called';
   return (
     <button
       type="button"
@@ -112,19 +122,25 @@ export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: C
       data-x={x}
       data-y={y}
       data-whole={whole || undefined}
-      aria-label={said ? `${label}. ${said}` : label}
+      aria-label={call?.tag ? `${spoken}. ${call.tag}` : spoken}
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
-      {whole ? <Whole card={card} now={now} /> : <Half card={card} />}
+      {whole ? <Whole card={shown} now={now} /> : <Half card={shown} />}
       {cast && (
         <Character
           role={cast.role}
-          team={{ name: card.team, color: cast.color }}
-          state={cast.state}
+          team={{ name: team, color: cast.color }}
+          state={state}
           size={whole ? 118 : 48}
           subject={`ticket:${card.key}`}
+          once={call?.once}
         />
+      )}
+      {call?.tag && (
+        <span className="call-card-tag" aria-hidden="true">
+          {call.tag}
+        </span>
       )}
       {who && (
         <span className="cast-tip" aria-hidden="true">

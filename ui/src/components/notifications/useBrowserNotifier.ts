@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { NotificationFeed } from '../../types/notifications';
 import { playNotificationSound } from '../../utils/notificationSound';
+import { claimQuestionSound } from '../../utils/questionSound';
 import { BrowserNotifierCore, type Notice, type NoticeOpen } from './browserNotifier';
 import { inElectron } from './notificationUi';
 
@@ -127,14 +128,15 @@ function showNotice(
   try {
     // Needs you makes our own sound; if the browser would not let the page make sound (nobody clicked on it yet), the
     // system's own stands in. With the sound switched off, and for information, the notice is silent.
+    const rings = sound.on && notice.needs && (!notice.question || claimQuestionSound());
     const n = new Notification(notice.title, {
       body: notice.body,
       tag: notice.tag,
       icon: '/logo.svg',
       requireInteraction: notice.needs,
-      silent: !(sound.on && notice.needs) || audioWillPlay(),
+      silent: !rings || audioWillPlay(),
     });
-    if (sound.on && notice.needs) void playNotificationSound(sound.name);
+    if (rings) void playNotificationSound(sound.name);
     n.onclick = () => {
       window.focus();
       n.close();

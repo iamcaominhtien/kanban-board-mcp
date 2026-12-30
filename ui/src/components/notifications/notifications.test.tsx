@@ -93,6 +93,8 @@ function wrap(children: ReactNode) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // one question sounds a minute: no test starts in the quiet minute of another
+  localStorage.clear();
   api.read.mockResolvedValue({ read: 0 });
 });
 afterEach(cleanup);

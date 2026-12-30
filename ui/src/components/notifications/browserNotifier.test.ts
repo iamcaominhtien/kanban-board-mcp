@@ -94,6 +94,11 @@ describe('noticeFor', () => {
     expect(noticeFor([row({ body: 'KAN-215 needs a choice' })]).body).toBe('KAN-215 needs a choice');
   });
 
+  it('counts a group as questions only without a reminder in it', () => {
+    expect(noticeFor([row({ id: 'a' }), row({ id: 'b' })]).question).toBe(true);
+    expect(noticeFor([row({ id: 'a' }), row({ id: 'b', reminded: true })]).question).toBe(false);
+  });
+
   it('says a reminder is one', () => {
     expect(noticeFor([row({ reminded: true })]).title).toBe('Still waiting: Dev An asks a question');
   });
