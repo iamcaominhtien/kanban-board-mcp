@@ -34,6 +34,8 @@ const NO_REVIEWS: ReadonlySet<string> = new Set();
 
 /** How much higher the cards end under a question, whose character stands above it, or under two rows. */
 const FACE_ROOM = 40;
+/** How much higher they end above one row of widgets, which stands higher here than on Home. */
+const ROW_ROOM = 34;
 
 export interface LockViewProps {
   box: Box;
@@ -115,7 +117,7 @@ function LockBoard({ box, data, now, asks, rows, hidden, backlog }: LockBoardPro
     <Layer name="lock-board" style={{ left: dx }}>
       <Board
         locked
-        box={{ ...box, head: headOf(box, asks), height: box.height - (asks || rows > 1 ? FACE_ROOM : 0) }}
+        box={{ ...box, head: headOf(box, asks), height: box.height - (asks || rows > 1 ? FACE_ROOM : ROW_ROOM) }}
         columns={columns}
         reviews={reviews}
         rows={rows}

@@ -64,7 +64,13 @@ function Half({ card, locked }: { card: CardView; locked: boolean }) {
         <span className={second ? 'tt' : 'tt tt-two'}>{card.halfTitle ?? card.title}</span>
         {second && <span className="ts">{second}</span>}
       </span>
-      {card.who && !card.cast && (
+      {card.tick && (
+        <svg className="lock-tick" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11" />
+          <path d="M7 12.5l3.4 3.4L17 9" />
+        </svg>
+      )}
+      {card.who && !card.cast && !card.tick && (
         <span className={`dc dc-${card.who}`} title={locked ? undefined : card.whoName} aria-hidden="true">
           {card.who === 'CC' ? '>_' : card.who}
         </span>

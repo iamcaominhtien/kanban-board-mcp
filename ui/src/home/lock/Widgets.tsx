@@ -100,11 +100,16 @@ export function nextRun(snapshot: HomeSnapshot, now: number): string {
   return `next run ${day} at ${timeOf(at)}`;
 }
 
-/** What waits for the person: a question of any asker, or something to review. */
+/** What waits for the person: a question of any asker, something to review, or something overdue. */
 function waitingWords(snapshot: HomeSnapshot): string {
   const questions = (snapshot.questions ?? []).filter((q) => q.state === 'open').length;
   const reviews = snapshot.reviews.length;
-  const words = [questions && `${questions} to answer`, reviews && `${reviews} to review`].filter(Boolean);
+  const overdue = snapshot.overdue?.length ?? 0;
+  const words = [
+    questions && `${questions} to answer`,
+    reviews && `${reviews} to review`,
+    overdue && `${overdue} overdue`,
+  ].filter(Boolean);
   return words.join(', ') || 'Nothing waits for you';
 }
 

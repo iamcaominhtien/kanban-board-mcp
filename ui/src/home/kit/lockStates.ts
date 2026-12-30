@@ -35,7 +35,8 @@ const card = (over: Change): HomeTicket => ({
 });
 
 const by = (name: string, role: string, state: 'ask' | 'work', key: string): Partial<HomeTicket> => ({
-  worker: { kind: 'team', name, color: null, role, state },
+  // the colours of the teams in the design (`design/detail/tokens.css`), so that the characters wear them
+  worker: { kind: 'team', name, color: name === 'Frontend team' ? '#2e6f40' : '#4a48b8', role, state },
   runId: `run-${key}`,
   startedAt: at(14, 14, 30),
 });
@@ -196,6 +197,7 @@ const quiet = (base: HomeSnapshot): HomeSnapshot => ({
   ...base,
   questions: [],
   reviews: [],
+  overdue: [],
   doneToday: 5,
   queue: [{ key: 'KAN-160', title: '', reason: 'limit', after: null, at: at(15, 8) }],
   columns: base.columns.map((c) => ({
@@ -212,6 +214,17 @@ const counted = (base: HomeSnapshot): HomeSnapshot => ({
   questions: (base.questions ?? []).slice(0, 1).map((q) => ({ ...q, asker: { kind: 'board' } })),
 });
 
+/** One more running ticket waits, so that "2 wait for you" as the design counts it. */
+function secondWaits(base: HomeSnapshot): HomeSnapshot {
+  let done = false;
+  const waits = (t: HomeTicket): HomeTicket => {
+    if (done || t.why !== 'running') return t;
+    done = true;
+    return { ...t, why: 'waits' };
+  };
+  return { ...base, columns: base.columns.map((c) => ({ ...c, tickets: c.tickets.map(waits) })) };
+}
+
 export const LOCK_PAGES: Readonly<Record<string, LockPageState>> = {
   board: { data: (s) => counted(s) },
   minute: { data: (s) => counted(s), time: [14, 33] },
@@ -223,7 +236,10 @@ export const LOCK_PAGES: Readonly<Record<string, LockPageState>> = {
   asks_picture: { data: asks, prefs: { show: 'picture' } },
   numbers: { data: counted, prefs: { show: 'numbers' } },
   numbers_changed: {
-    data: (s) => ({ ...s, questions: [PM, SEC].map((q) => ({ ...q, asker: { kind: 'board' as const } })) }),
+    data: (s) => ({
+      ...secondWaits(s),
+      questions: [PM, SEC].map((q) => ({ ...q, asker: { kind: 'board' as const } })),
+    }),
     prefs: { show: 'numbers' },
   },
   picture: { data: (s) => counted(s), prefs: { show: 'picture' } },

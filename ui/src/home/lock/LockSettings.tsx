@@ -1,5 +1,5 @@
 /** "Settings, Lock screen" (`LkEdit`): what the lock screen shows, with a small picture of it. */
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../layouts/layouts.css';
 import type { Box } from '../layout';
 import { SETTINGS_KEY, loadSettings, type HomeSettings } from '../settings';
@@ -12,26 +12,8 @@ import { Picks } from './Picks';
 import { readLock, widgetsOf, type LockPrefs, type LockShow, type LockTitles } from './prefs';
 import { Segments } from './Segments';
 
-/** The room of the small picture in board pixels, and how small a 16:10 screen is drawn in it. */
-const MINI = { width: 1600, height: 1000, scale: 0.45 };
-
-/** Draws a screen of any shape as large as the room of the small picture allows, in its middle. */
-function miniStyle(box: Box): CSSProperties {
-  const fit = Math.min(MINI.width / box.width, MINI.height / box.height);
-  return {
-    width: box.width,
-    height: box.height,
-    left: ((MINI.width - box.width * fit) / 2) * MINI.scale,
-    top: ((MINI.height - box.height * fit) / 2) * MINI.scale,
-    transform: `scale(${MINI.scale * fit})`,
-  };
-}
-
-/** What the looks without cards say of a question, which they show too. */
-const ASKED_HELP: Record<LockTitles, string> = {
-  shown: 'When somebody asks, the question is shown. Choose Board to change that.',
-  hidden: 'When somebody asks, only who waits is shown.',
-};
+/** The design box the preview is drawn at: always a 16:10 sketch of the look (`design/detail/lock.md`). */
+const MINI: Box = { ratio: '16x10', cols: 10, width: 1600, height: 1000, zoom: 1, left: 37, right: 1563, head: 158 };
 
 const SHOW_HELP: Record<LockShow, string> = {
   board: 'The columns of the project shown on Home, for the same period.',
@@ -168,7 +150,8 @@ export function LockSettings(props: LockSettingsProps) {
   const done = useRef<HTMLButtonElement>(null);
   useLeave(root);
   useEffect(() => {
-    done.current?.focus();
+    // no ring for a focus the person did not move there
+    done.current?.focus({ focusVisible: false } as FocusOptions);
   }, []);
   const { line, save, retry, close } = useSave(props);
   const prefs = readLock(settings.lock);
@@ -213,10 +196,10 @@ export function LockSettings(props: LockSettingsProps) {
         <div className="lock-scroll">
           <div className="lock-cols">
             <div className="lock-preview" aria-hidden="true">
-              <div key={prefs.show} className="lock-mini" style={miniStyle(box)}>
+              <div key={prefs.show} className="lock-mini">
                 <LockView
                   preview
-                  box={box}
+                  box={MINI}
                   data={snapshot}
                   state="ready"
                   since={null}
@@ -241,7 +224,6 @@ export function LockSettings(props: LockSettingsProps) {
                   onChoose={(show) => save({ show })}
                 />
                 <p className="lock-help">{SHOW_HELP[prefs.show]}</p>
-                {prefs.show !== 'board' && <p className="lock-help">{ASKED_HELP[prefs.titles]}</p>}
               </div>
               {prefs.show === 'board' && (
                 <div>

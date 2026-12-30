@@ -271,16 +271,6 @@ describe('the settings of the lock screen', () => {
     expect(change).toHaveBeenLastCalledWith({ lock: { titles: 'hidden', show: 'numbers' } });
   });
 
-  it('says in the looks without cards what is shown of a question', () => {
-    expect(open(undefined, { lock: { show: 'numbers' } }).textContent).toContain(
-      'When somebody asks, the question is shown.',
-    );
-    cleanup();
-    expect(open(undefined, { lock: { show: 'picture', titles: 'hidden' } }).textContent).toContain(
-      'When somebody asks, only who waits is shown.',
-    );
-  });
-
   it('says one square in the singular', () => {
     const widgets = ['at_work', 'checks', 'tokens', 'context'].map((id) => ({ id, size: '2x1' as const }));
     const nine = [...widgets, { id: 'review', size: '1x1' as const }];
@@ -295,23 +285,6 @@ describe('the settings of the lock screen', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: null }));
     });
     expect(document.body.textContent).toContain('Changed on another computer just now.');
-  });
-
-  it('draws the small picture in the shape of this screen', () => {
-    const view = render(
-      <LockSettings
-        box={boxOf(1080, 1920)}
-        settings={settings}
-        change={() => true}
-        snapshot={board([ticket('KAN-1')])}
-        now={NOW.getTime()}
-        off={false}
-        onDone={() => undefined}
-      />,
-    ).container;
-    expect(view.querySelector<HTMLElement>('.lock-mini .clock-probe, .lock-mini .lock-time')?.className).toContain(
-      'is-upright',
-    );
   });
 });
 
@@ -364,5 +337,52 @@ describe('what the second round found', () => {
     works = true;
     press('Numbers');
     expect(change).toHaveBeenLastCalledWith({ lock: { show: 'numbers' } });
+  });
+});
+
+describe('what the third round and the last review found', () => {
+  const waits = (key: string, over: Partial<HomeTicket> = {}) =>
+    ticket(key, { status: 'in-progress', why: 'waits', ...over });
+
+  it('counts what is overdue instead of saying that nothing waits', () => {
+    const data = board([], { overdue: [{ key: 'KAN-1', title: 't', due: '2026-10-01' }] });
+    const words = show({ data }).textContent;
+    expect(words).toContain('1 overdue');
+    expect(words).not.toContain('Nothing waits for you');
+  });
+
+  it('keeps the cards above the widgets on a low wide screen', () => {
+    const many = Array.from({ length: 8 }, (_, i) => ticket(`KAN-${i + 1}`));
+    const page = show({
+      data: board([...many, ticket('KAN-9', { status: 'in-progress', why: 'running' })]),
+      size: [1280, 720],
+    });
+    const bottoms = [...page.querySelectorAll<HTMLElement>('section[aria-label="todo"] .tk')].map(
+      (el) => parseFloat(el.style.top) + (el.classList.contains('tk-whole') ? 140 : 63),
+    );
+    const tiles = [...page.querySelectorAll<HTMLElement>('.lock-tiles .place')].map((el) => parseFloat(el.style.top));
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(Math.min(...tiles));
+  });
+
+  it('says what a card with a hidden title waits for', () => {
+    const data = board([waits('KAN-1', { note: 'n' })], { days: 7 });
+    data.columns[1].tickets.push(ticket('KAN-2', { status: 'in-progress', why: 'running' }));
+    expect(show({ data, prefs: { show: 'board', titles: 'hidden' } }).textContent).toContain('Waits for your answer');
+  });
+
+  it('uses the words of the question screen under a question', () => {
+    const data = board(
+      [
+        ticket('KAN-2', { status: 'review', why: 'review' }),
+        ticket('KAN-3', { status: 'done', why: 'changed', note: 'In the release' }),
+      ],
+      { questions: [question()], reviews: [{ key: 'KAN-2', title: 't', by: 'Dev', since: null }] },
+    );
+    const page = show({ data });
+    const review = page.querySelector('section[aria-label="review"]')?.textContent;
+    expect(review).toContain('Asks for your review');
+    expect(review).not.toContain('KAN-2, asks');
+    expect(page.querySelector('section[aria-label="done"] .lock-tick')).not.toBeNull();
+    expect(page.querySelector('section[aria-label="done"]')?.textContent).toContain('In the release');
   });
 });

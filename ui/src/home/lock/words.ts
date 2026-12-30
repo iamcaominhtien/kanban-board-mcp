@@ -59,6 +59,9 @@ function howOf(t: HomeTicket, card: CardView, now: number): string {
 /** The second line of a half card. */
 function subOf(card: CardView, t: HomeTicket, { now, asks, hidden }: Words): string {
   if (hidden) return howOf(t, card, now);
+  // as the question screen says it, whose cards these are while somebody waits
+  if (asks && t.why === 'review') return 'Asks for your review';
+  if (asks && t.status === 'done' && t.note) return t.note;
   if (asks || card.sub !== t.key || !DATED.has(t.status)) return card.sub;
   const said = when(t, now);
   return said ? `${t.key}, ${said}` : card.sub;
@@ -69,7 +72,7 @@ function lineOf(card: CardView, t: HomeTicket, { asks, hidden }: Words): string 
   const running = t.why === 'running';
   if (!hidden) return running && !asks ? 'Working' : card.line;
   // the note of the board may name the ticket's content
-  if (t.why === 'waits') return 'Waits for you';
+  if (t.why === 'waits') return asks ? 'Waits for you' : 'Waits for your answer';
   if (!running) return '';
   return asks && card.total ? `Step ${card.done} of ${card.total}` : 'Working';
 }
@@ -85,6 +88,9 @@ export function lockCard(card: CardView, t: HomeTicket, words: Words): CardView 
     halfTitle: who,
     sub: subOf(card, t, words),
     line: lineOf(card, t, words),
+    // under a question a half card says nothing of waiting, and a finished one is ticked
+    unsaid: words.asks && !words.hidden,
+    tick: words.asks && t.status === 'done',
     // beside a character only somebody waits; without one the card says its steps
     cast: words.asks ? card.cast : null,
   };

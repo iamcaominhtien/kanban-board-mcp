@@ -356,3 +356,20 @@
 .desk button.lock-pick:disabled {
   opacity: 0.55;
 }
+.lock-tick {
+  position: absolute;
+  right: var(--space-14);
+  top: var(--space-18);
+  width: var(--size-28);
+  height: var(--size-28);
+}
+.lock-tick circle {
+  fill: var(--paint-cypress);
+}
+.lock-tick path {
+  fill: none;
+  stroke: var(--cream);
+  stroke-width: var(--space-3);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
