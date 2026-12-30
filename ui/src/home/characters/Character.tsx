@@ -229,7 +229,8 @@ function useFigure({ role, team, state, size, subject, large = false, once = fal
   const changedAt = changeOf(seen, calm);
   const moving = usePlace(wants && url ? id : null, subject, changedAt) && wants;
   // only a loop that repeats has an end the next picture waits for
-  if ((moving && !once) !== running) setRunning(moving && !once);
+  const loops = moving && !once;
+  if (loops !== running) setRunning(loops);
   const turn = useTurn(url && loaded.of, shown.role);
   return {
     face,
