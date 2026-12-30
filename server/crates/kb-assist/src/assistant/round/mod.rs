@@ -318,7 +318,7 @@ fn ticket_sets(facts: &Facts) -> Tickets {
 }
 
 /// [`rules::find`] as of now, off the async threads: it parses every ticket's logs.
-async fn find_now(facts: Facts, cfg: Config) -> Result<(Facts, Config, Vec<rules::Finding>), DbErr> {
+pub(crate) async fn find_now(facts: Facts, cfg: Config) -> Result<(Facts, Config, Vec<rules::Finding>), DbErr> {
     let now = time::local_now();
     let found = tokio::task::spawn_blocking(move || {
         let findings = rules::find(&facts, &cfg, &now);

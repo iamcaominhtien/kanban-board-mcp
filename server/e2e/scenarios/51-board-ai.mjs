@@ -1,3 +1,4 @@
+import { boardAskSteps } from '../lib/boardAsk.mjs';
 import { closeTicket, ensureProject, openTicket } from '../lib/ui.mjs';
 
 // Board AI makes its round by itself: before the first round the panel says when it comes; the full round is set to
@@ -494,5 +495,7 @@ export default {
       // the radio shows what was pressed before the server has it
       await until('the board is on again', async () => (await api('GET', `/projects/${ids.project}/ai/assist/health`)).schedule.on !== false);
     });
+
+    await boardAskSteps(s, { ids, api, base });
   },
 };

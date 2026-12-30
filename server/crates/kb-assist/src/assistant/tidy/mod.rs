@@ -511,18 +511,26 @@ pub fn change_of(row: &board_action::Model) -> Value {
     loads(Some(&row.change), json!({}))
 }
 
+/// Whether the suggestion can still be made to the ticket. Writes nothing.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn can_be_made(board: &Board, row: &board_action::Model) -> Result<bool, DbErr> {
+    Ok(match Kind::of(&row.kind) {
+        Some(kind) if kind.of_a_check_in() => super::checkin::still_fits(row).await?,
+        Some(kind) => plan::fits(board, kind, &row.ticket_id, &change_of(row)),
+        None => false,
+    })
+}
+
 /// Whether the suggestion can still be made to the ticket. A row that cannot is marked `gone`.
 ///
 /// # Errors
 ///
 /// When the database fails.
 pub async fn still_fits(board: &Board, row: &board_action::Model) -> Result<bool, DbErr> {
-    let kind = Kind::of(&row.kind);
-    let fits = match kind {
-        Some(kind) if kind.of_a_check_in() => super::checkin::still_fits(row).await?,
-        Some(kind) => plan::fits(board, kind, &row.ticket_id, &change_of(row)),
-        None => false,
-    };
+    let fits = can_be_made(board, row).await?;
     if !fits {
         set_state(row, state::GONE, None).await?;
     }

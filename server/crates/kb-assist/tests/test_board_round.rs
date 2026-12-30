@@ -5,7 +5,7 @@ mod common;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use kb_assist::assistant::tidy::may::Kind;
-use kb_assist::assistant::{health, round};
+use kb_assist::assistant::{facts, health, round};
 use kb_base::events;
 use kb_db::database;
 use kb_db::entities::{ai_account, ai_digest, ai_project_settings, ai_run, ai_team, ai_usage, board_round, ticket};
@@ -355,6 +355,8 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     let panel = health::panel(&database::session(), &nobody).await.expect("panel");
     let why = "The Claude account of the team is signed out.";
     assert_eq!(panel["not_ready"], json!({"why": why, "account": true}));
+    // the chat says why it cannot be asked (issue #541)
+    assert_eq!(facts::blocked(&nobody).await.expect("blocked"), Some(json!({"why": "no_account"})));
     assert!(panel.get("uses_plan").is_none(), "{panel:?}");
     // signed in again: a press now asks, so the panel says before it that the plan is used
     sign_in(&account.id).await;
@@ -373,6 +375,7 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     assert_eq!(rounds(&pid, "full").await[0].ai, "limit");
     assert!(runs(&pid).await.is_empty());
     assert!(!uses_plan(&pid).await, "held back by the limit");
+    assert_eq!(facts::blocked(&pid).await.expect("blocked"), Some(json!({"why": "limit", "until": until})));
     let session = database::session();
     let held = kb_db::entities::ai_account_state::Entity::find_by_id(key).one(&session).await;
     let mut held = held.expect("read").expect("the state").into_active_model();
@@ -380,6 +383,7 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     held.update(&session).await.expect("free again");
     session.commit().await.expect("commit");
     assert!(uses_plan(&pid).await);
+    assert_eq!(facts::blocked(&pid).await.expect("blocked"), None);
     set_paused(&pid, true).await;
     assert!(!uses_plan(&pid).await, "paused");
     let panel = health::panel(&database::session(), &pid).await.expect("panel");

@@ -18,6 +18,12 @@ export function dayText(at: Date, now: Date = new Date()): string {
   return `on ${at.getDate()} ${at.toLocaleDateString('en-GB', { month: 'long' })}`;
 }
 
+/** "08:00", or with its day when that is not today ("Friday 08:00"): a weekly limit opens days away. */
+export function untilText(at: Date, now: Date = new Date()): string {
+  const day = dayText(at, now);
+  return day === 'today' ? clockText(at) : `${day.replace(/^on /, '')} ${clockText(at)}`;
+}
+
 /** The newest full round that has ended. */
 export function lastFull(rounds: BoardRound[]): BoardRound | null {
   return rounds.find((r) => r.kind === 'full' && r.endedAt) ?? null;

@@ -17,7 +17,7 @@ use crate::api::{Failure, Res, assist_error, assist_failure, board_ai, bool_map,
 use crate::assistant::chat::{self as svc_chat, NewChat, SendOpts};
 use crate::assistant::errors::AssistError;
 use crate::assistant::{
-    drafts as svc_drafts, editor as svc_editor, engine, health as svc_health, round as svc_round,
+    drafts as svc_drafts, editor as svc_editor, engine, facts as svc_facts, health as svc_health, round as svc_round,
     settings as svc_settings,
 };
 
@@ -109,6 +109,10 @@ async fn assist_state(project_id: &str) -> Res<Map<String, Value>> {
                     "detail": message,
                 }),
             );
+        }
+        // left out while the chat can be asked: the two states of the window that say why it cannot
+        if let Some(blocked) = svc_facts::blocked(project_id).await? {
+            board_ai.insert("blocked".into(), blocked);
         }
     }
     let panel = svc_health::panel(&session, project_id).await?;

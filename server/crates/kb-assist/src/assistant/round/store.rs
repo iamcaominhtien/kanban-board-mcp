@@ -47,7 +47,7 @@ fn data_of(row: &ai_insight::Model) -> Map<String, Value> {
 }
 
 /// What a stored row is about: its ticket, or the member or question it names.
-fn subject_of(row: &ai_insight::Model) -> String {
+pub fn subject_of(row: &ai_insight::Model) -> String {
     if let Some(ticket) = row.ticket_id.as_deref().filter(|t| !t.is_empty()) {
         return ticket.to_string();
     }

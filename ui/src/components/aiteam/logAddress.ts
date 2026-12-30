@@ -63,7 +63,7 @@ export function syncLogAddress(projectId: string, state: LogState | null): void 
   }
 }
 
-export type Days = '' | 'today' | 'yesterday' | '7' | '30' | 'one';
+export type Days = '' | 'today' | 'yesterday' | '7' | '30' | 'one' | 'range';
 
 export const DAYS: [Days, string][] = [
   ['', 'All days'],
@@ -99,7 +99,21 @@ export function daysOf(filters: LogFilters, now = new Date()): Days {
     const range = rangeOf(days, '', now);
     if (range.since === filters.since && range.until === filters.until) return days;
   }
-  return 'one';
+  const one = rangeOf('one', dayValue(filters.since), now);
+  return one.since === filters.since && one.until === filters.until ? 'one' : 'range';
+}
+
+/** A range no choice of days gives, in words: an address can ask for any two moments. */
+export function rangeWords({ since, until }: LogFilters): string {
+  const words = (iso: string) => {
+    const at = new Date(iso);
+    const day = `${at.getDate()} ${at.toLocaleDateString('en-GB', { month: 'long' })}`;
+    const clock = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return clock === '00:00' ? day : `${day}, ${clock}`;
+  };
+  if (since && until) return `${words(since)} to ${words(until)}`;
+  if (since) return `Since ${words(since)}`;
+  return until ? `Before ${words(until)}` : '';
 }
 
 /** The day of an instant for a date field (`2026-10-13`), in the person's clock. */
