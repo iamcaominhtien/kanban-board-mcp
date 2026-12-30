@@ -3,7 +3,8 @@
  * "Other displays" is its `displays` of the `home` preference: `main` leaves the painting on the others, `all` shows
  * Home on each. B20 replaces that row.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DesktopQuestion } from '../desktop/DesktopQuestion';
 import { useDesktopView } from '../desktop/useDesktop';
 import { WORDS, type DesktopView } from '../desktop/view';
@@ -13,14 +14,21 @@ import { Choice, Row, Switch } from './controls';
 export function ComputerRows({ onFail }: { onFail: () => void }) {
   const view = useDesktopView();
   const [asking, setAsking] = useState(false);
+  /** The control the question was opened from, which gets the focus back. */
+  const opener = useRef<HTMLElement | null>(null);
   // where the system cannot do it there is nothing, not even a greyed row
   if (!view?.supported) return null;
   const set = (change: Partial<DesktopView>) => {
     window.electronAPI?.homeDesktop?.set(change).catch(onFail);
   };
   const turn = (on: boolean) => {
-    if (on && !view.introduced) setAsking(true);
-    else set({ on });
+    if (!on || view.introduced) return set({ on });
+    opener.current = document.activeElement as HTMLElement | null;
+    return setAsking(true);
+  };
+  const answered = () => {
+    setAsking(false);
+    opener.current?.focus();
   };
   return (
     <>
@@ -54,16 +62,19 @@ export function ComputerRows({ onFail }: { onFail: () => void }) {
           onChoose={(displays) => set({ displays })}
         />
       </Row>
-      {asking && (
-        <DesktopQuestion
-          saved
-          onYes={() => {
-            setAsking(false);
-            set({ on: true });
-          }}
-          onNo={() => setAsking(false)}
-        />
-      )}
+      {/* outside the scaled screen, whose own button styles would hide the main button */}
+      {asking &&
+        createPortal(
+          <DesktopQuestion
+            saved
+            onYes={() => {
+              answered();
+              set({ on: true });
+            }}
+            onNo={answered}
+          />,
+          document.body,
+        )}
     </>
   );
 }

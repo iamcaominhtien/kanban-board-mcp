@@ -533,3 +533,77 @@ describe('what the tester found', () => {
     }
   });
 });
+
+describe('what the second round found', () => {
+  const desktop = (over: object = {}) => {
+    const view = { supported: true, on: false, displays: 'main', startWithComputer: false, introduced: false, ...over };
+    const api = {
+      get: vi.fn().mockResolvedValue(view),
+      set: vi.fn().mockResolvedValue({ ...view, on: true }),
+      onChange: vi.fn(() => () => {}),
+    };
+    window.electronAPI = { homeDesktop: api, platform: 'linux', getBackendPort: vi.fn() } as never;
+    return api;
+  };
+  afterEach(() => {
+    delete window.electronAPI;
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('asks its question outside the scaled screen and gives the focus back to the switch', async () => {
+    desktop();
+    await open();
+    await press('Settings, Home and lock screen');
+    const turn = screen.getByRole('switch', { name: 'Home on the desktop' });
+    turn.focus();
+    await press('Home on the desktop', 'switch');
+    expect(screen.getByRole('dialog', { name: 'Home on the desktop' }).closest('.desk')).toBeNull();
+    await press('Not now');
+    await wait(500);
+    expect(document.activeElement).toBe(turn);
+  });
+
+  it.each(['?home=1&desktop=main&again=1', '?home=1&desktop=painting'])(
+    'does not go back to the start project in the window %s',
+    async (search) => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(), startProject: 'p2', project: 'p1' }));
+      window.history.replaceState(null, '', search);
+      // no reading of the board, which would store its own project over the start one
+      api.get.mockImplementation(() => new Promise(() => {}));
+      await open();
+      expect(stored().project).toBe('p1');
+    },
+  );
+
+  it('keeps a Ticket that Claude returns empty picking its own', async () => {
+    const doing = (key: string): HomeTicket => ({ ...ticket(key, true), status: 'in-progress' });
+    data = snapshot({ columns: columns([doing('KAN-1'), doing('KAN-2')]) });
+    const at = (col: number) => ({ id: 'ticket', size: '2x1', col, row: 0 });
+    api.post.mockResolvedValue({
+      data: { note: 'Three.', places: [{ ...at(0), ticket: 'KAN-1' }, { ...at(2), ticket: 'KAN-2' }, at(4)] },
+    });
+    await open();
+    await chooseLayout('Side');
+    await wish('tickets');
+    await press('Keep');
+    expect(stored().own.side['16:10'].map((p: { auto?: number }) => p.auto)).toEqual([0, 1, 2]);
+  });
+
+  it('sends a wish typed before the account was looked at', async () => {
+    api.get.mockImplementation((path: string) =>
+      path === '/api/home/wish' ? new Promise(() => {}) : Promise.resolve({ status: 200, data, headers: {} }),
+    );
+    api.post.mockResolvedValue({ data: answer });
+    await open();
+    await press('Layouts');
+    const field = screen.getByLabelText('Or say what you want to see');
+    fireEvent.change(field, { target: { value: 'tokens' } });
+    expect(screen.getByRole('button', { name: 'Ask AI' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps the resting teams out of reach behind the settings', async () => {
+    await open();
+    await press('Settings, Home and lock screen');
+    expect(document.querySelector('[role="dialog"][aria-modal]')?.getAttribute('tabindex')).toBe('-1');
+  });
+});

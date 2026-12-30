@@ -661,3 +661,16 @@ test('a picture painted again after a rest has its style touched, or it would be
   await w.timers.pass(1000);
   assert.deepStrictEqual(contents.styles, []);
 });
+
+test('only the first window of a run is told to open on the start project', async () => {
+  const w = world();
+  await w.home.turnOn();
+  // another screen scale makes the window anew
+  w.screen.displays = [display(1, 0, 800, 600, 2)];
+  w.screen.emit('display-metrics-changed', {}, w.screen.displays[0], ['scaleFactor']);
+  await w.timers.pass(0);
+  assert.deepStrictEqual(w.windows.map((win) => win.query), [
+    { home: '1', desktop: 'main' },
+    { home: '1', desktop: 'main', again: '1' },
+  ]);
+});

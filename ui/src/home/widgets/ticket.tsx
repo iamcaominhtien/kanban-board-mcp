@@ -46,6 +46,12 @@ function chosen(props: WidgetProps): Listed | undefined {
   return all.find(({ ticket }) => ticket.key === props.ticket);
 }
 
+/** Why the widget shows no ticket; `''` is a place of a layout with none left to show. */
+function emptyWords(ticket: string | undefined): string {
+  if (ticket) return `${ticket} is not on the board here.`;
+  return ticket === '' ? 'No ticket in progress.' : 'No ticket is chosen.';
+}
+
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** The line under the title: what the team does now, or what stopped it. */
@@ -101,10 +107,7 @@ export function Ticket(props: WidgetProps) {
             </span>
           </>
         ) : (
-          <Empty
-            title="Ticket"
-            words={props.ticket ? `${props.ticket} is not on the board here.` : 'No ticket is chosen.'}
-          />
+          <Empty title="Ticket" words={emptyWords(props.ticket)} />
         )}
       </Frame>
       <AtTicket

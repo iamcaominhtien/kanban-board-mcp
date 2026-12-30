@@ -141,6 +141,8 @@ export default {
         data: wish,
       });
       same(String(refused.status()), '403', 'a foreign origin');
+      const framed = await p.request.post(`${s.server.base}/api/home/wish`, { headers: { origin: 'null' }, data: wish });
+      same(String(framed.status()), '403', 'a sandboxed frame, with no secret to tell it from the app');
     });
     await s.step('without a Claude account the field is off and says why', async () => {
       s.server.fake({ FAKE_CLAUDE_MODE: 'logged_out', FAKE_CLAUDE_ACCOUNTS: '0' });

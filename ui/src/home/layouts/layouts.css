@@ -291,7 +291,7 @@
   width: 100%;
 }
 /* while a proposal waits for its answer the header's buttons do nothing, and look it */
-.desk [inert] .dchip {
+.desk .is-proposed .dchip {
   cursor: default;
-  opacity: 0.6;
+  filter: opacity(0.55);
 }

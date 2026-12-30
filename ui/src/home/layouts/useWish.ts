@@ -45,10 +45,13 @@ function lineOf(error: unknown): WishLine {
   return { text: "Claude didn't answer. Nothing changed.", bad: true };
 }
 
+/** An empty Ticket is stored with no ticket at all, or with ''. */
+const sameTicket = (a: Place, b: Place) => (a.ticket || undefined) === (b.ticket || undefined);
+
 /** A Ticket Claude left as it was goes on picking its ticket itself. */
 function automatic(proposed: Place[], current: readonly Place[]): Place[] {
   return proposed.map((place) => {
-    const was = current.find((p) => p.auto !== undefined && p.id === place.id && p.ticket === place.ticket);
+    const was = current.find((p) => p.auto !== undefined && p.id === place.id && sameTicket(p, place));
     return was ? { ...place, ticket: undefined, auto: was.auto } : place;
   });
 }

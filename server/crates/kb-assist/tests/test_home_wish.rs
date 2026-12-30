@@ -163,8 +163,9 @@ async fn test_the_wish_routes_answer_a_layout_or_say_why_not() {
     for (origin, status) in [
         ("http://evil.example", 403),
         ("http://localhost.evil.example", 403),
-        ("null", 200),
-        ("file://", 200),
+        // a sandboxed frame of any website says `null`: taken only where the app's secret was checked first
+        ("null", 403),
+        ("file://", 403),
         ("http://localhost:5173", 200),
     ] {
         let headers = [("origin", origin), ("content-type", "text/plain")];

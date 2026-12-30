@@ -95,7 +95,7 @@ function WishForm({ off, wish }: { off: string | null | undefined; wish: ReturnT
           }}
         />
         {!off && (
-          <button type="submit" className="bt" aria-disabled={wish.asking} disabled={off === undefined}>
+          <button type="submit" className="bt" aria-disabled={wish.asking}>
             {wish.asking ? 'Asking…' : 'Ask AI'}
           </button>
         )}

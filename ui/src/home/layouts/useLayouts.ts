@@ -55,7 +55,7 @@ export function useLayouts(settings: HomeSettings) {
   useEffect(() => {
     if (!kept) return undefined;
     const changed = (e: StorageEvent) => {
-      if (e.key === SETTINGS_KEY) setKept(null);
+      if (e.key === SETTINGS_KEY || e.key === null) setKept(null);
     };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);

@@ -104,6 +104,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
         aria-modal="true"
         aria-label="Settings, Home & lock screen"
         onKeyDown={onKey}
+        // a click on its empty parts keeps the focus, and so its keys, in the panel
+        tabIndex={-1}
       >
         <div className="panel-head">
           <h2 className="panel-title">Settings, Home &amp; lock screen</h2>

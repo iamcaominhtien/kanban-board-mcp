@@ -4,6 +4,7 @@ use axum::Json;
 use axum::http::{HeaderMap, StatusCode, header};
 use kb_ai_run::{accounts, cli};
 use kb_base::Routes;
+use kb_base::api_secret;
 use kb_base::error::Body;
 use kb_base::origin::local_page;
 use serde::Deserialize;
@@ -49,9 +50,24 @@ async fn missing() -> Option<String> {
     (status["loggedIn"] == json!(false)).then(|| NO_ACCOUNT.to_string())
 }
 
+const FOREIGN: &str = "A wish can only be asked from this computer.";
+
+/// Whether a request may spend the person's plan, by its `Origin`; the app's CORS lets every origin through.
+///
+/// `null` and `file://` are what the desktop app's pages send, and also a sandboxed frame of any website: they pass
+/// only when `secret_checked`, that is when the server has an API secret, which the middleware has then asked of a
+/// `POST`. So a desktop app run with `KANBAN_NO_API_SECRET=1` offers no wish.
+fn from_here(headers: &HeaderMap, secret_checked: bool) -> bool {
+    match headers.get(header::ORIGIN).map(|value| value.to_str().unwrap_or_default()) {
+        Some("null" | "file://") => secret_checked,
+        origin => local_page(origin),
+    }
+}
+
 /// `GET /api/home/wish`: `{ready, message}`.
-async fn get_wish() -> Json<Value> {
-    let message = missing().await;
+async fn get_wish(headers: HeaderMap) -> Json<Value> {
+    let message =
+        if from_here(&headers, !api_secret::secret().is_empty()) { missing().await } else { Some(FOREIGN.to_string()) };
     Json(json!({"ready": message.is_none(), "message": message.unwrap_or_default()}))
 }
 
@@ -68,10 +84,8 @@ struct Wish {
 
 /// `POST /api/home/wish`: asks Claude once and answers `{places, note}`, a layout that fits the grid.
 async fn post_wish(headers: HeaderMap, Body(body): Body<Wish>) -> Res<(StatusCode, Json<Value>)> {
-    // every origin passes the app's CORS, and this route spends the person's plan
-    let origin = headers.get(header::ORIGIN).map(|value| value.to_str().unwrap_or_default());
-    if !local_page(origin) {
-        return Err(refusal(403, "foreign_origin", "A wish can only be asked from this computer."));
+    if !from_here(&headers, !api_secret::secret().is_empty()) {
+        return Err(refusal(403, "foreign_origin", FOREIGN));
     }
     let wish = body.wish.trim();
     if wish.is_empty() || wish.chars().count() > home_layout::WISH_MAX {
@@ -104,4 +118,21 @@ async fn post_wish(headers: HeaderMap, Body(body): Body<Wish>) -> Res<(StatusCod
     let proposal = home_layout::check(&answer.unwrap_or(Value::Null), &screen)
         .map_err(|words| refusal(422, "not_possible", &words))?;
     Ok((StatusCode::OK, Json(json!(proposal))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_of_a_file_asks_only_where_the_apps_secret_was_checked() {
+        let from = |origin: &'static str| HeaderMap::from_iter([(header::ORIGIN, origin.parse().expect("header"))]);
+        for origin in ["null", "file://"] {
+            assert!(from_here(&from(origin), true));
+            assert!(!from_here(&from(origin), false));
+        }
+        assert!(from_here(&from("http://127.0.0.1:8000"), false));
+        assert!(!from_here(&from("http://evil.example"), true));
+        assert!(from_here(&HeaderMap::new(), false));
+    }
 }

@@ -406,9 +406,15 @@ function useBoardFacts({ data, columns, box, off, days }: Facts) {
   return { older, nothing, hidden, period, otherWaits };
 }
 
+/** Whether this window is a later or a picture-only one of the desktop's: those keep the project now chosen. */
+const notTheStart = (search = window.location.search) => {
+  const asked = new URLSearchParams(search);
+  return asked.has('again') || asked.get('desktop') === 'painting';
+};
+
 /** The project Home shows when it opens, when one was chosen for that. */
 function useStartProject(settings: HomeSettings, change: (c: { project: string }) => void) {
-  const first = useRef(settings.startProject);
+  const first = useRef(notTheStart() ? undefined : settings.startProject);
   useEffect(() => {
     if (first.current) change({ project: first.current });
   }, [change]);
@@ -576,6 +582,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   // a proposal or the settings leave only their own panel to act on
   const held_back = layouts.proposal !== null || layouts.open === 'settings';
   const covered = outOfReach(mode !== 'closed' || held_back);
+  // while a proposal waits, the header's buttons look as dead as they are
+  const proposed = layouts.proposal === null ? undefined : 'is-proposed';
   const columns = useWanted(held.columns, settings.backlog !== false);
   const facts = useBoardFacts({ data, columns, box, off, days: settings.days });
   const { older, nothing, period, otherWaits } = facts;
@@ -606,7 +614,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
           />
         )}
         {mode !== 'arrange' && (
-          <div {...covered}>
+          <div className={proposed} {...covered}>
             <TopRow
               box={box}
               offered={offered}
@@ -706,7 +714,9 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
           </div>
         )}
         {board && !noProject && !empty && !desk.starting && data && mode !== 'arrange' && (
-          <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
+          <div {...outOfReach(held_back)}>
+            <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
+          </div>
         )}
         {layouts.open === 'layouts' && mode === 'closed' && (
           <Menu
