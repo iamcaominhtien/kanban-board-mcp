@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use kb_db::Session;
 use kb_db::entities::{ai_audit, ai_run};
-use kb_db::sea_orm::sea_query::{Expr, ExprTrait, SelectStatement};
+use kb_db::sea_orm::sea_query::{Expr, ExprTrait, Func, SelectStatement};
 use kb_db::sea_orm::{
     ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Select,
 };
@@ -118,7 +118,14 @@ pub async fn page(
     before_seq: Option<i64>,
     limit: u64,
 ) -> Result<(Vec<ai_audit::Model>, bool), DbErr> {
-    let mut stmt = of_project(project_id, filters);
+    // a page is read newest first along the index of `seq`, which stops at the page's end: with `project_id = ?` SQLite
+    // reads by the project's index and sorts the whole log. The index of the member or the run is still the better one
+    let mut stmt = if filters.member_id.is_none() && filters.run_id.is_none() {
+        let project = Expr::expr(Func::coalesce([Expr::col(ai_audit::Column::ProjectId), Expr::val("")]));
+        audit::filtered(ai_audit::Entity::find().filter(project.eq(project_id)), filters)
+    } else {
+        of_project(project_id, filters)
+    };
     if let Some(ending) = ending {
         stmt = stmt.filter(ended(ending));
     }
@@ -136,13 +143,10 @@ pub async fn page(
 /// # Errors
 ///
 /// When the database fails.
-pub async fn counts(
-    session: &Session,
-    project_id: &str,
-    filters: &Filters,
-    ending: Option<Ending>,
-) -> Result<Map<String, Value>, DbErr> {
-    let groups: Vec<(String, String, i64)> = of_project(project_id, filters)
+pub async fn counts(project_id: &str, filters: &Filters, ending: Option<Ending>) -> Result<Map<String, Value>, DbErr> {
+    // three reads, each on a connection of its own, so that a long log takes as long as the slowest and not all three
+    let (first, second, third) = (kb_db::session(), kb_db::session(), kb_db::session());
+    let groups = of_project(project_id, filters)
         .filter(ai_audit::Column::RevertedAt.is_null())
         .select_only()
         .column(ai_audit::Column::Action)
@@ -150,9 +154,11 @@ pub async fn counts(
         .column_as(Expr::col(ai_audit::Column::Id).count(), "n")
         .group_by(ai_audit::Column::Action)
         .group_by(ai_audit::Column::Result)
-        .into_tuple()
-        .all(session)
-        .await?;
+        .into_tuple::<(String, String, i64)>();
+    let undone = of_project(project_id, filters).filter(ended(Ending::Undone));
+    let working = of_project(project_id, filters).filter(ended(Ending::AtWork));
+    let (groups, undone, working) =
+        tokio::try_join!(groups.all(&first), counted(&second, undone), counted(&third, working))?;
     let mut by: HashMap<Ending, i64> = HashMap::new();
     for (action, result, n) in &groups {
         let key = if REFUSALS.contains(&result.as_str()) {
@@ -164,9 +170,7 @@ pub async fn counts(
         };
         *by.entry(key).or_default() += n;
     }
-    let undone = of_project(project_id, filters).filter(ended(Ending::Undone));
-    by.insert(Ending::Undone, counted(session, undone).await?);
-    let working = counted(session, of_project(project_id, filters).filter(ended(Ending::AtWork))).await?;
+    by.insert(Ending::Undone, undone);
     by.insert(Ending::AtWork, working);
     *by.entry(Ending::Done).or_default() -= working;
     let mut out = Map::new();

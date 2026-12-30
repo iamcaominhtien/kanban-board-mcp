@@ -60,11 +60,11 @@ async fn pages_and_counts_split_the_entries_by_how_they_ended() {
         let (rows, _) = audit_log::page(&session, &pid, &all, Some(ending), None, 10).await.expect("page");
         assert_eq!(seqs(&rows), [seq], "{}", ending.word());
         assert_eq!(audit_log::describe(&session, &rows).await.expect("describe")[0]["ending"], json!(ending.word()));
-        let counts = audit_log::counts(&session, &pid, &all, Some(ending)).await.expect("counts");
+        let counts = audit_log::counts(&pid, &all, Some(ending)).await.expect("counts");
         assert_eq!((counts["total"].clone(), counts[ending.word()].clone()), (json!(1), json!(1)));
     }
     assert_eq!(
-        Value::Object(audit_log::counts(&session, &pid, &all, None).await.expect("counts")),
+        Value::Object(audit_log::counts(&pid, &all, None).await.expect("counts")),
         json!({"total": 5, "done": 1, "refused": 1, "failed": 1, "undone": 1, "at_work": 1})
     );
     let ticket = Filters { target: Some("KAN-1".into()), ..Filters::default() };

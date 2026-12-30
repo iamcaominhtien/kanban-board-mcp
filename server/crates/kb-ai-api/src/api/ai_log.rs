@@ -86,8 +86,10 @@ async fn get_log(Path(project_id): Path<String>, Query(query): Query<LogQuery>) 
     let (filters, ending) = filters(&query)?;
     let limit = query.limit.unwrap_or(PAGE).clamp(1, PAGE_MAX);
     let before = query.before.filter(|b| *b > 0);
-    let (rows, more) = audit_log::page(&session, &project_id, &filters, ending, before, limit).await?;
-    let counts = audit_log::counts(&session, &project_id, &filters, ending).await?;
+    let ((rows, more), counts) = tokio::try_join!(
+        audit_log::page(&session, &project_id, &filters, ending, before, limit),
+        audit_log::counts(&project_id, &filters, ending),
+    )?;
     let next = if more { rows.last().map(|r| r.seq) } else { None };
     let entries = audit_log::describe(&session, &rows).await?;
     Ok(Json(json!({"entries": entries, "counts": counts, "next_before": next, "you": by()})))
