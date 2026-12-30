@@ -122,9 +122,11 @@ function world({ preferences = {}, displays = [display(1, 0)], failing = false, 
       const bridge = {
         on: { ...on, screen: (name) => (known.add(name), on.screen(name)) },
         screens: () => [...known],
+        raised: [],
         frames: [],
         listen: async () => `http://bridge/${bridges.length}`,
         setFrame: (key, image) => bridge.frames.push([key, image]),
+        raise: (pid) => bridge.raised.push(pid),
         close: () => log.push('close'),
       };
       bridges.push(bridge);
@@ -239,6 +241,15 @@ test('pictures of a screen go to the layer, and a click comes back to the page u
   w.bridges[0].on.tap('0,0,800,600', 10, 20);
   assert.deepStrictEqual(win.webContents.input.map((e) => e.type), ['mouseMove', 'mouseDown', 'mouseUp']);
   assert.deepStrictEqual([win.webContents.input[1].x, win.webContents.input[1].y], [10, 20]);
+});
+
+test('the layer is asked to bring the window of this process up, only while there is a layer', async () => {
+  const w = world();
+  w.home.raise();
+  await w.home.turnOn();
+  await ask(w);
+  w.home.raise();
+  assert.deepStrictEqual(w.bridges[0].raised, [process.pid]);
 });
 
 test('a Home nobody has seen for a while lets go of its caches, once, and keeps them when it is seen again', async () => {

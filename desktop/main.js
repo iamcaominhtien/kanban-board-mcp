@@ -387,7 +387,10 @@ const home = createHomeWindow({
   wire: (win) => wireHomeWindow?.(win),
   getMain: () => mainWindow,
   createMain: () => createWindow(),
-  send: (message) => sendToPage(message),
+  send: (message) => {
+    sendToPage(message);
+    desktopHome?.raise();
+  },
   hears: (sender) => Boolean(desktopHome?.owns(sender)),
 });
 ipcMain.on('home-action', (event, action) => home.ask(event, action));

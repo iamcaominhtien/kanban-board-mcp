@@ -676,6 +676,8 @@ function createDesktopHome(deps) {
     acknowledge,
     refreshOtherWallpaper,
     shutdown,
+    /** Has the layer bring the app's window up, which the app alone may not after a click the layer heard. */
+    raise: () => bridge?.raise(process.pid),
     /** The web contents of the windows behind the icons, which may ask for what Home asks for. */
     owns: (sender) => [...windows.values()].some(({ win }) => !win.isDestroyed() && sender === win.webContents),
     windows: () => [...windows.values()].map((entry) => entry.win),

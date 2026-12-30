@@ -7,6 +7,8 @@ const crypto = require('node:crypto');
 
 /** How long a question for the next picture waits before it is answered with the last one. */
 const WAIT_MS = 25_000;
+/** A layer that has not asked within this long is not told to bring a window up any more: that click is long ago. */
+const RAISE_MS = 5_000;
 /** A report of windows is short; more than this is not one. */
 const MAX_BODY = 64 * 1024;
 const SCREEN = /^-?\d+,-?\d+,\d+,\d+$/;
@@ -73,11 +75,18 @@ async function isOwnUser(socket) {
   return uidOfPeer(tables.join('\n'), socket) === process.getuid();
 }
 
-/** Answers a question for the next picture with the number of the one there is. */
-function answer(wait, number) {
-  clearTimeout(wait.timer);
-  wait.res.writeHead(200, { 'content-type': 'application/json' });
-  wait.res.end(JSON.stringify({ frame: number }));
+/** Whether a screen still has a window to bring up. */
+const isRaiseDue = (screen) => Boolean(screen.raise) && Date.now() - screen.raise.at < RAISE_MS;
+
+/**
+ * Answers a question for the next picture with the number of the one there is, and, once, with the process whose window
+ * the layer is to bring up.
+ */
+function answer(res, screen) {
+  const raise = isRaiseDue(screen) ? screen.raise.pid : undefined;
+  screen.raise = null;
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ frame: screen.number, raise }));
 }
 
 /** Sends the picture of a screen; 404 before its first one. */
@@ -110,22 +119,31 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
   function screenOf(key) {
     let screen = screens.get(key);
     if (!screen) {
-      screen = { number: 0, image: null, waiting: new Set() };
+      screen = { number: 0, image: null, raise: null, waiting: new Set() };
       screens.set(key, screen);
       on.screen(key);
     }
     return screen;
   }
 
+  /** Answers every question a screen has waiting. */
+  function wake(screen) {
+    for (const wait of screen.waiting) {
+      clearTimeout(wait.timer);
+      answer(wait.res, screen);
+    }
+    screen.waiting.clear();
+  }
+
   function next(res, screen, after) {
-    if (screen.number > after) {
-      answer({ res }, screen.number);
+    if (screen.number > after || isRaiseDue(screen)) {
+      answer(res, screen);
       return;
     }
-    const wait = { res, after };
+    const wait = { res };
     wait.timer = setTimeout(() => {
       screen.waiting.delete(wait);
-      answer(wait, screen.number);
+      answer(res, screen);
     }, waitMs);
     screen.waiting.add(wait);
     res.on('close', () => {
@@ -222,8 +240,17 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
       const screen = screenOf(key);
       screen.image = image;
       screen.number += 1;
-      for (const wait of screen.waiting) answer(wait, screen.number);
-      screen.waiting.clear();
+      wake(screen);
+    },
+    /**
+     * Asks every screen's layer to bring up the window of the process `pid`: under Wayland an app may not raise its own
+     * window after a click that another program heard.
+     */
+    raise(pid) {
+      for (const screen of screens.values()) {
+        screen.raise = { pid, at: Date.now() };
+        wake(screen);
+      }
     },
     /** The keys of the screens that asked for pictures. */
     screens: () => [...screens.keys()],
