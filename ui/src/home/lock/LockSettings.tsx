@@ -82,19 +82,26 @@ function useSave({ settings, change, line: first }: LockSettingsProps) {
   const unsaved = useRef<LockPrefs>({});
   const save = (part: LockPrefs) => {
     const before = settings.lock;
-    // with what failed before, so that no choice is lost
-    const all = { ...unsaved.current, ...part };
-    if (change({ lock: { ...loadSettings().lock, ...all } })) {
+    if (change({ lock: { ...loadSettings().lock, ...part } })) {
+      // a choice that failed is applied only when "Try again" asks for it, never with a later one
       unsaved.current = {};
       return setLine(null);
     }
     change({ lock: before });
-    unsaved.current = all;
+    // every failed choice is kept for "Try again", so that none is lost
+    unsaved.current = { ...unsaved.current, ...part };
     return setLine('failed');
   };
-  const [sayChanged] = useState(() => () => setLine('changed'));
+  const [sayChanged] = useState(() => () => {
+    unsaved.current = {};
+    setLine('changed');
+  });
   useChanged(settings.lock, sayChanged);
-  return { line, save, retry: () => save({}), close: () => setLine(null) };
+  const close = () => {
+    unsaved.current = {};
+    setLine(null);
+  };
+  return { line, save, retry: () => save(unsaved.current), close };
 }
 
 interface NoteProps {

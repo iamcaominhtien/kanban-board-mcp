@@ -133,7 +133,8 @@ function Column(props: ColumnProps) {
   const at = columnAt(box, index);
   // an upright window has two rows of columns, so the side follows the place and not the column's number
   const tipLeft = at.x + CELL * 2 + GAP + TIP_REACH > box.width;
-  const shown = fill(cards, floor - at.cards, column.status, stay);
+  // a locked board is a picture: no card is kept whole for having just moved, so the upper ones stay whole
+  const shown = fill(cards, floor - at.cards, column.status, locked ? undefined : stay);
   const count = state === 'ready' ? countOf(column.total, shown.length) : '';
   let y = at.cards;
   return (

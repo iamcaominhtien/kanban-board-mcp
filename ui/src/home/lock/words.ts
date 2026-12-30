@@ -52,6 +52,7 @@ function howOf(t: HomeTicket, card: CardView, now: number): string {
   if (t.why === 'waits') return 'Waits for your answer';
   if (t.why === 'review') return 'Asks for your review';
   if (card.total) return stepLine(card, now);
+  if (t.why === 'running') return 'Working';
   return capital(when(t, now));
 }
 

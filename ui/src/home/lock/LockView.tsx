@@ -32,7 +32,7 @@ const CLOCKS = {
 
 const NO_REVIEWS: ReadonlySet<string> = new Set();
 
-/** How much higher the cards end than on Home: the widgets, and a character above its question, stand higher here. */
+/** How much higher the cards end under a question, whose character stands above it, or under two rows. */
 const FACE_ROOM = 40;
 
 export interface LockViewProps {
@@ -115,7 +115,7 @@ function LockBoard({ box, data, now, asks, rows, hidden, backlog }: LockBoardPro
     <Layer name="lock-board" style={{ left: dx }}>
       <Board
         locked
-        box={{ ...box, head: headOf(box, asks), height: box.height - FACE_ROOM }}
+        box={{ ...box, head: headOf(box, asks), height: box.height - (asks || rows > 1 ? FACE_ROOM : 0) }}
         columns={columns}
         reviews={reviews}
         rows={rows}
@@ -135,6 +135,12 @@ function LockBoard({ box, data, now, asks, rows, hidden, backlog }: LockBoardPro
 function emptyWords(days: HomeSnapshot['days'], older: number | null): string {
   if (days === 'all' || older === 0) return 'This project has no tickets.';
   return days === 1 ? 'Nothing changed today' : `Nothing changed in ${days} days`;
+}
+
+/** Whether the counts have something to say: a question of any asker, or something to review or overdue. */
+function somethingWaits(data: HomeSnapshot): boolean {
+  const open = (data.questions ?? []).some((q) => q.state === 'open');
+  return open || data.reviews.length > 0 || Boolean(data.overdue?.length);
 }
 
 /** What stands on the painting when there is no board to show; `''` when there is one, or somebody asks. */
@@ -186,7 +192,7 @@ export function LockView(props: LockViewProps) {
   // the preview calls nobody, and its counts still have who waits
   const waiters = data?.project && !preview ? waitersOf(data, seen, now) : [];
   const asks = waiters.length > 0;
-  const note = noteOf(data, state, asks, props.older ?? null);
+  const note = noteOf(data, state, asks || (data !== null && somethingWaits(data)), props.older ?? null);
   // a saved picture is drawn unscaled and scaled as a picture
   const style = saved || preview ? { ...deskStyle(box), zoom: 1 } : deskStyle(box);
   const Root = preview ? 'div' : 'main';

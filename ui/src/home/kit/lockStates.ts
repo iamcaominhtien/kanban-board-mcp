@@ -232,7 +232,14 @@ export const LOCK_PAGES: Readonly<Record<string, LockPageState>> = {
   loading: { data: () => null, state: 'loading' },
   failed: { data: () => null, state: 'failed' },
   empty: {
-    data: (s) => ({ ...counted(s), days: 'all', columns: s.columns.map((c) => ({ ...c, total: 0, tickets: [] })) }),
+    data: (s) => ({
+      ...counted(s),
+      days: 'all',
+      questions: [],
+      reviews: [],
+      overdue: [],
+      columns: s.columns.map((c) => ({ ...c, total: 0, tickets: [] })),
+    }),
   },
   long: {
     data: (s) => retitled(counted(s), (t) => (t.key === 'KAN-145' ? LONG_TITLE : t.title)),

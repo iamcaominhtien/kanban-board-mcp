@@ -185,7 +185,7 @@ describe('a window that is upright', () => {
     const tops = [...page.querySelectorAll<HTMLElement>('.lock-tiles .place')].map((el) => parseFloat(el.style.top));
     const done = [...page.querySelectorAll<HTMLElement>('section[aria-label="done"] .tk')];
     const lowest = Math.max(
-      ...done.map((el) => parseFloat(el.style.top) + (el.className.includes('tk-half') ? 63 : 140)),
+      ...done.map((el) => parseFloat(el.style.top) + (el.className.includes('tk-whole') ? 140 : 63)),
     );
     expect(new Set(tops).size).toBe(2);
     expect(lowest).toBeLessThanOrEqual(Math.min(...tops));
@@ -312,5 +312,57 @@ describe('the settings of the lock screen', () => {
     expect(view.querySelector<HTMLElement>('.lock-mini .clock-probe, .lock-mini .lock-time')?.className).toContain(
       'is-upright',
     );
+  });
+});
+
+describe('what the second round found', () => {
+  const running = (key: string) => ticket(key, { status: 'in-progress', why: 'running' });
+  const halves = (page: HTMLElement) =>
+    [...page.querySelectorAll('section[aria-label="in-progress"] .tk')].map((el) => !el.classList.contains('tk-whole'));
+
+  it('keeps the upper running cards whole while nobody asks', () => {
+    const data = board([running('KAN-1'), running('KAN-2'), running('KAN-3')]);
+    expect(halves(show({ data }))).toEqual([false, false, true]);
+  });
+
+  it('draws the last of three as a half card under a question', () => {
+    const data = board([running('KAN-1'), running('KAN-2'), running('KAN-3')], { questions: [question()] });
+    expect(halves(show({ data }))).toEqual([false, false, true]);
+  });
+
+  it('gives a half card of a run a second line also with titles hidden', () => {
+    const tickets = [running('KAN-1'), running('KAN-2'), { ...running('KAN-3'), updatedAt: null }];
+    const data = board(tickets, { questions: [question()] });
+    const page = show({ data, prefs: { show: 'board', titles: 'hidden' } });
+    expect(
+      page.querySelector('section[aria-label="in-progress"] .tk:not(.tk-whole):not(.col-head) .ts')?.textContent,
+    ).toBe('Working');
+  });
+
+  it('shows what the board itself asks in a period in which nothing changed', () => {
+    const data = board([], { questions: [question({ ticketId: null, asker: { kind: 'board' } })] });
+    expect(show({ data }).textContent).toContain('1 to answer');
+  });
+
+  it('does not apply a choice that failed with a later one', () => {
+    let works = false;
+    const change = vi.fn(() => works);
+    render(
+      <LockSettings
+        box={boxOf(1600, 1000)}
+        settings={{ version: 1, project: null, days: 7, movement: 'full', lock: { titles: 'hidden' } }}
+        change={change}
+        snapshot={board([ticket('KAN-1')])}
+        now={NOW.getTime()}
+        off={false}
+        onDone={() => undefined}
+      />,
+    );
+    const press = (name: string) =>
+      fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === name) as Element);
+    press('Shown');
+    works = true;
+    press('Numbers');
+    expect(change).toHaveBeenLastCalledWith({ lock: { show: 'numbers' } });
   });
 });
