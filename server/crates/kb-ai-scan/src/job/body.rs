@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kb_ai::store;
+use kb_ai::{ops, store};
 use kb_ai_work::project_env;
 use kb_base::pyjson;
 use kb_db::entities::ai_repo_scan;
@@ -26,6 +26,7 @@ pub(super) struct Args {
     pub keep: Vec<String>,
     pub env_path: Vec<String>,
     pub only: Option<Vec<String>>,
+    pub save: bool,
     pub previous: Value,
 }
 
@@ -58,6 +59,13 @@ pub(super) async fn run_job(job: Arc<Job>, args: Args, cancel: Arc<Cancel>) {
     };
     let result = job_body(&job, &args, &cancel).await;
     timer.abort();
+    // before the job is said to be over, so that who sees it end reads what was saved
+    if args.save && job.doc_get("mode").as_str() == Some("try") {
+        if let Err(e) = keep_working(&job, &args).await {
+            tracing::warn!("repo scan job {}: saving the commands failed: {e}", job.scan_id);
+            job.line(&format!("The commands that work were not saved: {e}"));
+        }
+    }
     let mut cancelled = false;
     match result {
         Ok(()) => job.finish("done", None),
@@ -351,6 +359,42 @@ async fn job_body(job: &Arc<Job>, args: &Args, cancel: &Arc<Cancel>) -> Result<(
         }
     }
     job.save(true).await
+}
+
+/// Saves as the project's own what the person ran and saw working, with the folders it ran with: the page may be left
+/// before "Save these commands" is seen.
+async fn keep_working(job: &Job, args: &Args) -> Result<(), Error> {
+    let ran = |name: &str| name == "prepare" || args.only.as_ref().is_none_or(|only| only.iter().any(|o| o == name));
+    let works = |name: &str| {
+        let (command, trial) = (command_of(&args.commands, name), job.trial_get(name));
+        let as_typed = trial.get("command").and_then(Value::as_str) == Some(command.as_str());
+        let worked = trial.get("status").and_then(Value::as_str) == Some("works");
+        (ran(name) && as_typed && worked && !command.is_empty()).then_some(command)
+    };
+    let checks: Map<String, Value> = COMMANDS
+        .into_iter()
+        .filter(|name| *name != "prepare")
+        .filter_map(|name| works(name).map(|command| (name.to_string(), json!(command))))
+        .collect();
+    let prepare = works("prepare");
+    if checks.is_empty() && prepare.is_none() {
+        return Ok(());
+    }
+    let mut patch = Map::new();
+    patch.insert("commands".into(), Value::Object(checks));
+    if let Some(prepare) = prepare {
+        patch.insert("worktrees".into(), json!({"prepare": prepare}));
+    }
+    if !args.env_path.is_empty() {
+        patch.insert("env_path".into(), json!(args.env_path));
+    }
+    let session = kb_db::database::session();
+    let read = store::get_settings(&session, &args.project_id).await?;
+    let mut settings = read.clone();
+    ops::update(&mut settings, &patch);
+    kb_db::save_model(&session, &read, settings).await?;
+    session.commit().await?;
+    Ok(())
 }
 
 /// `str(value)` of a command (a text already).

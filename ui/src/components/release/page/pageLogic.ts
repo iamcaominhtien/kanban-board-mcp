@@ -46,11 +46,12 @@ export const isAside = (t: ReleaseTicket) => t.state === 'set_aside' && !t.accep
 export const isHeld = (t: ReleaseTicket, release: Release) =>
   release.state === 'running' && (accepted(t) || t.state === 'checking') && !t.working && t.reason?.code === 'refused';
 
-/** "Monday" within the last six days, else "24 Dec". */
+/** "today", "Monday" within the last six days, else "24 Dec". */
 function shownDay(iso: string, now: number): string {
   const at = new Date(iso);
   const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
   const days = Math.round((midnight(now) - midnight(at.getTime())) / DAY_MS);
+  if (days <= 0) return 'today';
   if (days < 7) return at.toLocaleDateString('en-US', { weekday: 'long' });
   return `${at.getDate()} ${at.toLocaleDateString('en-US', { month: 'short' })}`;
 }

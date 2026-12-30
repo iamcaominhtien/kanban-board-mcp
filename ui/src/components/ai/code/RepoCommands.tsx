@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { aiScanApi, useLatestScan } from '../../../api/aiScan';
 import { useAiTeams, useRunnerInfo } from '../../../api/ai';
-import { usePatchProjectOps, useProjectOps } from '../../../api/aiProjectOps';
+import { opsKeys, usePatchProjectOps, useProjectOps } from '../../../api/aiProjectOps';
 import { agoWords } from '../../../utils/accountList';
 import { extractError } from '../../../api/extractError';
 import type { CommandName, EnvFolder, Scan, TrialRun } from '../../../types/aiPacks';
@@ -100,6 +101,13 @@ export function RepoCommands({ projectId }: { projectId: string }) {
   const texts = typed ?? saved;
   const env = envEdit ?? savedEnv;
   const dirty = (typed != null && !same(typed, saved)) || (envEdit != null && !sameEnv(envEdit, savedEnv));
+
+  // a run saves what works, so the settings are read again once it is over
+  const ran = job?.mode === 'try' && !running ? job.endedAt : null;
+  const client = useQueryClient();
+  useEffect(() => {
+    if (ran) void client.invalidateQueries({ queryKey: opsKeys.project(projectId) });
+  }, [ran, projectId, client]);
 
   // The boxes take what the AI proposes, only when it arrives while this page watches the job: the server keeps the
   // proposal of the last job until the next one writes its own, so the first sight of a job is its baseline
@@ -225,8 +233,9 @@ export function RepoCommands({ projectId }: { projectId: string }) {
     );
   };
 
+  // a command that works is kept: the page may be left before "Save these commands" is seen
   const runCommands = (only?: CommandName[]) =>
-    go((s) => aiScanApi.startTry(s.id, { commands: texts, envPath: envPaths, only }));
+    go((s) => aiScanApi.startTry(s.id, { commands: texts, envPath: envPaths, only, save: true }));
   const stop = () =>
     scan &&
     void aiScanApi
@@ -406,7 +415,7 @@ export function RepoCommands({ projectId }: { projectId: string }) {
           </button>
           <span className="ai-hint" style={{ flex: 1 }}>
             {dirty
-              ? 'A failing command can still be saved: it is yours to keep.'
+              ? 'A command that works is saved when you run it. A failing one you can still save.'
               : 'Saved for this project. Nothing else changes.'}
           </span>
           <button

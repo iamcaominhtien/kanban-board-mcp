@@ -263,14 +263,25 @@ fn said(text: &str) -> String {
     let telling = ["remote:", "error:", "fatal:", "gh:"];
     // ssh writes `ERROR:`, git `error:`
     let begins = |line: &str, head: &str| line.get(..head.len()).is_some_and(|start| start.eq_ignore_ascii_case(head));
+    // without a line that tells, the message is all of it: its last line alone reads as a cut piece
     let line = telling
         .iter()
         .find_map(|head| lines.iter().find(|line| begins(line, head)))
-        .or_else(|| lines.last())
-        .copied()
-        .unwrap_or_default();
-    let line = kb_base::secrets::redact(line);
+        .map_or_else(|| lines.join(" "), ToString::to_string);
+    let line = kb_base::secrets::redact(&line);
     LOGIN.replace_all(&line, "://••••@").chars().take(300).collect()
+}
+
+/// What gh said, in plain words for the two things a person can set right.
+fn gh_said(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("known github host") {
+        "origin is not on GitHub, so no pull request can be opened from here.".into()
+    } else if lower.contains("gh auth login") {
+        "gh is not signed in to GitHub on this computer.".into()
+    } else {
+        said(text)
+    }
 }
 
 /// Pushes the commit `head` to the release branch and opens its pull request, unless the one of an earlier Go is
@@ -278,7 +289,10 @@ fn said(text: &str) -> String {
 async fn hand_over(session: &Session, release: &release::Model, head: &str) -> Result<Outcome, Error> {
     let repo = super::repo_of_release(session, release).await?;
     let branch = &release.branch;
-    let failed = |kind: &str, text: &str| Err(Failed { kind: kind.into(), detail: said(text) });
+    let failed = |kind: &str, text: &str| {
+        let detail = if kind == "pr_failed" { gh_said(text) } else { said(text) };
+        Err(Failed { kind: kind.into(), detail })
+    };
     let spec = format!("{head}:refs/heads/{branch}");
     match git_with(&repo, &["push", "origin", &spec], PUSH_TIMEOUT_S, false).await {
         Ok(out) if out.returncode == 0 => {}
@@ -421,5 +435,17 @@ mod tests {
             said("gh: could not create pull request: HTTP 502\n"),
             "gh: could not create pull request: HTTP 502"
         );
+        // a message of more than one line is not cut to its last one
+        assert_eq!(said("no such thing here.\nTry another.\n"), "no such thing here. Try another.");
+    }
+
+    #[test]
+    fn what_gh_said_about_the_two_things_a_person_can_set_right_is_said_plainly() {
+        let elsewhere = "none of the git remotes configured for this repository point to a known GitHub host. To tell \
+                         gh about a new GitHub host, please use `gh auth login`";
+        assert_eq!(gh_said(elsewhere), "origin is not on GitHub, so no pull request can be opened from here.");
+        let signed_out = "To get started with GitHub CLI, please run:  gh auth login";
+        assert_eq!(gh_said(signed_out), "gh is not signed in to GitHub on this computer.");
+        assert_eq!(gh_said("gh: HTTP 502"), "gh: HTTP 502");
     }
 }
