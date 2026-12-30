@@ -70,6 +70,8 @@ function useWalkOff(ticket: string | null, hidden: boolean, wasPutOff: WasPutOff
         : 'translateX(var(--run-x))';
       queueMicrotask(() => {
         if (el.isConnected || hiddenNow.current || !desk.isConnected) return;
+        // without the move it came with: that would start over and carry the copy off the screen
+        ghost.classList.remove('in-run', 'in-pop');
         ghost.setAttribute('aria-hidden', 'true');
         ghost.setAttribute('inert', '');
         desk.appendChild(ghost);

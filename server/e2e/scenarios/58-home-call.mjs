@@ -72,6 +72,15 @@ export default {
     };
     /** A picture of a call waits for its card to stand still and its caller to be drawn. */
     const shot = async (name) => {
+      // what pops in has landed; the loops of the characters go on
+      await p.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => a.effect.getTiming().iterations !== Infinity)
+            .map((a) => a.finished.catch(() => {})),
+        ),
+      );
       if (await card.count()) {
         await p.locator('section.call-ask:not([aria-busy])').waitFor();
         await p.locator('figure.call-caller img').first().waitFor();
@@ -134,6 +143,13 @@ export default {
       await ask('ALP-1', 'Keep the old name of the setting?', 'Keep it', 'Rename now');
       await asks('Keep the old name of the setting?');
       await press('Later, remind me in 10 min');
+      // it goes back to its card from where it stands, not from off the screen
+      const way = await p.waitForFunction(() => {
+        const moves = document.querySelector('.call-caller[inert]')?.getAnimations();
+        return moves?.length && moves.map((a) => `${a.animationName ?? ''} ${a.effect.getKeyframes().at(-1).transform}`);
+      });
+      const moves = await way.jsonValue();
+      if (moves.length !== 1 || !moves[0].includes('scale(0.45)')) throw new Error(`it left as ${moves}`);
       await p.getByText('1 waits for later', { exact: true }).waitFor();
       await p.getByRole('button', { name: /^ALP-1, .*Waits for later/ }).waitFor();
       await nothingBlocks();
@@ -160,6 +176,8 @@ export default {
       await all.click({ timeout: 20000 });
       const list = p.getByRole('dialog', { name: 'Take all suggestions' });
       await list.getByText('These three answers go out').waitFor();
+      // the list stands alone, as the design has it
+      if (await p.locator('section.call-ask').isVisible()) throw new Error('the card shows behind the list');
       await shot('take-all');
       await list.getByRole('button', { name: 'Send all 3' }).click();
       const lines = p.locator('.call-toast').filter({ has: p.getByRole('button', { name: 'Undo' }) });

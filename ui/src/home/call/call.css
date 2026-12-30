@@ -300,6 +300,10 @@
   inset: var(--space-0);
   z-index: var(--layer-shade);
 }
+/* a list stands alone: what it was opened from waits out of sight, and takes the focus back when it closes */
+.desk:has(.call-veil) :is(.call-ask, .call-waiter, .call-more, .call-take) {
+  visibility: hidden;
+}
 .desk .call-panel {
   position: absolute;
   /* the lists are `<dialog>`s: nothing of the browser's own box */
