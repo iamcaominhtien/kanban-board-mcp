@@ -90,7 +90,7 @@ function TicketField({ value, onSearch, off }: TicketProps) {
   };
   return (
     <label className="lg-label lg-row">
-      Ticket
+      {'Ticket'}
       <input
         className="lg-field lg-key"
         placeholder="Type a key"
@@ -232,7 +232,7 @@ function byDay(entries: LogEntry[]): [string, LogEntry[]][] {
   for (const entry of entries) {
     const name = dayName(entry.createdAt);
     const last = days[days.length - 1];
-    if (last && last[0] === name) last[1].push(entry);
+    if (last?.[0] === name) last[1].push(entry);
     else days.push([name, [entry]]);
   }
   return days;
@@ -336,13 +336,28 @@ function DayList({ entries, you, open, onOpen, card }: DaysProps) {
   ));
 }
 
+/** How many of `latest` came after the newest of the first page shown; none before there is one. */
+function waitingFor(first: { entries: LogEntry[] } | undefined, latest: LogEntry[] = []): number {
+  if (!first) return 0;
+  const top = first.entries[0]?.seq ?? 0;
+  return latest.filter((e) => e.seq > top).length;
+}
+
+/** `id` when the entries loaded do not hold it, `null` while none are loaded. */
+function notAmong(id: string | null, loaded: LogEntry[] | undefined): string | null {
+  if (!id || !loaded || loaded.some((e) => e.id === id)) return null;
+  return id;
+}
+
 /** What the tab showed when a run was opened from it, so that coming back finds it again. */
 const leftForARun = new Map<string, ReturnType<typeof readLogState>>();
 
 /** The tab: filters, the days, their entries and what the log does not hold. */
 export function LogTab({ projectId, onOpenTicket }: Props) {
   const [start] = useState(() => leftForARun.get(projectId) ?? readLogState(window.location.search));
-  useEffect(() => void leftForARun.delete(projectId), [projectId]);
+  useEffect(() => {
+    leftForARun.delete(projectId);
+  }, [projectId]);
   const [filters, setFilters] = useState<LogFilters>(start.filters);
   const [open, setOpen] = useState<string | null>(start.entry);
   useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
@@ -357,13 +372,12 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     ending: ends.get(e.id) ?? e.ending,
   }));
   const you = pages.data?.pages[0]?.you ?? '';
-  const top = pages.data?.pages[0]?.entries[0]?.seq ?? 0;
-  const waiting = pages.data ? (head.data?.entries ?? []).filter((e) => e.seq > top).length : 0;
+  const waiting = waitingFor(pages.data?.pages[0], head.data?.entries);
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
   const [said, setSaid] = useState<Record<string, Said>>({});
   // an entry asked for by its address may be older than the pages loaded
-  const elsewhere = open && pages.data && !entries.some((e) => e.id === open) ? open : null;
+  const elsewhere = notAmong(open, pages.data && entries);
   const reload = () => {
     void pages.refetch();
     void head.refetch();

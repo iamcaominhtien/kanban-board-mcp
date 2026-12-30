@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LogEntry } from '../../api/aiLog';
-import { gap, sentenceOf } from './logWords';
+import { fieldWords, gap, sentenceOf } from './logWords';
 
 const entry = (action: string, patch: Partial<LogEntry> = {}): LogEntry => ({
   id: 'aud_1',
@@ -102,5 +102,13 @@ describe('the sentences of the log', () => {
 
   it('says "Somebody" for an unnamed person when a named one reads', () => {
     expect(sentenceOf(entry('team_paused'), 'Lan').who).toBe('Somebody');
+  });
+});
+
+describe('fieldWords', () => {
+  it('shows what is in a value of another kind, not the word object', () => {
+    expect(fieldWords(3)).toBe('3');
+    expect(fieldWords(false)).toBe('false');
+    expect(fieldWords({ done: 1 })).toBe('{"done":1}');
   });
 });

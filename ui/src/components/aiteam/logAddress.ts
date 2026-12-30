@@ -10,7 +10,7 @@ export interface LogState {
 }
 
 const NAMES = ['member', 'action', 'result', 'since', 'until', 'entry', 'log_ticket'] as const;
-const ENDINGS: readonly string[] = ['done', 'refused', 'failed', 'undone', 'at_work'];
+const ENDINGS: ReadonlySet<string> = new Set(['done', 'refused', 'failed', 'undone', 'at_work']);
 
 /** The filters and the open entry of an address; what is not valid is left out. */
 export function readLogState(search: string): LogState {
@@ -25,7 +25,7 @@ export function readLogState(search: string): LogState {
     filters: {
       member: get('member'),
       action: get('action'),
-      result: result && ENDINGS.includes(result) ? (result as Ending) : undefined,
+      result: result && ENDINGS.has(result) ? (result as Ending) : undefined,
       ticket: get('log_ticket'),
       since: date('since'),
       until: date('until'),

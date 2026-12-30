@@ -27,7 +27,8 @@ const BOARD = 'The board';
 export function fieldWords(value: unknown): string {
   if (value === null || value === undefined || value === '') return 'None';
   if (Array.isArray(value)) return value.map(fieldWords).join(', ');
-  if (typeof value !== 'string') return String(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value !== 'string') return JSON.stringify(value);
   const known: Record<string, string> = {
     todo: 'To do',
     'in-progress': 'In progress',
