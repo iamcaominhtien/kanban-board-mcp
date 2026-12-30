@@ -25,7 +25,6 @@ export function DesktopSettings({ view: forced }: Props) {
       await window.electronAPI?.homeDesktop?.set(change);
     } finally {
       setBusy(false);
-      setAsking(false);
     }
   };
   const turn = (on: boolean) => {
@@ -54,7 +53,14 @@ export function DesktopSettings({ view: forced }: Props) {
         </SettingRow>
       )}
       {asking && (
-        <DesktopQuestion saved busy={busy} onYes={() => void set({ on: true })} onNo={() => setAsking(false)} />
+        <DesktopQuestion
+          saved
+          onYes={() => {
+            setAsking(false);
+            void set({ on: true });
+          }}
+          onNo={() => setAsking(false)}
+        />
       )}
     </SettingsCard>
   );

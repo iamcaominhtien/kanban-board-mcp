@@ -108,6 +108,8 @@ function createDesktopHome(deps) {
   let signals = null;
   let askTimer = null;
   let activityTimer = null;
+  // whether this copy took Home up: a second start quits at once, and must not undo the first one's
+  let mine = false;
   // steps that change the wallpaper run one after another
   let queue = Promise.resolve();
   const windows = new Map();
@@ -509,6 +511,7 @@ function createDesktopHome(deps) {
   function start() {
     queue = queue.then(async () => {
       if (!supported() || status !== 'off') return;
+      mine = true;
       if (!active()) {
         if (hasSaved()) await detach();
         return;
@@ -530,6 +533,7 @@ function createDesktopHome(deps) {
         changed();
         return;
       }
+      mine = true;
       const first = deps.read().homeIntroduced !== true;
       const on = prefs.homeChange(deps.read(), { on: true, startWithComputer: true });
       if (deps.save({ ...on, homeIntroduced: true }) === false) {
@@ -611,7 +615,7 @@ function createDesktopHome(deps) {
 
   /** At quit, without waiting: the wallpaper goes back before the process ends. Home stays on for the next start. */
   function shutdown() {
-    if (!supported()) return;
+    if (!supported() || !mine) return;
     tearDown();
     status = 'off';
     disarm();

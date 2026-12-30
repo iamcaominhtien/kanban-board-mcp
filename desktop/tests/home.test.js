@@ -363,6 +363,16 @@ test('at quit the wallpaper goes back at once, and Home stays on for the next st
   assert.strictEqual(w.tray, null);
 });
 
+test('a second start that quits at once leaves the first copy\'s Home where it is', async () => {
+  // what the second copy reads: the first one's words, from the file both write
+  const preferences = { home: { on: true }, homeIntroduced: true, homeKde: { saved: [{ id: 1, plugin: 'org.kde.image' }] } };
+  const second = world({ preferences, claimed: true });
+  second.home.shutdown();
+  await second.home.turnOn();
+  second.home.shutdown();
+  assert.ok(!second.log.some((line) => line.startsWith('detach')), second.log.join(', '));
+});
+
 test('Settings changes "Start with the computer" alone and reads another wallpaper app', async () => {
   const w = world();
   await w.home.turnOn();

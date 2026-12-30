@@ -50,33 +50,36 @@ export const LEAVE_MS = 180;
 interface Props {
   kind?: Question;
   saved: boolean;
-  /** The work that follows "Turn on" is going on: the button says so. */
-  busy?: boolean;
   onYes: () => void;
   onNo: () => void;
 }
 
-/** The page over a veil: its main button has the focus, Tab stays on the buttons, Esc is the quiet answer. */
-export function DesktopQuestion({ kind = 'page', saved, busy, onYes, onNo }: Props) {
+/**
+ * The page over a veil: its main button has the focus, Tab stays on the buttons, Esc is the quiet answer. It goes
+ * before the answer is told, so what tells it closes the page at once.
+ */
+export function DesktopQuestion({ kind = 'page', saved, onYes, onNo }: Props) {
   const { title, lines, yes } = questionOf(kind, saved);
   const main = useRef<HTMLButtonElement>(null);
   const other = useRef<HTMLButtonElement>(null);
-  const [leaving, setLeaving] = useState(false);
-  const no = useRef(onNo);
-  no.current = onNo;
+  const [leaving, setLeaving] = useState<'yes' | 'no' | null>(null);
+  const answers = useRef({ yes: onYes, no: onNo });
+  answers.current = { yes: onYes, no: onNo };
 
   useEffect(() => {
     main.current?.focus();
+    setLeaving(null);
   }, [kind]);
 
-  const close = useRef(() => {
-    if (reducedMotion()) no.current();
-    else setLeaving(true);
+  // the first answer counts
+  const answer = useRef((which: 'yes' | 'no') => {
+    if (reducedMotion()) answers.current[which]();
+    else setLeaving((before) => before ?? which);
   }).current;
 
   useEffect(() => {
     if (!leaving) return undefined;
-    const timer = setTimeout(() => no.current(), LEAVE_MS);
+    const timer = setTimeout(() => answers.current[leaving](), LEAVE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);
 
@@ -85,7 +88,7 @@ export function DesktopQuestion({ kind = 'page', saved, busy, onYes, onNo }: Pro
     const keys = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        close();
+        answer('no');
       } else if (event.key === 'Tab') {
         event.preventDefault();
         const next = document.activeElement === main.current ? (other.current ?? main.current) : main.current;
@@ -94,7 +97,7 @@ export function DesktopQuestion({ kind = 'page', saved, busy, onYes, onNo }: Pro
     };
     document.addEventListener('keydown', keys, true);
     return () => document.removeEventListener('keydown', keys, true);
-  }, [close]);
+  }, [answer]);
 
   return (
     <div className={leaving ? 'home-veil is-leaving' : 'home-veil'}>
@@ -105,12 +108,12 @@ export function DesktopQuestion({ kind = 'page', saved, busy, onYes, onNo }: Pro
         ))}
         <div className="home-buttons">
           {yes && (
-            <button ref={other} type="button" className="is-quiet" onClick={close}>
+            <button ref={other} type="button" className="is-quiet" onClick={() => answer('no')}>
               Not now
             </button>
           )}
-          <button ref={main} type="button" disabled={busy} onClick={yes ? onYes : close}>
-            {busy ? 'Turning on…' : (yes ?? 'OK')}
+          <button ref={main} type="button" onClick={() => answer(yes ? 'yes' : 'no')}>
+            {yes ?? 'OK'}
           </button>
         </div>
       </dialog>

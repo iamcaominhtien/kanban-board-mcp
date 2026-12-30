@@ -143,15 +143,27 @@ describe('the Settings card', () => {
     expect(container.textContent).toBe('');
   });
 
+  it('lets the page go before "Turn on" does its work, once however often it is pressed', () => {
+    vi.useFakeTimers();
+    const yes = vi.fn();
+    const { container } = render(<DesktopQuestion saved onYes={yes} onNo={() => undefined} />);
+    const on = screen.getByRole('button', { name: 'Turn on' });
+    fireEvent.click(on);
+    fireEvent.click(on);
+    expect(container.querySelector('.home-veil')?.className).toContain('is-leaving');
+    expect(yes).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(LEAVE_MS));
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
   it('asks on the first page before it turns Home on, then turns it on', async () => {
     const desktop = app({ ...view, on: false, introduced: false, status: 'off' });
     render(<DesktopSettings />);
     fireEvent.click(await screen.findByRole('switch', { name: WORDS.name }));
     expect(desktop.set).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-    });
-    expect(desktop.set).toHaveBeenCalledWith({ on: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    await vi.waitFor(() => expect(desktop.set).toHaveBeenCalledWith({ on: true }));
+    await act(async () => undefined);
   });
 
   it('warns of another wallpaper app before Home is turned on, too', async () => {
