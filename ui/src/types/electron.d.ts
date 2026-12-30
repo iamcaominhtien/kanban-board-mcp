@@ -4,6 +4,8 @@ interface UpdateInfo {
   releaseUrl: string | null;
   assetName: string;
   assetSize: number;
+  /** Linux: the app only links to the release page, it does not download or install. */
+  linkOnly?: boolean;
   /** Set when the info comes from a check the user started from Settings. */
   manual?: boolean;
 }
@@ -61,6 +63,51 @@ interface Window {
     onAppCommand?: (callback: (message: AppCommandMessage) => void) => () => void;
     /** Tells the menu which view is on screen, for its check mark. */
     setAppState?: (state: { view: string }) => void;
+    /** Home asks the app's window to do something (`home/actions.ts`). Desktop only. */
+    homeAction?: (action: AppCommandMessage) => void;
+    /** A question calls Home: the app plays the chosen sound; `false`: the page has to. Desktop only. */
+    homeCallSound?: () => Promise<boolean>;
+    /** The app's page listens for commands now: one that waited for the window is sent. Desktop only. */
+    appCommandsReady?: () => void;
+    /** What the system says about the moment, for Home. Desktop only. */
+    getHomeState?: () => Promise<import('../home/desktop/view').SystemState>;
+    onHomeState?: (callback: (state: import('../home/desktop/view').SystemState) => void) => () => void;
+    /** Home on the desktop: the switch and the windows behind the icons. Desktop only. */
+    homeDesktop?: {
+      get: () => Promise<import('../home/desktop/view').DesktopView>;
+      set: (
+        change: Partial<import('../home/desktop/view').DesktopView>,
+      ) => Promise<import('../home/desktop/view').DesktopView>;
+      onChange: (callback: (view: import('../home/desktop/view').DesktopView) => void) => () => void;
+      resume: () => void;
+      acknowledge: () => void;
+    };
+    /**
+     * Home on the desktop: each screen's setup (`desktop/home-screen-book.js`). `settings` and `view` give `null` where
+     * there are no screens to set up. Desktop only.
+     */
+    homeScreens?: {
+      settings: () => { settings: import('../home/settings').HomeSettings; adopt: boolean } | null;
+      view: () => import('../home/desktop/screens').ScreensView | null;
+      adopt: (before: import('../home/settings').HomeSettings | null) => boolean;
+      write: (settings: import('../home/settings').HomeSettings) => boolean;
+      act: (action: import('../home/desktop/screens').ScreenAction) => boolean;
+      answer: (yes: boolean, key?: string) => boolean;
+      helloShown: () => void;
+      asking: (ids: string[]) => boolean | null;
+      showNumbers: () => void;
+      onChange: (callback: (view: import('../home/desktop/screens').ScreensView) => void) => () => void;
+      onOpenSettings: (callback: () => void) => () => void;
+      read: (request: {
+        params: Record<string, string | number | undefined>;
+        etag: string;
+        since: number;
+        maxAge: number;
+        actor: string | null;
+      }) => Promise<{ status: number; etag: string; body: string | null } | null>;
+    };
+    /** The window's zoom (View › Zoom In). Desktop only. */
+    getZoomFactor?: () => number;
     /** Versions and system facts, for About and Report an Issue. */
     getAppInfo?: () => Promise<AppInfo>;
     /** Whether the computer is kept awake while an AI run is starting or running (View › Keep awake while AI runs). */

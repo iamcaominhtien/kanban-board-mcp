@@ -15,6 +15,7 @@ import { ProjectRepoRow } from './ProjectRepoRow';
 import { StoragePage } from './StoragePage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { NotificationsSettings } from './NotificationsSettings';
+import { DesktopSettings } from '../../home/desktop/DesktopSettings';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
 import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { ICONS, SIcon, SettingsCard, type IconName } from './settingsUi';
@@ -159,7 +160,9 @@ export function SettingsPage({
   function go(id: SettingsPageId, setting?: string) {
     setPage(id);
     setPendingSetting(setting ?? null);
-    localStorage.setItem(LAST_PAGE_KEY, id);
+    // only a page the app has is remembered
+    const known = SETTINGS_PAGES.find((p) => p.id === id);
+    if (known) localStorage.setItem(LAST_PAGE_KEY, known.id);
     syncUrl(id);
     if (!setting) contentRef.current?.scrollTo({ top: 0 });
   }
@@ -389,7 +392,12 @@ export function SettingsPage({
       body = project ? <IdeaSpaceSettings projectId={project.id} onManageAi={onManageAi} /> : null;
       break;
     case 'appearance':
-      body = <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />;
+      body = (
+        <>
+          <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />
+          <DesktopSettings />
+        </>
+      );
       break;
     case 'notifications':
       body = <NotificationsSettings />;

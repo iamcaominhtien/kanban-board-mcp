@@ -1,11 +1,16 @@
 // Checks that each Home board has its source, its 2x picture and a matching row in design/MANIFEST.json.
 // Run: node design/home/check.mjs            (exit 1 and one line per problem)
 //      node design/home/check.mjs --write    (first write the hashes and sizes into the manifest, then check)
+//      node design/home/check.mjs --assets   (instead: the files Home ships in ui/src/home/assets/, see assets.mjs)
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BOARDS, PAGES } from './boards.mjs';
 
+if (process.argv.includes('--assets')) {
+  const { checkAssets } = await import('./assets.mjs');
+  process.exit(await checkAssets());
+}
 const design = fileURLToPath(new URL('..', import.meta.url));
 const manifestPath = `${design}MANIFEST.json`;
 let manifest;

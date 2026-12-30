@@ -1786,5 +1786,2618 @@
   "not connected": "none: the bell says it",
   "changed by somebody else meanwhile": "none: it is not changed after it is sent",
   "no right to change": "none: it changes nothing"
+ },
+ "screens.list": {
+  "empty": [
+   "screens.list.one"
+  ],
+  "loading": [
+   "screens.list.loading"
+  ],
+  "normal": [
+   "screens.list.two",
+   "screens.list.three",
+   "screens.list.chosen_main",
+   "screens.list.chosen_new"
+  ],
+  "long text": [
+   "screens.list.long"
+  ],
+  "Vietnamese text": [
+   "screens.list.long"
+  ],
+  "many": [
+   "screens.list.three"
+  ],
+  "too many": [
+   "screens.list.six"
+  ],
+  "pointer over": [
+   "screens.list.hover"
+  ],
+  "pressed": "none: a screen on the map changes at once to chosen, there is no held look of its own",
+  "keyboard focus": [
+   "screens.list.focus",
+   "screens.list.copy_menu"
+  ],
+  "disabled with its reason": [
+   "screens.list.same_as",
+   "screens.list.show_nothing"
+  ],
+  "at work": [
+   "screens.list.numbers"
+  ],
+  "done": [
+   "screens.list.copied",
+   "screens.list.swapped"
+  ],
+  "failed": [
+   "screens.list.failed"
+  ],
+  "not connected": [
+   "screens.list.unplugged"
+  ],
+  "changed by somebody else meanwhile": [
+   "screens.list.deleted",
+   "screens.list.mirrored",
+   "screens.list.unnamed"
+  ],
+  "no right to change": "none: the owner of the computer can always change the screens"
+ },
+ "screens.first": {
+  "empty": [
+   "screens.first.gone"
+  ],
+  "loading": "none: the line holds fixed words only and asks for no data",
+  "normal": [
+   "screens.first.new",
+   "screens.first.restored"
+  ],
+  "long text": "none: the line holds fixed words only and asks for no data",
+  "Vietnamese text": "none: the line holds fixed words only and asks for no data",
+  "many": "none: the line holds fixed words only and asks for no data",
+  "too many": "none: the line holds fixed words only and asks for no data",
+  "pointer over": [
+   "screens.first.pointer"
+  ],
+  "pressed": [
+   "screens.first.pressed"
+  ],
+  "keyboard focus": [
+   "screens.first.focus"
+  ],
+  "disabled with its reason": "none: the line holds fixed words only and asks for no data",
+  "at work": "none: the line holds fixed words only and asks for no data",
+  "done": "none: the line holds fixed words only and asks for no data",
+  "failed": "none: the line holds fixed words only and asks for no data",
+  "not connected": "none: the line holds fixed words only and asks for no data",
+  "changed by somebody else meanwhile": [
+   "screens.first.ask"
+  ],
+  "no right to change": "none: the line holds fixed words only and asks for no data"
+ },
+ "widgets.your_turn_2x2": {
+  "empty": [
+   "widgets.your_turn_2x2.empty"
+  ],
+  "loading": [
+   "widgets.your_turn_2x2.loading"
+  ],
+  "normal": [
+   "widgets.your_turn_2x2.normal"
+  ],
+  "long text": [
+   "widgets.your_turn_2x2.long"
+  ],
+  "Vietnamese text": [
+   "widgets.your_turn_2x2.long"
+  ],
+  "many": [
+   "widgets.your_turn_2x2.several"
+  ],
+  "too many": [
+   "widgets.your_turn_2x2.long"
+  ],
+  "pointer over": [
+   "widgets.your_turn_2x2.hover"
+  ],
+  "pressed": [
+   "widgets.your_turn_2x2.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.your_turn_2x2.focus"
+  ],
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
+  "at work": [
+   "widgets.your_turn_2x2.sending"
+  ],
+  "done": [
+   "widgets.your_turn_2x2.answered"
+  ],
+  "failed": [
+   "widgets.your_turn_2x2.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": [
+   "widgets.your_turn_2x2.answer_failed"
+  ],
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.your_turn_3x1": {
+  "empty": [
+   "widgets.your_turn_3x1.empty"
+  ],
+  "loading": [
+   "widgets.your_turn_3x1.loading"
+  ],
+  "normal": [
+   "widgets.your_turn_3x1.normal"
+  ],
+  "long text": [
+   "widgets.your_turn_3x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.your_turn_3x1.long"
+  ],
+  "many": [
+   "widgets.your_turn_3x1.long"
+  ],
+  "too many": [
+   "widgets.your_turn_3x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.your_turn_3x1.failed"
+  ],
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
+  "at work": [
+   "widgets.your_turn_3x1.sending"
+  ],
+  "done": [
+   "widgets.your_turn_3x1.answered"
+  ],
+  "failed": [
+   "widgets.your_turn_3x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": [
+   "widgets.your_turn_3x1.answer_failed"
+  ],
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.your_turn_1x1": {
+  "empty": [
+   "widgets.your_turn_1x1.empty"
+  ],
+  "loading": [
+   "widgets.your_turn_1x1.loading"
+  ],
+  "normal": [
+   "widgets.your_turn_1x1.normal"
+  ],
+  "long text": [
+   "widgets.your_turn_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.your_turn_1x1.long"
+  ],
+  "many": [
+   "widgets.your_turn_1x1.long"
+  ],
+  "too many": [
+   "widgets.your_turn_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.your_turn_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.your_turn_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.review_1x1": {
+  "empty": [
+   "widgets.review_1x1.empty"
+  ],
+  "loading": [
+   "widgets.review_1x1.loading"
+  ],
+  "normal": [
+   "widgets.review_1x1.normal"
+  ],
+  "long text": [
+   "widgets.review_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.review_1x1.long"
+  ],
+  "many": [
+   "widgets.review_1x1.long"
+  ],
+  "too many": [
+   "widgets.review_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.review_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.review_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.review_2x1": {
+  "empty": [
+   "widgets.review_2x1.empty"
+  ],
+  "loading": [
+   "widgets.review_2x1.loading"
+  ],
+  "normal": [
+   "widgets.review_2x1.normal"
+  ],
+  "long text": [
+   "widgets.review_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.review_2x1.long"
+  ],
+  "many": [
+   "widgets.review_2x1.long"
+  ],
+  "too many": [
+   "widgets.review_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.review_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.review_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.overdue_1x1": {
+  "empty": [
+   "widgets.overdue_1x1.empty"
+  ],
+  "loading": [
+   "widgets.overdue_1x1.loading"
+  ],
+  "normal": [
+   "widgets.overdue_1x1.normal"
+  ],
+  "long text": [
+   "widgets.overdue_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.overdue_1x1.long"
+  ],
+  "many": [
+   "widgets.overdue_1x1.long"
+  ],
+  "too many": [
+   "widgets.overdue_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.overdue_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.overdue_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.next_up_2x1": {
+  "empty": [
+   "widgets.next_up_2x1.empty"
+  ],
+  "loading": [
+   "widgets.next_up_2x1.loading"
+  ],
+  "normal": [
+   "widgets.next_up_2x1.normal"
+  ],
+  "long text": [
+   "widgets.next_up_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.next_up_2x1.long"
+  ],
+  "many": [
+   "widgets.next_up_2x1.long"
+  ],
+  "too many": [
+   "widgets.next_up_2x1.long"
+  ],
+  "pointer over": [
+   "widgets.next_up_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.next_up_2x1.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.next_up_2x1.focus"
+  ],
+  "disabled with its reason": [
+   "widgets.next_up_2x1.no_team",
+   "home.board.offline"
+  ],
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": [
+   "widgets.next_up_2x1.started"
+  ],
+  "failed": [
+   "widgets.next_up_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.ready_to_close_2x1": {
+  "empty": [
+   "widgets.ready_to_close_2x1.empty"
+  ],
+  "loading": [
+   "widgets.ready_to_close_2x1.loading"
+  ],
+  "normal": [
+   "widgets.ready_to_close_2x1.normal"
+  ],
+  "long text": [
+   "widgets.ready_to_close_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.ready_to_close_2x1.long"
+  ],
+  "many": [
+   "widgets.ready_to_close_2x1.long"
+  ],
+  "too many": [
+   "widgets.ready_to_close_2x1.long"
+  ],
+  "pointer over": [
+   "widgets.ready_to_close_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.ready_to_close_2x1.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.ready_to_close_2x1.focus"
+  ],
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": [
+   "widgets.ready_to_close_2x1.closed"
+  ],
+  "failed": [
+   "widgets.ready_to_close_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": [
+   "widgets.ready_to_close_2x1.close_failed"
+  ],
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.away_2x1": {
+  "empty": [
+   "widgets.away_2x1.empty"
+  ],
+  "loading": [
+   "widgets.away_2x1.loading"
+  ],
+  "normal": [
+   "widgets.away_2x1.normal"
+  ],
+  "long text": [
+   "widgets.away_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.away_2x1.long"
+  ],
+  "many": [
+   "widgets.away_2x1.long"
+  ],
+  "too many": [
+   "widgets.away_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.away_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.away_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.waiting_on_2x1": {
+  "empty": [
+   "widgets.waiting_on_2x1.empty"
+  ],
+  "loading": [
+   "widgets.waiting_on_2x1.loading"
+  ],
+  "normal": [
+   "widgets.waiting_on_2x1.normal"
+  ],
+  "long text": [
+   "widgets.waiting_on_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.waiting_on_2x1.long"
+  ],
+  "many": [
+   "widgets.waiting_on_2x1.long"
+  ],
+  "too many": [
+   "widgets.waiting_on_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.waiting_on_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.waiting_on_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.ticket_2x1": {
+  "empty": [
+   "widgets.ticket_2x1.empty"
+  ],
+  "loading": [
+   "widgets.ticket_2x1.loading"
+  ],
+  "normal": [
+   "widgets.ticket_2x1.normal"
+  ],
+  "long text": [
+   "widgets.ticket_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.ticket_2x1.long"
+  ],
+  "many": [
+   "widgets.ticket_2x1.long"
+  ],
+  "too many": [
+   "widgets.ticket_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.ticket_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": [
+   "widgets.ticket_2x1.normal"
+  ],
+  "done": [
+   "widgets.ticket_2x1.finished"
+  ],
+  "failed": [
+   "widgets.ticket_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.at_work_2x1": {
+  "empty": [
+   "widgets.at_work_2x1.empty"
+  ],
+  "loading": [
+   "widgets.at_work_2x1.loading"
+  ],
+  "normal": [
+   "widgets.at_work_2x1.normal"
+  ],
+  "long text": [
+   "widgets.at_work_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.at_work_2x1.long"
+  ],
+  "many": [
+   "widgets.at_work_2x1.long"
+  ],
+  "too many": [
+   "widgets.at_work_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.at_work_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": [
+   "widgets.at_work_2x1.normal"
+  ],
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.at_work_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.at_work_2x2": {
+  "empty": [
+   "widgets.at_work_2x2.empty"
+  ],
+  "loading": [
+   "widgets.at_work_2x2.loading"
+  ],
+  "normal": [
+   "widgets.at_work_2x2.normal"
+  ],
+  "long text": [
+   "widgets.at_work_2x2.long"
+  ],
+  "Vietnamese text": [
+   "widgets.at_work_2x2.long"
+  ],
+  "many": [
+   "widgets.at_work_2x2.long"
+  ],
+  "too many": [
+   "widgets.at_work_2x2.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.at_work_2x2.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": [
+   "widgets.at_work_2x2.normal"
+  ],
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.at_work_2x2.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.checks_2x1": {
+  "empty": [
+   "widgets.checks_2x1.empty"
+  ],
+  "loading": [
+   "widgets.checks_2x1.loading"
+  ],
+  "normal": [
+   "widgets.checks_2x1.normal"
+  ],
+  "long text": [
+   "widgets.checks_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.checks_2x1.long"
+  ],
+  "many": [
+   "widgets.checks_2x1.long"
+  ],
+  "too many": [
+   "widgets.checks_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.checks_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": [
+   "widgets.checks_2x1.normal"
+  ],
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.checks_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.waiting_to_start_2x1": {
+  "empty": [
+   "widgets.waiting_to_start_2x1.empty"
+  ],
+  "loading": [
+   "widgets.waiting_to_start_2x1.loading"
+  ],
+  "normal": [
+   "widgets.waiting_to_start_2x1.normal"
+  ],
+  "long text": [
+   "widgets.waiting_to_start_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.waiting_to_start_2x1.long"
+  ],
+  "many": [
+   "widgets.waiting_to_start_2x1.long"
+  ],
+  "too many": [
+   "widgets.waiting_to_start_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.waiting_to_start_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.waiting_to_start_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.just_now_2x1": {
+  "empty": [
+   "widgets.just_now_2x1.empty"
+  ],
+  "loading": [
+   "widgets.just_now_2x1.loading"
+  ],
+  "normal": [
+   "widgets.just_now_2x1.normal"
+  ],
+  "long text": [
+   "widgets.just_now_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.just_now_2x1.long"
+  ],
+  "many": [
+   "widgets.just_now_2x1.long"
+  ],
+  "too many": [
+   "widgets.just_now_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.just_now_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.just_now_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.day_so_far_4x1": {
+  "empty": [
+   "widgets.day_so_far_4x1.empty"
+  ],
+  "loading": [
+   "widgets.day_so_far_4x1.loading"
+  ],
+  "normal": [
+   "widgets.day_so_far_4x1.normal"
+  ],
+  "long text": [
+   "widgets.day_so_far_4x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.day_so_far_4x1.long"
+  ],
+  "many": [
+   "widgets.day_so_far_4x1.long"
+  ],
+  "too many": [
+   "widgets.day_so_far_4x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.day_so_far_4x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.day_so_far_4x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.claude_usage_2x1": {
+  "empty": [
+   "widgets.claude_usage_2x1.empty"
+  ],
+  "loading": [
+   "widgets.claude_usage_2x1.loading"
+  ],
+  "normal": [
+   "widgets.claude_usage_2x1.normal"
+  ],
+  "long text": [
+   "widgets.claude_usage_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.claude_usage_2x1.long"
+  ],
+  "many": [
+   "widgets.claude_usage_2x1.long"
+  ],
+  "too many": [
+   "widgets.claude_usage_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.claude_usage_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.claude_usage_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.claude_usage_1x1": {
+  "empty": [
+   "widgets.claude_usage_1x1.empty"
+  ],
+  "loading": [
+   "widgets.claude_usage_1x1.loading"
+  ],
+  "normal": [
+   "widgets.claude_usage_1x1.normal"
+  ],
+  "long text": [
+   "widgets.claude_usage_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.claude_usage_1x1.long"
+  ],
+  "many": [
+   "widgets.claude_usage_1x1.long"
+  ],
+  "too many": [
+   "widgets.claude_usage_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.claude_usage_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.claude_usage_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.tokens_2x1": {
+  "empty": [
+   "widgets.tokens_2x1.empty"
+  ],
+  "loading": [
+   "widgets.tokens_2x1.loading"
+  ],
+  "normal": [
+   "widgets.tokens_2x1.normal"
+  ],
+  "long text": [
+   "widgets.tokens_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.tokens_2x1.long"
+  ],
+  "many": [
+   "widgets.tokens_2x1.long"
+  ],
+  "too many": [
+   "widgets.tokens_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.tokens_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.tokens_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.context_2x1": {
+  "empty": [
+   "widgets.context_2x1.empty"
+  ],
+  "loading": [
+   "widgets.context_2x1.loading"
+  ],
+  "normal": [
+   "widgets.context_2x1.normal"
+  ],
+  "long text": [
+   "widgets.context_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.context_2x1.long"
+  ],
+  "many": [
+   "widgets.context_2x1.long"
+  ],
+  "too many": [
+   "widgets.context_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.context_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.context_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.board_6x2": {
+  "empty": [
+   "widgets.board_6x2.empty"
+  ],
+  "loading": [
+   "widgets.board_6x2.loading"
+  ],
+  "normal": [
+   "widgets.board_6x2.normal"
+  ],
+  "long text": [
+   "widgets.board_6x2.long"
+  ],
+  "Vietnamese text": [
+   "widgets.board_6x2.long"
+  ],
+  "many": [
+   "widgets.board_6x2.long"
+  ],
+  "too many": [
+   "widgets.board_6x2.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.board_6x2.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.board_6x2.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.one_column_2x2": {
+  "empty": [
+   "widgets.one_column_2x2.empty"
+  ],
+  "loading": [
+   "widgets.one_column_2x2.loading"
+  ],
+  "normal": [
+   "widgets.one_column_2x2.normal"
+  ],
+  "long text": [
+   "widgets.one_column_2x2.long"
+  ],
+  "Vietnamese text": [
+   "widgets.one_column_2x2.long"
+  ],
+  "many": [
+   "widgets.one_column_2x2.long"
+  ],
+  "too many": [
+   "widgets.one_column_2x2.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.one_column_2x2.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.one_column_2x2.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.done_today_1x1": {
+  "empty": [
+   "widgets.done_today_1x1.empty"
+  ],
+  "loading": [
+   "widgets.done_today_1x1.loading"
+  ],
+  "normal": [
+   "widgets.done_today_1x1.normal"
+  ],
+  "long text": [
+   "widgets.done_today_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.done_today_1x1.long"
+  ],
+  "many": [
+   "widgets.done_today_1x1.long"
+  ],
+  "too many": [
+   "widgets.done_today_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.done_today_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.done_today_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.people_2x1": {
+  "empty": [
+   "widgets.people_2x1.empty"
+  ],
+  "loading": [
+   "widgets.people_2x1.loading"
+  ],
+  "normal": [
+   "widgets.people_2x1.normal"
+  ],
+  "long text": [
+   "widgets.people_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.people_2x1.long"
+  ],
+  "many": [
+   "widgets.people_2x1.long"
+  ],
+  "too many": [
+   "widgets.people_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.people_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.people_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.board_ai_2x1": {
+  "empty": [
+   "widgets.board_ai_2x1.empty"
+  ],
+  "loading": [
+   "widgets.board_ai_2x1.loading"
+  ],
+  "normal": [
+   "widgets.board_ai_2x1.normal"
+  ],
+  "long text": [
+   "widgets.board_ai_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.board_ai_2x1.long"
+  ],
+  "many": [
+   "widgets.board_ai_2x1.long"
+  ],
+  "too many": [
+   "widgets.board_ai_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.board_ai_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": [
+   "widgets.board_ai_2x1.needs_yes"
+  ],
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.board_ai_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.apps_2x1": {
+  "empty": [
+   "widgets.apps_2x1.empty"
+  ],
+  "loading": [
+   "widgets.apps_2x1.loading"
+  ],
+  "normal": [
+   "widgets.apps_2x1.normal"
+  ],
+  "long text": [
+   "widgets.apps_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.apps_2x1.long"
+  ],
+  "many": [
+   "widgets.apps_2x1.nine"
+  ],
+  "too many": [
+   "widgets.apps_2x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.apps_2x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.apps_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.apps_1x1": {
+  "empty": [
+   "widgets.apps_1x1.empty"
+  ],
+  "loading": [
+   "widgets.apps_1x1.loading"
+  ],
+  "normal": [
+   "widgets.apps_1x1.normal"
+  ],
+  "long text": [
+   "widgets.apps_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.apps_1x1.long"
+  ],
+  "many": [
+   "widgets.apps_1x1.long"
+  ],
+  "too many": [
+   "widgets.apps_1x1.long"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.apps_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.apps_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.open_board_2x1": {
+  "empty": [
+   "widgets.open_board_2x1.empty"
+  ],
+  "loading": [
+   "widgets.open_board_2x1.loading"
+  ],
+  "normal": [
+   "widgets.open_board_2x1.normal"
+  ],
+  "long text": [
+   "widgets.open_board_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.open_board_2x1.long"
+  ],
+  "many": [
+   "widgets.open_board_2x1.long"
+  ],
+  "too many": [
+   "widgets.open_board_2x1.long"
+  ],
+  "pointer over": [
+   "widgets.open_board_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.open_board_2x1.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.open_board_2x1.focus"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.open_board_2x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.open_board_1x1": {
+  "empty": [
+   "widgets.open_board_1x1.empty"
+  ],
+  "loading": [
+   "widgets.open_board_1x1.loading"
+  ],
+  "normal": [
+   "widgets.open_board_1x1.normal"
+  ],
+  "long text": [
+   "widgets.open_board_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.open_board_1x1.long"
+  ],
+  "many": [
+   "widgets.open_board_1x1.long"
+  ],
+  "too many": [
+   "widgets.open_board_1x1.long"
+  ],
+  "pointer over": [
+   "widgets.open_board_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.open_board_2x1.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.open_board_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.open_board_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.new_ticket_1x1": {
+  "empty": [
+   "widgets.new_ticket_1x1.empty"
+  ],
+  "loading": [
+   "widgets.new_ticket_1x1.loading"
+  ],
+  "normal": [
+   "widgets.new_ticket_1x1.normal"
+  ],
+  "long text": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "many": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "too many": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "pointer over": [
+   "widgets.open_board_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.open_board_2x1.pressed"
+  ],
+  "keyboard focus": [
+   "widgets.new_ticket_1x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": "none: nothing is finished from here",
+  "failed": [
+   "widgets.new_ticket_1x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "widgets.release_6x1": {
+  "empty": [
+   "widgets.release_6x1.empty"
+  ],
+  "loading": [
+   "widgets.release_6x1.loading"
+  ],
+  "normal": [
+   "widgets.release_6x1.normal"
+  ],
+  "long text": [
+   "widgets.release_6x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.release_6x1.long"
+  ],
+  "many": [
+   "widgets.release_6x1.many"
+  ],
+  "too many": [
+   "widgets.release_6x1.too_many"
+  ],
+  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "keyboard focus": [
+   "widgets.release_6x1.failed"
+  ],
+  "disabled with its reason": "none: it has no control that can be off",
+  "at work": "none: it reports what the board knows and starts nothing",
+  "done": [
+   "widgets.release_6x1.ready"
+  ],
+  "failed": [
+   "widgets.release_6x1.failed"
+  ],
+  "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
+  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "no right to change": "none: the owner of the computer may use everything on Home"
+ },
+ "home.board": {
+  "empty": [
+   "home.board.empty",
+   "home.board.no_project"
+  ],
+  "loading": [
+   "home.board.loading"
+  ],
+  "normal": [
+   "home.board.normal"
+  ],
+  "long text": [
+   "home.board.long"
+  ],
+  "Vietnamese text": [
+   "home.board.long",
+   "home.board.switched"
+  ],
+  "many": [
+   "home.board.many"
+  ],
+  "too many": [
+   "home.board.many",
+   "home.board.forty"
+  ],
+  "pointer over": [
+   "home.board.waiting"
+  ],
+  "pressed": [
+   "home.card.pressed"
+  ],
+  "keyboard focus": [
+   "home.card.focus"
+  ],
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
+  "at work": [
+   "home.board.normal"
+  ],
+  "done": [
+   "home.board.normal"
+  ],
+  "failed": [
+   "home.board.failed"
+  ],
+  "not connected": [
+   "home.board.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "home.board.waiting",
+   "home.board.forty"
+  ],
+  "no right to change": "none: the board on Home is read only: nothing on it is turned off for lack of a right"
+ },
+ "home.menu": {
+  "empty": "none: a short menu of names the app already has",
+  "loading": "none: a short menu of names the app already has",
+  "normal": [
+   "home.menu.project",
+   "home.menu.days"
+  ],
+  "long text": [
+   "home.menu.project"
+  ],
+  "Vietnamese text": [
+   "home.menu.project"
+  ],
+  "many": "none: a short menu of names the app already has",
+  "too many": "none: a short menu of names the app already has",
+  "pointer over": "none: a short menu of names the app already has",
+  "pressed": "none: a short menu of names the app already has",
+  "keyboard focus": [
+   "home.menu.project"
+  ],
+  "disabled with its reason": "none: a short menu of names the app already has",
+  "at work": "none: a short menu of names the app already has",
+  "done": "none: a short menu of names the app already has",
+  "failed": "none: a short menu of names the app already has",
+  "not connected": "none: a short menu of names the app already has",
+  "changed by somebody else meanwhile": "none: the menu is drawn anew when the list of projects changes, with no state of its own",
+  "no right to change": "none: a short menu of names the app already has"
+ },
+ "home.card": {
+  "empty": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "loading": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "normal": [
+   "home.card.rest"
+  ],
+  "long text": [
+   "home.board.long"
+  ],
+  "Vietnamese text": [
+   "home.board.long"
+  ],
+  "many": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "too many": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "pointer over": [
+   "home.card.hover"
+  ],
+  "pressed": [
+   "home.card.pressed"
+  ],
+  "keyboard focus": [
+   "home.card.focus"
+  ],
+  "disabled with its reason": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "at work": [
+   "home.card.rest"
+  ],
+  "done": [
+   "home.card.left"
+  ],
+  "failed": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "not connected": "none: a card has no loading, empty or failed form of its own: those are the board’s",
+  "changed by somebody else meanwhile": [
+   "home.card.arrived",
+   "home.card.moved",
+   "home.card.grown",
+   "home.card.left"
+  ],
+  "no right to change": "none: a card has no loading, empty or failed form of its own: those are the board’s"
+ },
+ "home.head": {
+  "empty": [
+   "home.board.empty"
+  ],
+  "loading": [
+   "home.board.loading"
+  ],
+  "normal": [
+   "home.board.normal"
+  ],
+  "long text": "none: a head holds a fixed name and a count",
+  "Vietnamese text": "none: a head holds a fixed name and a count",
+  "many": [
+   "home.head.count"
+  ],
+  "too many": [
+   "home.head.count"
+  ],
+  "pointer over": [
+   "home.head.hover"
+  ],
+  "pressed": [
+   "home.head.pressed"
+  ],
+  "keyboard focus": [
+   "home.head.focus"
+  ],
+  "disabled with its reason": "none: a head holds a fixed name and a count",
+  "at work": "none: a head holds a fixed name and a count",
+  "done": "none: a head holds a fixed name and a count",
+  "failed": "none: a head holds a fixed name and a count",
+  "not connected": "none: a head holds a fixed name and a count",
+  "changed by somebody else meanwhile": "none: a head holds a fixed name and a count",
+  "no right to change": "none: a head holds a fixed name and a count"
+ },
+ "home.day": {
+  "empty": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "loading": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "normal": [
+   "home.day.start",
+   "home.day.playing"
+  ],
+  "long text": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "Vietnamese text": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "many": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "too many": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "pointer over": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "pressed": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "keyboard focus": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "disabled with its reason": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "at work": [
+   "home.day.playing"
+  ],
+  "done": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "failed": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "not connected": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "changed by somebody else meanwhile": "none: the day is a film of the board and shelf: their own states are listed with them",
+  "no right to change": "none: the day is a film of the board and shelf: their own states are listed with them"
+ },
+ "gallery.open": {
+  "empty": [
+   "gallery.open.no_match"
+  ],
+  "loading": [
+   "gallery.open.loading"
+  ],
+  "normal": [
+   "gallery.open.now"
+  ],
+  "long text": [
+   "gallery.open.taken_off"
+  ],
+  "Vietnamese text": "none: the widget names are fixed English words of the app; the gallery works on this computer only",
+  "many": [
+   "gallery.open.work",
+   "gallery.open.needs_you"
+  ],
+  "too many": [
+   "gallery.open.work"
+  ],
+  "pointer over": [
+   "gallery.open.hover"
+  ],
+  "pressed": [
+   "gallery.open.pressed"
+  ],
+  "keyboard focus": [
+   "gallery.open.focus"
+  ],
+  "disabled with its reason": [
+   "gallery.open.no_room"
+  ],
+  "at work": "none: the widget names are fixed English words of the app; the gallery works on this computer only",
+  "done": [
+   "gallery.open.added",
+   "gallery.open.taken_off"
+  ],
+  "failed": [
+   "gallery.open.failed",
+   "gallery.open.save_failed"
+  ],
+  "not connected": "none: the widget names are fixed English words of the app; the gallery works on this computer only",
+  "changed by somebody else meanwhile": [
+   "gallery.arrange.other_window"
+  ],
+  "no right to change": "none: the widget names are fixed English words of the app; the gallery works on this computer only"
+ },
+ "gallery.arrange": {
+  "empty": [
+   "gallery.arrange.removed"
+  ],
+  "loading": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "normal": [
+   "gallery.arrange.on"
+  ],
+  "long text": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "Vietnamese text": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "many": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "too many": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "pointer over": [
+   "gallery.arrange.on"
+  ],
+  "pressed": [
+   "gallery.arrange.drag"
+  ],
+  "keyboard focus": [
+   "gallery.arrange.keyboard"
+  ],
+  "disabled with its reason": [
+   "gallery.arrange.refused"
+  ],
+  "at work": [
+   "gallery.arrange.drag"
+  ],
+  "done": [
+   "gallery.arrange.dropped_free",
+   "gallery.arrange.swapped",
+   "gallery.arrange.resized",
+   "gallery.arrange.put_back"
+  ],
+  "failed": [
+   "gallery.arrange.refused",
+   "gallery.arrange.save_failed"
+  ],
+  "not connected": "none: arranging moves what is already on Home: there is nothing to read or wait for",
+  "changed by somebody else meanwhile": [
+   "gallery.arrange.other_window"
+  ],
+  "no right to change": "none: arranging moves what is already on Home: there is nothing to read or wait for"
+ },
+ "layouts.home": {
+  "empty": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "loading": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "normal": [
+   "layouts.home.full",
+   "layouts.home.board",
+   "layouts.home.shelf",
+   "layouts.home.turn",
+   "layouts.home.side",
+   "layouts.home.picture"
+  ],
+  "long text": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "Vietnamese text": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "many": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "too many": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "pointer over": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "pressed": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "keyboard focus": [
+   "layouts.home.asked"
+  ],
+  "disabled with its reason": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "at work": [
+   "layouts.home.asked"
+  ],
+  "done": [
+   "layouts.home.kept"
+  ],
+  "failed": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "not connected": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "changed by somebody else meanwhile": "none: the widgets have their own states on the page of the widgets, and Home on its page",
+  "no right to change": "none: the widgets have their own states on the page of the widgets, and Home on its page"
+ },
+ "layouts.menu": {
+  "empty": [
+   "layouts.menu.no_suggestion"
+  ],
+  "loading": [
+   "layouts.menu.loading"
+  ],
+  "normal": [
+   "layouts.menu.open",
+   "layouts.menu.quiet",
+   "layouts.menu.runs",
+   "layouts.menu.evening"
+  ],
+  "long text": [
+   "layouts.menu.long"
+  ],
+  "Vietnamese text": "none: the menu works on this computer only",
+  "many": [
+   "layouts.menu.long"
+  ],
+  "too many": "none: the menu works on this computer only",
+  "pointer over": [
+   "layouts.menu.hover"
+  ],
+  "pressed": [
+   "layouts.menu.pressed"
+  ],
+  "keyboard focus": [
+   "layouts.menu.focus"
+  ],
+  "disabled with its reason": [
+   "layouts.menu.ai_off",
+   "layouts.menu.no_account"
+  ],
+  "at work": [
+   "layouts.menu.asking"
+  ],
+  "done": [
+   "layouts.menu.reset_done",
+   "layouts.home.kept"
+  ],
+  "failed": [
+   "layouts.menu.failed",
+   "layouts.menu.ai_failed",
+   "layouts.menu.not_possible"
+  ],
+  "not connected": "none: the menu works on this computer only",
+  "changed by somebody else meanwhile": [
+   "layouts.menu.runs"
+  ],
+  "no right to change": "none: the menu works on this computer only"
+ },
+ "layouts.settings": {
+  "empty": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "loading": [
+   "layouts.settings.loading"
+  ],
+  "normal": [
+   "layouts.settings.open"
+  ],
+  "long text": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "Vietnamese text": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "many": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "too many": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "pointer over": [
+   "layouts.settings.open"
+  ],
+  "pressed": [
+   "layouts.settings.choosing"
+  ],
+  "keyboard focus": [
+   "layouts.settings.focus"
+  ],
+  "disabled with its reason": [
+   "layouts.settings.web"
+  ],
+  "at work": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "done": [
+   "layouts.settings.saved",
+   "layouts.settings.switched",
+   "layouts.settings.suggest_off",
+   "layouts.settings.ai_off"
+  ],
+  "failed": [
+   "layouts.settings.failed",
+   "layouts.settings.not_saved"
+  ],
+  "not connected": "none: the panel holds fixed rows: none of them is empty, long or many",
+  "changed by somebody else meanwhile": [
+   "layouts.settings.other_window"
+  ],
+  "no right to change": "none: the panel holds fixed rows: none of them is empty, long or many"
+ },
+ "desktop.switch": {
+  "empty": "none: one switch: it has no list, no length and no wait of its own",
+  "loading": "none: one switch: it has no list, no length and no wait of its own",
+  "normal": [
+   "desktop.switch.off",
+   "desktop.switch.on"
+  ],
+  "long text": "none: one switch: it has no list, no length and no wait of its own",
+  "Vietnamese text": "none: one switch: it has no list, no length and no wait of its own",
+  "many": "none: one switch: it has no list, no length and no wait of its own",
+  "too many": "none: one switch: it has no list, no length and no wait of its own",
+  "pointer over": [
+   "desktop.switch.hover"
+  ],
+  "pressed": [
+   "desktop.switch.off"
+  ],
+  "keyboard focus": [
+   "desktop.switch.focus"
+  ],
+  "disabled with its reason": [
+   "desktop.switch.hidden",
+   "desktop.switch.other_wallpaper"
+  ],
+  "at work": "none: one switch: it has no list, no length and no wait of its own",
+  "done": [
+   "desktop.switch.on"
+  ],
+  "failed": [
+   "desktop.switch.other_wallpaper"
+  ],
+  "not connected": "none: one switch: it has no list, no length and no wait of its own",
+  "changed by somebody else meanwhile": "none: one switch: it has no list, no length and no wait of its own",
+  "no right to change": "none: one switch: it has no list, no length and no wait of its own"
+ },
+ "desktop.first": {
+  "empty": "none: one page of fixed words, shown once",
+  "loading": [
+   "desktop.first.starting"
+  ],
+  "normal": [
+   "desktop.first.page"
+  ],
+  "long text": "none: one page of fixed words, shown once",
+  "Vietnamese text": "none: one page of fixed words, shown once",
+  "many": "none: one page of fixed words, shown once",
+  "too many": "none: one page of fixed words, shown once",
+  "pointer over": [
+   "desktop.first.page"
+  ],
+  "pressed": [
+   "desktop.first.page"
+  ],
+  "keyboard focus": [
+   "desktop.first.page"
+  ],
+  "disabled with its reason": "none: one page of fixed words, shown once",
+  "at work": [
+   "desktop.first.starting"
+  ],
+  "done": [
+   "desktop.first.done"
+  ],
+  "failed": [
+   "desktop.first.denied"
+  ],
+  "not connected": "none: one page of fixed words, shown once",
+  "changed by somebody else meanwhile": "none: one page of fixed words, shown once",
+  "no right to change": "none: one page of fixed words, shown once"
+ },
+ "desktop.layer": {
+  "empty": [
+   "desktop.layer.empty",
+   "desktop.layer.remote",
+   "desktop.layer.other_display"
+  ],
+  "loading": [
+   "desktop.layer.reconnecting"
+  ],
+  "normal": [
+   "desktop.layer.on",
+   "desktop.layer.icons_hidden"
+  ],
+  "long text": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "Vietnamese text": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "many": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "too many": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "pointer over": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "pressed": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "keyboard focus": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "disabled with its reason": [
+   "desktop.layer.paused"
+  ],
+  "at work": [
+   "desktop.layer.reconnecting"
+  ],
+  "done": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "failed": [
+   "desktop.layer.window",
+   "desktop.layer.offline"
+  ],
+  "not connected": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
+  "changed by somebody else meanwhile": [
+   "desktop.layer.offline"
+  ],
+  "no right to change": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home"
+ },
+ "desktop.tray": {
+  "empty": "none: the system draws this menu: four fixed entries",
+  "loading": "none: the system draws this menu: four fixed entries",
+  "normal": [
+   "desktop.tray.open"
+  ],
+  "long text": "none: the system draws this menu: four fixed entries",
+  "Vietnamese text": "none: the system draws this menu: four fixed entries",
+  "many": "none: the system draws this menu: four fixed entries",
+  "too many": "none: the system draws this menu: four fixed entries",
+  "pointer over": [
+   "desktop.tray.hover"
+  ],
+  "pressed": [
+   "desktop.tray.hover"
+  ],
+  "keyboard focus": [
+   "desktop.tray.focus"
+  ],
+  "disabled with its reason": "none: the system draws this menu: four fixed entries",
+  "at work": "none: the system draws this menu: four fixed entries",
+  "done": [
+   "desktop.layer.paused"
+  ],
+  "failed": "none: the system draws this menu: four fixed entries",
+  "not connected": "none: the system draws this menu: four fixed entries",
+  "changed by somebody else meanwhile": "none: the system draws this menu: four fixed entries",
+  "no right to change": "none: the system draws this menu: four fixed entries"
+ },
+ "apps.tray": {
+  "empty": [
+   "apps.tray.empty",
+   "apps.tray.no_match"
+  ],
+  "loading": [
+   "apps.tray.loading"
+  ],
+  "normal": [
+   "apps.tray.open"
+  ],
+  "long text": [
+   "apps.tray.long"
+  ],
+  "Vietnamese text": "none: the tray shows what is on this computer: nobody else changes it",
+  "many": [
+   "apps.tray.open"
+  ],
+  "too many": [
+   "apps.tray.too_many"
+  ],
+  "pointer over": [
+   "apps.tray.hover"
+  ],
+  "pressed": [
+   "apps.tray.pressed"
+  ],
+  "keyboard focus": [
+   "apps.tray.focus"
+  ],
+  "disabled with its reason": [
+   "apps.tray.not_found"
+  ],
+  "at work": "none: the tray shows what is on this computer: nobody else changes it",
+  "done": [
+   "apps.tray.opened"
+  ],
+  "failed": [
+   "apps.tray.failed"
+  ],
+  "not connected": "none: the tray shows what is on this computer: nobody else changes it",
+  "changed by somebody else meanwhile": [
+   "apps.tray.new_file",
+   "apps.tray.not_found"
+  ],
+  "no right to change": "none: the tray shows what is on this computer: nobody else changes it"
+ },
+ "apps.choose": {
+  "empty": [
+   "apps.choose.none"
+  ],
+  "loading": [
+   "apps.choose.loading"
+  ],
+  "normal": [
+   "apps.choose.open"
+  ],
+  "long text": [
+   "apps.tray.long"
+  ],
+  "Vietnamese text": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "many": [
+   "apps.tray.open"
+  ],
+  "too many": [
+   "apps.tray.too_many"
+  ],
+  "pointer over": [
+   "apps.choose.open"
+  ],
+  "pressed": [
+   "apps.choose.open"
+  ],
+  "keyboard focus": [
+   "apps.choose.moved"
+  ],
+  "disabled with its reason": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "at work": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "done": [
+   "apps.choose.moved"
+  ],
+  "failed": [
+   "apps.choose.not_saved"
+  ],
+  "not connected": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "changed by somebody else meanwhile": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "no right to change": "none: the choice is made on this computer by one person; long names and large numbers are as in the list"
+ },
+ "apps.gather": {
+  "empty": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "loading": [
+   "apps.gather.gathering"
+  ],
+  "normal": [
+   "apps.gather.off",
+   "apps.gather.on"
+  ],
+  "long text": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "Vietnamese text": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "many": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "too many": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "pointer over": [
+   "apps.gather.off"
+  ],
+  "pressed": [
+   "apps.gather.off"
+  ],
+  "keyboard focus": [
+   "apps.gather.ask"
+  ],
+  "disabled with its reason": [
+   "apps.gather.blocked"
+  ],
+  "at work": [
+   "apps.gather.gathering",
+   "apps.gather.restoring"
+  ],
+  "done": [
+   "apps.gather.on"
+  ],
+  "failed": [
+   "apps.gather.failed",
+   "apps.gather.blocked"
+  ],
+  "not connected": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "changed by somebody else meanwhile": "none: one switch and one question: nothing to list, and nobody else turns it",
+  "no right to change": "none: one switch and one question: nothing to list, and nobody else turns it"
+ },
+ "cast.card": {
+  "empty": [
+   "cast.card.rest"
+  ],
+  "loading": [
+   "cast.card.loading"
+  ],
+  "normal": [
+   "cast.card.work"
+  ],
+  "long text": [
+   "cast.card.long"
+  ],
+  "Vietnamese text": [
+   "cast.card.vi"
+  ],
+  "many": [
+   "cast.card.many"
+  ],
+  "too many": [
+   "cast.card.too_many",
+   "cast.card.many"
+  ],
+  "pointer over": [
+   "cast.card.hover"
+  ],
+  "pressed": [
+   "cast.card.pressed"
+  ],
+  "keyboard focus": [
+   "cast.card.focus"
+  ],
+  "disabled with its reason": "none: the card is never turned off: its character only shows the run",
+  "at work": [
+   "cast.card.work"
+  ],
+  "done": [
+   "cast.card.done"
+  ],
+  "failed": [
+   "cast.card.stuck"
+  ],
+  "not connected": [
+   "cast.card.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "cast.card.moved"
+  ],
+  "no right to change": "none: the character only shows the run, it changes nothing"
+ },
+ "cast.shelf": {
+  "empty": [
+   "cast.shelf.empty"
+  ],
+  "loading": "none: the shelf draws teams the page already read; a sheet that is not there is card.loading",
+  "normal": [
+   "cast.shelf.resting"
+  ],
+  "long text": [
+   "cast.shelf.long"
+  ],
+  "Vietnamese text": [
+   "cast.shelf.long"
+  ],
+  "many": [
+   "cast.shelf.many"
+  ],
+  "too many": [
+   "cast.shelf.many"
+  ],
+  "pointer over": [
+   "cast.shelf.hover"
+  ],
+  "pressed": [
+   "cast.shelf.pressed"
+  ],
+  "keyboard focus": [
+   "cast.shelf.focus"
+  ],
+  "disabled with its reason": "none: a team on the shelf is always open to a click",
+  "at work": "none: a team with a run is not on the shelf: its character is on its card",
+  "done": "none: the shelf holds the teams with no run: an end is seen on the card",
+  "failed": "none: a run that failed is shown on its card, set aside",
+  "not connected": "none: the shelf keeps the last reading; card.offline says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "cast.shelf.empty"
+  ],
+  "no right to change": "none: the shelf only shows who rests"
+ },
+ "cast.road": {
+  "empty": "none: a release without tickets is the release widget's own empty state, without a lead",
+  "loading": "none: the lead appears once the release is read",
+  "normal": [
+   "cast.road.walking"
+  ],
+  "long text": "none: the road has no words of its own",
+  "Vietnamese text": "none: the road has no words of its own",
+  "many": [
+   "cast.road.many"
+  ],
+  "too many": [
+   "cast.road.many"
+  ],
+  "pointer over": "none: the lead is a picture: the release widget under it has its own states",
+  "pressed": "none: nothing to press on the lead",
+  "keyboard focus": "none: the lead takes no focus",
+  "disabled with its reason": "none: nothing to turn off",
+  "at work": [
+   "cast.road.walking"
+  ],
+  "done": [
+   "cast.road.ready"
+  ],
+  "failed": [
+   "cast.road.paused"
+  ],
+  "not connected": "none: the widget keeps the last reading and says so itself",
+  "changed by somebody else meanwhile": [
+   "cast.road.stepped",
+   "cast.road.asks"
+  ],
+  "no right to change": "none: the road only shows the release"
+ },
+ "call.caller": {
+  "empty": [
+   "call.caller.quiet"
+  ],
+  "loading": [
+   "call.caller.loading"
+  ],
+  "normal": [
+   "call.caller.asking"
+  ],
+  "long text": [
+   "call.caller.long"
+  ],
+  "Vietnamese text": [
+   "call.caller.vi"
+  ],
+  "many": [
+   "call.caller.next",
+   "call.caller.third"
+  ],
+  "too many": [
+   "call.caller.calm"
+  ],
+  "pointer over": [
+   "call.caller.hover"
+  ],
+  "pressed": [
+   "call.caller.pressed"
+  ],
+  "keyboard focus": [
+   "call.caller.focus"
+  ],
+  "disabled with its reason": [
+   "call.caller.offline",
+   "call.caller.no_right"
+  ],
+  "at work": [
+   "call.caller.sending"
+  ],
+  "done": [
+   "call.caller.answered"
+  ],
+  "failed": [
+   "call.caller.failed",
+   "call.caller.read_failed"
+  ],
+  "not connected": [
+   "call.caller.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "call.caller.elsewhere",
+   "call.caller.by_clock",
+   "call.caller.withdrawn",
+   "call.caller.locked"
+  ],
+  "no right to change": [
+   "call.caller.no_right"
+  ]
+ },
+ "call.row": {
+  "empty": [
+   "call.row.empty"
+  ],
+  "loading": "none: the row is drawn from the questions the caller already read",
+  "normal": [
+   "call.row.waiting"
+  ],
+  "long text": [
+   "call.row.all"
+  ],
+  "Vietnamese text": [
+   "call.row.all"
+  ],
+  "many": [
+   "call.row.eight"
+  ],
+  "too many": [
+   "call.row.all"
+  ],
+  "pointer over": [
+   "call.row.hover"
+  ],
+  "pressed": [
+   "call.row.pressed"
+  ],
+  "keyboard focus": [
+   "call.row.focus"
+  ],
+  "disabled with its reason": "none: one who waits can always be asked to step forward, except while an answer is on its way: the card in front says so",
+  "at work": [
+   "call.row.switched"
+  ],
+  "done": [
+   "call.row.empty"
+  ],
+  "failed": "none: choosing who steps forward saves nothing, so it cannot fail",
+  "not connected": "none: the row keeps what it last read; the card in front says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "call.row.pair"
+  ],
+  "no right to change": "none: everyone may look at who waits"
+ },
+ "call.take_all": {
+  "empty": [
+   "call.take_all.gone"
+  ],
+  "loading": "none: the list shows answers already read with the questions",
+  "normal": [
+   "call.take_all.offered"
+  ],
+  "long text": [
+   "call.take_all.list"
+  ],
+  "Vietnamese text": [
+   "call.take_all.list"
+  ],
+  "many": [
+   "call.take_all.offered"
+  ],
+  "too many": [
+   "call.take_all.list"
+  ],
+  "pointer over": [
+   "call.take_all.hover"
+  ],
+  "pressed": [
+   "call.take_all.pressed"
+  ],
+  "keyboard focus": [
+   "call.take_all.focus"
+  ],
+  "disabled with its reason": "none: without the right or the board the chip is not offered: the card says why",
+  "at work": [
+   "call.take_all.sent"
+  ],
+  "done": [
+   "call.take_all.sent"
+  ],
+  "failed": [
+   "call.take_all.partly"
+  ],
+  "not connected": "none: the chip goes with the board: the card says why nothing can be sent",
+  "changed by somebody else meanwhile": [
+   "call.take_all.changed"
+  ],
+  "no right to change": "none: the chip is only shown to who may answer"
+ },
+ "call.levels": {
+  "empty": [
+   "call.levels.after"
+  ],
+  "loading": "none: the level comes with the question",
+  "normal": [
+   "call.levels.can_wait"
+  ],
+  "long text": [
+   "call.levels.can_wait"
+  ],
+  "Vietnamese text": [
+   "call.levels.can_wait"
+  ],
+  "many": [
+   "call.levels.can_wait"
+  ],
+  "too many": [
+   "call.levels.can_wait"
+  ],
+  "pointer over": "none: a tag and a count are read, not pointed at; the card under them has its own states",
+  "pressed": "none: nothing to press on a tag",
+  "keyboard focus": "none: a tag takes no focus: the card under it does",
+  "disabled with its reason": "none: nothing to turn off",
+  "at work": [
+   "call.levels.can_wait"
+  ],
+  "done": [
+   "call.levels.after"
+  ],
+  "failed": "none: showing a level saves nothing",
+  "not connected": "none: the last read levels stay; the call says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "call.levels.news"
+  ],
+  "no right to change": "none: everyone who sees the board sees the tags"
+ },
+ "corner.window": {
+  "empty": [
+   "corner.window.away"
+  ],
+  "loading": [
+   "corner.window.loading"
+  ],
+  "normal": [
+   "corner.window.shown"
+  ],
+  "long text": [
+   "corner.window.long"
+  ],
+  "Vietnamese text": [
+   "corner.window.vi"
+  ],
+  "many": [
+   "corner.window.moved"
+  ],
+  "too many": [
+   "corner.window.silent"
+  ],
+  "pointer over": [
+   "corner.window.hover"
+  ],
+  "pressed": [
+   "corner.window.pressed"
+  ],
+  "keyboard focus": [
+   "corner.window.focus"
+  ],
+  "disabled with its reason": [
+   "corner.window.no_options",
+   "corner.window.offline"
+  ],
+  "at work": [
+   "corner.window.sending"
+  ],
+  "done": [
+   "corner.window.answered"
+  ],
+  "failed": [
+   "corner.window.failed"
+  ],
+  "not connected": [
+   "corner.window.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "corner.window.leaving"
+  ],
+  "no right to change": "none: the window opens only for who may answer"
+ },
+ "corner.tab": {
+  "empty": [
+   "corner.tab.gone"
+  ],
+  "loading": "none: the tab appears with a count already read",
+  "normal": [
+   "corner.tab.three"
+  ],
+  "long text": [
+   "corner.tab.three"
+  ],
+  "Vietnamese text": "none: the tab has a face and a number, no words",
+  "many": [
+   "corner.tab.nine"
+  ],
+  "too many": [
+   "corner.tab.nine"
+  ],
+  "pointer over": [
+   "corner.tab.hover"
+  ],
+  "pressed": [
+   "corner.tab.pressed"
+  ],
+  "keyboard focus": [
+   "corner.tab.focus"
+  ],
+  "disabled with its reason": "none: the tab can always open the window",
+  "at work": [
+   "corner.tab.reminder"
+  ],
+  "done": [
+   "corner.tab.gone"
+  ],
+  "failed": "none: opening the window saves nothing",
+  "not connected": "none: the window it opens says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "corner.tab.one"
+  ],
+  "no right to change": "none: the tab opens only for who may answer"
+ },
+ "corner.settings": {
+  "empty": [
+   "corner.settings.off"
+  ],
+  "loading": "none: preferences are read with the app",
+  "normal": [
+   "corner.settings.on"
+  ],
+  "long text": [
+   "corner.settings.on"
+  ],
+  "Vietnamese text": "none: fixed words of the app, no user text",
+  "many": [
+   "corner.settings.on"
+  ],
+  "too many": "none: three rows, nothing grows",
+  "pointer over": [
+   "corner.settings.hover"
+  ],
+  "pressed": [
+   "corner.settings.pressed"
+  ],
+  "keyboard focus": [
+   "corner.settings.focus"
+  ],
+  "disabled with its reason": [
+   "corner.settings.unknown"
+  ],
+  "at work": [
+   "corner.settings.shortcut"
+  ],
+  "done": [
+   "corner.settings.shortcut_set"
+  ],
+  "failed": [
+   "corner.settings.failed"
+  ],
+  "not connected": [
+   "corner.settings.failed"
+  ],
+  "changed by somebody else meanwhile": [
+   "corner.settings.quiet_until"
+  ],
+  "no right to change": "none: these are this computer's own settings"
+ },
+ "lock.page": {
+  "empty": [
+   "lock.page.empty"
+  ],
+  "loading": [
+   "lock.page.loading"
+  ],
+  "normal": [
+   "lock.page.board"
+  ],
+  "long text": [
+   "lock.page.long"
+  ],
+  "Vietnamese text": [
+   "lock.page.vi"
+  ],
+  "many": [
+   "lock.page.asks_many"
+  ],
+  "too many": [
+   "lock.page.asks_many"
+  ],
+  "pointer over": "none: the locked screen has no control: nothing reacts to the pointer",
+  "pressed": "none: nothing on the locked screen can be pressed",
+  "keyboard focus": "none: the locked screen takes no focus: the password field is the system's",
+  "disabled with its reason": "none: nothing on it can be turned on or off",
+  "at work": [
+   "lock.page.board"
+  ],
+  "done": [
+   "lock.page.rest"
+  ],
+  "failed": [
+   "lock.page.failed"
+  ],
+  "not connected": [
+   "lock.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "lock.page.numbers_changed"
+  ],
+  "no right to change": "none: nothing can be changed from a locked screen"
+ },
+ "lock.settings": {
+  "empty": [
+   "lock.settings.picture"
+  ],
+  "loading": "none: preferences are read with the app",
+  "normal": [
+   "lock.settings.board"
+  ],
+  "long text": [
+   "lock.settings.hidden"
+  ],
+  "Vietnamese text": "none: fixed words of the app; titles shown are those of the board",
+  "many": [
+   "lock.settings.full"
+  ],
+  "too many": [
+   "lock.settings.full"
+  ],
+  "pointer over": [
+   "lock.settings.hover"
+  ],
+  "pressed": [
+   "lock.settings.pressed"
+  ],
+  "keyboard focus": [
+   "lock.settings.focus"
+  ],
+  "disabled with its reason": [
+   "lock.settings.managed",
+   "lock.settings.offline"
+  ],
+  "at work": [
+   "lock.settings.saving"
+  ],
+  "done": [
+   "lock.settings.board"
+  ],
+  "failed": [
+   "lock.settings.failed"
+  ],
+  "not connected": [
+   "lock.settings.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "lock.settings.changed"
+  ],
+  "no right to change": [
+   "lock.settings.managed"
+  ]
+ },
+ "lock.quiet": {
+  "empty": [
+   "lock.quiet.off"
+  ],
+  "loading": "none: the quiet screen draws what the lock page already holds",
+  "normal": [
+   "lock.quiet.set"
+  ],
+  "long text": "none: fixed words; long titles are lock.page's",
+  "Vietnamese text": "none: fixed words of the app",
+  "many": "none: one quiet screen",
+  "too many": "none: one quiet screen",
+  "pointer over": "none: any move of the pointer closes it",
+  "pressed": "none: any press closes it and is not passed on",
+  "keyboard focus": [
+   "lock.quiet.showing"
+  ],
+  "disabled with its reason": [
+   "lock.quiet.no_picture",
+   "lock.quiet.held"
+  ],
+  "at work": [
+   "lock.quiet.showing"
+  ],
+  "done": [
+   "lock.quiet.leaving"
+  ],
+  "failed": "none: showing it saves nothing",
+  "not connected": "none: it shows the last reading, as lock.page offline does",
+  "changed by somebody else meanwhile": [
+   "lock.quiet.held"
+  ],
+  "no right to change": "none: it is this computer's own setting"
+ },
+ "lock.password": {
+  "empty": [
+   "lock.password.off"
+  ],
+  "loading": "none: the question is asked from a count already kept",
+  "normal": [
+   "lock.password.ask"
+  ],
+  "long text": [
+   "lock.password.ask"
+  ],
+  "Vietnamese text": "none: fixed words of the app",
+  "many": "none: one question at a time",
+  "too many": "none: three locks, then one question",
+  "pointer over": [
+   "lock.password.hover"
+  ],
+  "pressed": [
+   "lock.password.pressed"
+  ],
+  "keyboard focus": [
+   "lock.password.focus"
+  ],
+  "disabled with its reason": [
+   "lock.password.off"
+  ],
+  "at work": [
+   "lock.password.trial"
+  ],
+  "done": [
+   "lock.password.kept"
+  ],
+  "failed": [
+   "lock.password.unanswered"
+  ],
+  "not connected": "none: the question and its answer stay on this computer",
+  "changed by somebody else meanwhile": [
+   "lock.password.trial"
+  ],
+  "no right to change": "none: it is this computer's own setting"
  }
 }

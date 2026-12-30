@@ -1,0 +1,315 @@
+/* The Layouts menu, the preview of a wish and Home's settings (`design/detail/desk.css`). */
+.desk .dchip.dchip-layouts,
+.desk .dchip.dchip-gear {
+  position: absolute;
+  padding: var(--space-0);
+  gap: var(--space-8);
+}
+.desk .dchip.dchip-layouts {
+  width: var(--size-133);
+}
+.desk .dchip.dchip-gear {
+  width: var(--size-48);
+}
+.desk .veil {
+  position: absolute;
+  inset: var(--space-0);
+  background-color: var(--veil);
+  z-index: var(--layer-shade);
+}
+/* a dialog comes with its own box */
+.desk dialog.panel {
+  right: auto;
+  margin: var(--space-0);
+  border: none;
+}
+.desk .panel.panel-layouts {
+  width: var(--size-568);
+  max-height: calc(100% - var(--size-150));
+  padding: var(--space-22);
+  gap: var(--space-0);
+  overflow-y: auto;
+}
+.desk .panel.panel-ask {
+  left: calc(50% - var(--size-560) / 2);
+  top: var(--size-220);
+  width: var(--size-560);
+  padding: var(--space-22);
+}
+.desk .panel.panel-settings {
+  top: var(--space-24);
+  left: calc(50% - var(--size-700) / 2);
+  width: var(--size-700);
+  max-height: calc(100% - var(--size-48));
+  padding: var(--space-22);
+  gap: var(--space-0);
+}
+.desk .panel.panel-settings .settings-body {
+  overflow: auto;
+  min-height: var(--space-0);
+}
+.desk .panel.panel-choices {
+  max-height: calc(100% - var(--size-48));
+}
+.desk .panel-h {
+  display: block;
+  margin-top: var(--space-15);
+  font-size: var(--text-20);
+  font-weight: var(--weight-800);
+}
+.desk .set-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-20);
+  padding: var(--space-9) var(--space-0);
+}
+.desk .set-name {
+  display: block;
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+}
+.desk .set-help {
+  display: block;
+  font-size: var(--text-14);
+  line-height: var(--leading-note);
+  color: var(--quiet);
+}
+.desk .set-row .sel {
+  width: auto;
+}
+.desk .switch {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-50);
+  height: var(--size-touch);
+}
+.desk .switch i {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: var(--size-50);
+  height: var(--size-30);
+  padding: var(--space-3);
+  border-radius: var(--radius-15);
+  background-color: var(--paper);
+  border: var(--edge) solid var(--line-field);
+}
+.desk .switch i::before {
+  content: '';
+  display: block;
+  width: var(--size-22);
+  height: var(--size-22);
+  border-radius: var(--radius-round);
+  background-color: var(--line-field);
+}
+.desk .switch:hover {
+  background-color: var(--sand);
+  border-radius: var(--radius-15);
+}
+.desk .switch[aria-checked='true'] i {
+  justify-content: flex-end;
+  background-color: var(--blue);
+  border-color: var(--blue);
+}
+.desk .switch[aria-checked='true'] i::before {
+  background-color: var(--paper);
+}
+.desk .btns {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.desk .btns.btns-end {
+  justify-content: flex-end;
+  margin-top: var(--space-20);
+}
+.desk .tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+  margin-top: var(--space-12);
+}
+.desk .tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--size-168);
+  padding: var(--space-8);
+  border-radius: var(--radius-18);
+  background-color: var(--sand-soft);
+  border: var(--space-2) solid var(--sand-soft);
+}
+.desk .tile:hover {
+  border-color: var(--line-field);
+}
+.desk .tile:active {
+  background-color: var(--sand);
+}
+.desk .tile[aria-pressed='true'] {
+  border-color: var(--orange);
+  background-color: var(--sand);
+}
+.desk .tile b {
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+}
+.desk .tile .tile-sub {
+  font-size: var(--text-13);
+  line-height: var(--leading-tight);
+  color: var(--quiet);
+}
+.desk .thumb {
+  position: relative;
+  display: block;
+  width: var(--size-148);
+  height: var(--size-94);
+  border-radius: var(--radius-8);
+  background-color: var(--blue);
+  overflow: hidden;
+}
+.desk .thumb i {
+  position: absolute;
+  display: block;
+  border-radius: var(--radius-3);
+  background-color: var(--navy);
+  border: var(--edge) solid var(--sand);
+}
+.desk .thumb i.top,
+.desk .thumb i.t-cream {
+  background-color: var(--paper);
+}
+.desk .thumb i.t-orange {
+  background-color: var(--orange);
+}
+.desk .thumb i.t-yellow {
+  background-color: var(--yellow);
+}
+.desk .thumb i.t-late {
+  background-color: var(--late);
+}
+.desk .thumb i.t-butter {
+  background-color: var(--butter);
+}
+.desk .thumb i.t-work {
+  background-color: var(--sky);
+}
+.desk .thumb i.t-deep {
+  background-color: var(--navy-deep);
+}
+.desk .thumb i.t-blue {
+  background-color: var(--blue);
+}
+.desk .thumb .sun {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-10);
+  width: var(--space-18);
+  height: var(--space-18);
+  border-radius: var(--radius-round);
+  background-color: var(--yellow);
+}
+.desk .thumb .tree {
+  position: absolute;
+  bottom: var(--space-0);
+  left: var(--space-18);
+  width: var(--space-18);
+  height: var(--size-78);
+  background-color: var(--paint-cypress);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.desk .suggest {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-12);
+  padding: var(--space-10) var(--space-14);
+  border-radius: var(--radius-14);
+  background-color: var(--butter);
+  font-size: var(--text-14);
+  text-align: left;
+}
+.desk .suggest b {
+  display: block;
+  font-size: var(--text-16);
+  font-weight: var(--weight-800);
+}
+.desk .suggest:active {
+  background-color: var(--butter-soft);
+}
+.desk .field-label {
+  display: block;
+  margin: var(--space-15) var(--space-0) var(--space-8);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+}
+.desk .field-row {
+  display: flex;
+  gap: var(--space-8);
+}
+.desk .field:disabled {
+  background-color: var(--sand-soft);
+  color: var(--quiet);
+  border-style: dashed;
+}
+.desk .foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+  font-size: var(--text-13);
+  color: var(--quiet);
+}
+.desk .panel.preview {
+  top: var(--size-180);
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-18);
+  width: var(--size-720);
+  padding: var(--space-18) var(--space-24);
+  border-radius: var(--radius-24);
+}
+.desk .preview p {
+  flex: 1;
+  font-size: var(--text-15);
+  line-height: var(--leading-note);
+}
+.desk .preview p b {
+  display: block;
+  font-size: var(--text-18);
+}
+.desk .hello.hello-news {
+  top: var(--space-30);
+  bottom: auto;
+  white-space: normal;
+  max-width: var(--size-700);
+}
+/* the list of a choice stands over the panel, at its right */
+.desk .panel.panel-settings .panel-choices {
+  right: var(--space-22);
+  top: var(--size-150);
+}
+.desk .panel.panel-settings .panel-choices .sel {
+  width: 100%;
+}
+/* while a proposal waits for its answer the header's buttons do nothing, and look it */
+.desk .is-proposed .dchip {
+  cursor: default;
+  filter: opacity(0.55);
+}
+
+/* the small picture of a painting, before its name */
+.desk .sel-thumb {
+  flex-shrink: 0;
+  width: var(--size-30);
+  height: var(--size-18);
+  object-fit: cover;
+  border-radius: var(--radius-4);
+}
+.desk .sel-thumb + .sel-words {
+  margin-right: auto;
+}

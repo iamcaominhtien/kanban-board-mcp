@@ -25,6 +25,7 @@ pub mod ai_editor;
 pub mod ai_sketch;
 pub mod assist;
 pub mod docs_ai;
+pub mod home_wish;
 pub mod idea_ai;
 
 /// Every route of this area in one block (`docs_ai_router`, `assist_router`, `ai_editor_router`, `ai_sketch_router`,
@@ -36,6 +37,7 @@ pub fn routes() -> Routes {
         .merge(ai_editor::routes())
         .merge(ai_sketch::routes())
         .merge(idea_ai::routes())
+        .merge(home_wish::routes())
 }
 
 /// What a route of this area answers when it fails.

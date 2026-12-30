@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import pkg from './package.json'
+// @ts-expect-error -- plain JavaScript, shared with vite.config.js
+import { shipLicences } from './ship-licences.js'
 
 // `vitest --changed` follows the import of `CHANGELOG.md?raw` without its `?raw` and would read the text as code
 const releaseNotesAsText = {
@@ -9,7 +11,7 @@ const releaseNotesAsText = {
 }
 
 export default defineConfig({
-  plugins: [react(), releaseNotesAsText],
+  plugins: [react(), releaseNotesAsText, shipLicences],
   // The build's own version, compared with GET /version to detect an out-of-date tab
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   base: './',

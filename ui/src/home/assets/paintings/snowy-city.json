@@ -1,0 +1,84 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "tree": {
+   "file": "snowy-city-tree.webp",
+   "frameSize": 300
+  },
+  "star": {
+   "file": "snowy-city-star.webp",
+   "frameSize": 120
+  },
+  "windows": {
+   "file": "snowy-city-windows.webp",
+   "frameSize": 280
+  },
+  "windows-right": {
+   "file": "snowy-city-windows-right.webp",
+   "frameSize": 280
+  },
+  "snow": {
+   "file": "snowy-city-snow.webp",
+   "frameSize": 360
+  },
+  "snow-right": {
+   "file": "snowy-city-snow-right.webp",
+   "frameSize": 360
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "snowy-city-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "tree", "x": 1080, "y": 1425, "size": 300 },
+    { "strip": "star", "x": 1535, "y": 110, "size": 120 },
+    { "strip": "windows", "x": 495, "y": 510, "size": 280 },
+    { "strip": "windows-right", "x": 2010, "y": 500, "size": 280 },
+    { "strip": "snow", "x": 1080, "y": 40, "size": 360 },
+    { "strip": "snow-right", "x": 1800, "y": 120, "size": 360 }
+   ]
+  },
+  "16x9": {
+   "file": "snowy-city-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "tree", "x": 1440, "y": 1780, "size": 400 },
+    { "strip": "star", "x": 2047, "y": 27, "size": 160 },
+    { "strip": "windows", "x": 660, "y": 560, "size": 373 },
+    { "strip": "windows-right", "x": 2680, "y": 547, "size": 373 },
+    { "strip": "snow", "x": 1440, "y": -67, "size": 480 },
+    { "strip": "snow-right", "x": 2400, "y": 40, "size": 480 }
+   ]
+  },
+  "21x9": {
+   "file": "snowy-city-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "star", "x": 1833, "y": -12, "size": 143 },
+    { "strip": "windows", "x": 591, "y": 466, "size": 334 },
+    { "strip": "windows-right", "x": 2401, "y": 454, "size": 334 },
+    { "strip": "snow", "x": 1290, "y": -96, "size": 430 },
+    { "strip": "snow-right", "x": 2150, "y": 0, "size": 430 }
+   ]
+  },
+  "9x16": {
+   "file": "snowy-city-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "tree", "x": -14, "y": 2027, "size": 427 },
+    { "strip": "star", "x": 633, "y": 156, "size": 171 },
+    { "strip": "windows-right", "x": 1308, "y": 711, "size": 398 },
+    { "strip": "snow", "x": -14, "y": 57, "size": 512 },
+    { "strip": "snow-right", "x": 1010, "y": 171, "size": 512 }
+   ]
+  }
+ }
+}

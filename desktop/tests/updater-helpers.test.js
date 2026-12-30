@@ -22,7 +22,22 @@ test('pickAsset selects installer by platform and arch', () => {
   assert.equal(pickAsset(release, 'darwin', 'arm64').name, 'Kanban.Board-2.4.0-arm64.dmg');
   assert.equal(pickAsset(release, 'darwin', 'x64').name, 'Kanban.Board-2.4.0.dmg');
   assert.equal(pickAsset(release, 'win32', 'x64').name, 'Kanban.Board.Setup.2.4.0.exe');
-  assert.equal(pickAsset(release, 'linux', 'x64'), null);
+  assert.equal(pickAsset(release, 'linux', 'x64'), null); // this release has no Linux file
+});
+
+test('Linux x64 is offered a release that has a Linux file, and only as a link', () => {
+  const linux = { ...release, assets: [...release.assets, asset('Kanban-Board-2.4.0.AppImage'), asset('kanban-board_2.4.0_amd64.deb')] };
+  assert.equal(pickAsset(linux, 'linux', 'x64').name, 'Kanban-Board-2.4.0.AppImage');
+  assert.equal(pickAsset(linux, 'linux', 'arm64'), null);
+  const debOnly = { ...release, assets: [asset('kanban-board_2.4.0_amd64.deb')] };
+  assert.equal(pickAsset(debOnly, 'linux', 'x64').name, 'kanban-board_2.4.0_amd64.deb');
+  const ctx = { currentVersion: '2.3.0', arch: 'x64' };
+  assert.equal(buildUpdateInfo(linux, { ...ctx, platform: 'linux' }).linkOnly, true);
+  assert.equal(buildUpdateInfo(linux, { ...ctx, platform: 'win32' }).linkOnly, false);
+  assert.equal(buildUpdateInfo(release, { ...ctx, platform: 'linux' }), null);
+  // the new Linux files do not change what macOS and Windows pick
+  assert.equal(pickAsset(linux, 'darwin', 'x64').name, 'Kanban.Board-2.4.0.dmg');
+  assert.equal(pickAsset(linux, 'win32', 'x64').name, 'Kanban.Board.Setup.2.4.0.exe');
 });
 
 test('buildUpdateInfo returns null when not newer, draft, or prerelease', () => {

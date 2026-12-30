@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: every screen its own Home (B20)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
+<script src="desk.js"></script>
+<script>
+'use strict';
+const { esc, at } = P;
+const id = (state) => `screens.list.${state}`;
+const first = (state) => `screens.first.${state}`;
+
+const BUILT = { key: 's1', name: 'Built-in', size: '1512 × 982' };
+const WIDE = { key: 's2', name: 'DELL U3423WE', size: '3440 × 1440', cls: ' mon-wide' };
+const TALL = { key: 's3', name: 'DELL P2419H', size: '1080 × 1920', cls: ' mon-tall' };
+
+/** The screens as they stand on the desk, in their true places and proportions. */
+const map = (list, chosen, o = {}) => `<div class="desk-map" data-el="map" data-v="Desk map">${list.map((m, i) => `<button type="button" class="mon${m.cls ?? ''}${m.off ? ' mon-off' : ''}${o.look === m.key ? ' is-hover' : ''}${o.focus === m.key ? ' is-focus' : ''}" aria-pressed="${m.key === chosen}" title="${esc(m.name)}"${at({ v: m.off ? 'Screen, not connected' : 'Screen on the desk', el: `mon-${m.key}`, f: 'screens[].name, screens[].match', to: o.to?.[m.key], label: `${m.name}, ${m.size}${i === 0 ? ', main screen' : ''}`, focus: o.focus === m.key })}>${o.numbers ? `<span class="mon-num" data-v="Number on a screen">${i + 1}</span>` : ''}<b data-v="Name of a screen">${esc(m.name)}</b><span data-v="Size of a screen">${m.size}</span></button>`).join('')}</div>`;
+
+/** The setup of the chosen screen. Nothing turns off every choice but Lock screen; Same as turns off every one but Show. */
+function setup(o = {}) {
+  const v = { show: 'Home', same: 'Its own', layout: 'Board and shelf', project: 'Kanban Redesign', days: '7 days', background: 'The Starry Night', movement: 'Full', lock: 'Board', ...o.values };
+  const off = (key) => {
+    if (o.same && key !== 'show' && key !== 'same') return `Follows ${o.same}`;
+    if (o.nothing && key !== 'show' && key !== 'lock') return 'This screen shows nothing';
+    return undefined;
+  };
+  const pick = (name, help, value, key) => D.setRow(name, help, D.select(value, { name, to: o.toSelect?.[key], why: off(key) }));
+  return [
+    pick('Show', 'What this screen shows.', v.show, 'show'),
+    pick('Same as', 'One setup for several screens.', v.same, 'same'),
+    pick('Layout', '', v.layout, 'layout'),
+    pick('Project', '', v.project, 'project'),
+    pick('Show changes from', '', v.days, 'days'),
+    pick('Background', '', v.background, 'background'),
+    pick('Movement', '', v.movement, 'movement'),
+    pick('Lock screen', 'What it shows.', v.lock, 'lock'),
+  ].join('');
+}
+
+/** What is one for every screen stands below the screens. */
+const shared = () => {
+  const sw = (name, help, on = true) => D.setRow(name, help, D.toggle(on, name));
+  return `${D.section('Every screen')}${sw('Backlog column', 'On screens of 12 squares or more.')}${sw('Suggest a layout', 'A line in the Layouts menu. Uses no tokens.')}${sw('Ask AI for a layout', 'Only when you send a wish. Uses your Claude plan.')}${D.section('Computer')}${sw('Home on the desktop', 'Home stands behind your icons, in place of the wallpaper.', false)}${sw('Gather desktop icons in Apps', 'No file is moved or renamed.', false)}`;
+};
+/** The page of Settings when one screen is connected: today's rows, with no part Screens and no “Other displays”. */
+const oneScreen = () => {
+  const pick = (name, help, value) => D.setRow(name, help, D.select(value, { name }));
+  const sw = (name, help, on = true) => D.setRow(name, help, D.toggle(on, name));
+  return `<div data-el="body">${D.section('Look')}${pick('Background', 'The widgets change paint with it.', 'The Starry Night')}${pick('Movement', 'Always still on battery.', 'Full')}${D.section('Active board')}${pick('Project at start', 'Separate from the project open in the app.', 'The last one shown')}${pick('Show changes from', 'Work in progress and what waits for you always show.', '7 days')}${sw('Backlog column', 'On screens of 12 squares or more.')}${D.section('Layouts')}${pick('Start with', 'Each layout keeps its own changes.', 'Board and shelf')}${sw('Suggest a layout', 'A line in the Layouts menu. Uses no tokens.')}${sw('Ask AI for a layout', 'Only when you send a wish. Uses your Claude plan.')}${D.section('Computer')}${sw('Home on the desktop', 'Home stands behind your icons, in place of the wallpaper.', false)}${sw('Gather desktop icons in Apps', 'No file is moved or renamed.', false)}${pick('Lock screen', 'What it shows.', 'Board')}</div>`;
+};
+
+/** Settings with the part Screens first, over the Home of the built-in screen. */
+function panel(o = {}) {
+  return D.screen((box) => {
+    const behind = D.header(box, {}) + D.board(box) + D.shelf(box);
+    const doneTo = o.doneTo ?? 'home.board.normal';
+    if (o.bare) return behind + D.settings(box, o.bare, { doneTo });
+    const list = o.list ?? [BUILT, WIDE];
+    const chosen = o.chosen ?? 's2';
+    const copyOff = o.same ? `Copy from is off while this screen follows ${o.same}.` : undefined;
+    const body = `${D.section('Screens')}${map(list, chosen, o)}<div class="btns desk-btns" data-v="Buttons under the desk map">${D.bt('Show numbers', { sand: true, el: 'show', to: o.numbersTo, look: o.numbersLook })}${D.bt('Copy from…', { sand: true, to: o.copyTo, open: Boolean(o.menu), why: copyOff })}${o.swapTo ? D.bt('Swap', { sand: true, to: o.swapTo }) : ''}</div>${D.section(`Setup of ${list.find((m) => m.key === chosen)?.name ?? 'this screen'}`)}${copyOff ? `<p class="set-help" data-v="Why a button is off">${esc(copyOff)}</p>` : ''}${o.menu ?? ''}${o.line ?? ''}${o.body ?? setup(o)}${o.after ?? ''}${shared()}`;
+    const numbers = o.numbers ? `<span class="screen-num" aria-hidden="true" data-v="Big number on a screen" data-el="screen-num">2</span>` : '';
+    return behind + D.settings(box, body, { doneTo }) + numbers;
+  });
+}
+const menu = (names, to) => `<div class="panel panel-menu copy-menu" data-el="menu" role="menu" aria-label="Copy from" data-v="Menu of screens">${names.map((n, i) => `<button type="button" class="sel" role="menuitem"${at({ v: 'Entry of a list', to: i === 0 ? to : undefined, focus: i === 0 })}><span>${n}</span></button>`).join('')}</div>`;
+const note = (text, o = {}) => D.line(text, o);
+
+/** A new screen: the painting and one small line, once. */
+function fresh(o = {}) {
+  return D.screen((box) => {
+    const left = Math.round(box.W / 2 - (o.ask ? 170 : 110));
+    if (o.gone) return '<span class="sr">This screen shows the painting only</span>';
+    const inner = o.ask
+      ? `<span data-v="Words of the line">Is this Screen 2?</span><button type="button"${at({ v: 'Button in the line', to: o.yes, focus: true })}>Yes</button><button type="button"${at({ v: 'Button in the line', to: o.no })}>No</button>`
+      : `<span data-v="Words of the line">New screen</span><button type="button" class="${o.look ? `is-${o.look}` : ''}"${at({ v: 'Button in the line', el: 'hello-button', to: o.to, focus: o.focus })}>Set up this screen</button>`;
+    return `<div class="hello" data-el="hello" data-v="Line on a new screen" role="status" style="left:${left}px">${inner}</div>`;
+  }, { dock: false });
+}
+const restored = () => D.screen((box) => D.header(box, { project: 'Notes', projectFocus: true }) + D.board(box, { columns: D.BOARD.map(([st]) => [st, st === 'todo' ? [152] : [], st === 'todo' ? 1 : 0]) }) + D.shelf(box, { places: [['claude_usage', '2x1', 0, 0], ['new_ticket', '1x1', 2, 0]] }) + D.news(box, 'Its setup is back.'));
+
+const EQUAL = [{ key: 's1', name: 'DELL U2720Q, left', size: '2560 × 1440' }, { key: 's2', name: 'DELL U2720Q, right', size: '2560 × 1440' }];
+const SIX = [BUILT, WIDE, TALL, { key: 's4', name: 'LG HDR 4K', size: '3840 × 2160' }, { key: 's5', name: 'Screen 2', size: '1920 × 1080' }, { key: 's6', name: 'EPSON PJ', size: '1280 × 800' }];
+
+const SPEC = {
+  'list.loading': () => panel({ bare: `${D.section('Screens')}<div data-el="body">${D.skel()}</div>${shared()}` }),
+  'list.failed': () => panel({ bare: `${D.section('Screens')}${D.line("Couldn't read the screens. Every screen keeps its Home.", { bad: true, el: 'body', after: D.bt('Try again', { sand: true, to: id('loading'), focus: true }) })}${shared()}` }),
+  'list.one': () => panel({ bare: oneScreen() }),
+  'list.two': () => panel({ numbersTo: id('numbers'), copyTo: id('copy_menu'), toSelect: { same: id('same_as'), show: id('show_nothing') }, to: { s1: id('chosen_main') } }),
+  'list.chosen_main': () => panel({ chosen: 's1', focus: 's1', to: { s2: id('two') }, values: { layout: 'Board and shelf', lock: 'Board' }, line: note('This is the screen you are on.') }),
+  'list.chosen_new': () => panel({ list: [BUILT, { key: 's2', name: 'Screen 2', size: '1920 × 1080' }], values: { show: 'Home', layout: 'Picture', project: 'Kanban Redesign', lock: 'Picture' }, line: note('Until you set it up, it shows the painting only.'), to: { s1: id('two') } }),
+  'list.hover': () => panel({ look: 's1' }),
+  'list.focus': () => panel({ focus: 's1' }),
+  'list.numbers': () => panel({ numbers: true, line: `<div class="line" data-el="line" data-v="Line in a panel" role="status"><span class="grow">Each screen shows its number for <b data-el="countdown" data-v="Seconds left">3</b> s.</span></div>` }),
+  'list.copy_menu': () => panel({ menu: menu(['Built-in'], id('copied')) }),
+  'list.copied': () => panel({ values: { layout: 'Board and shelf', background: 'The Starry Night', lock: 'Board' }, line: note('Copied from Built-in.', { after: D.bt('Undo', { sand: true, to: id('two'), focus: true }) }), to: { s1: id('two') } }),
+  'list.same_as': () => panel({ same: 'Built-in', values: { same: 'Built-in' }, toSelect: { same: id('two') }, line: note('This screen follows Built-in.') }),
+  'list.show_nothing': () => panel({ nothing: true, values: { show: 'Nothing' }, toSelect: { show: id('two') }, line: note('Home leaves this screen to the system.') }),
+  'list.three': () => panel({ list: [BUILT, WIDE, TALL], values: { layout: 'Side', project: 'All runs' }, numbersTo: id('numbers') }),
+  'list.six': () => panel({ list: SIX }),
+  'list.long': () => panel({ list: [BUILT, { key: 's2', name: 'Màn hình phòng họp tầng ba, bên cửa sổ', size: '3840 × 2160', cls: ' mon-wide' }], values: { project: 'Cửa hàng trực tuyến của gia đình chúng tôi', layout: 'Board and shelf' } }),
+  'list.equal': () => panel({ list: EQUAL, swapTo: id('swapped'), line: note('These two screens look alike. Show numbers to tell them apart.') }),
+  'list.swapped': () => panel({ list: EQUAL, swapTo: id('equal'), chosen: 's1', line: note('Swapped. Each setup moved to the other screen.') }),
+  'list.unnamed': () => panel({ list: [BUILT, { key: 's2', name: 'Screen 2', size: '1920 × 1080' }], line: note('Is this Screen 2?', { after: D.bt('Yes', { to: id('three'), focus: true }) + D.bt('No', { sand: true, to: id('unnamed_no') }) }), values: { layout: 'Picture', lock: 'Picture' } }),
+  'list.unnamed_no': () => panel({ list: [BUILT, { key: 's2', name: 'Screen 2', size: '1920 × 1080' }], values: { layout: 'Picture', lock: 'Picture' }, line: note('Kept as a new screen. Its old setup is still saved.') }),
+  'list.mirrored': () => panel({ list: [BUILT], chosen: 's1', line: note('Mirrored screens show one Home.') }),
+  'list.unplugged': () => panel({ list: [BUILT, WIDE, { ...TALL, off: true, size: 'Unplugged' }], chosen: 's3', line: note('Its setup is kept for when it comes back.'), after: `<div class="btns">${D.bt('Forget this screen', { sand: true, to: id('forgotten') })}</div>` }),
+  'list.forgotten': () => panel({ list: [BUILT, WIDE], line: note('The screen is forgotten. Plugged in again, it is a new screen.') }),
+  'list.deleted': () => panel({ toSelect: { project: id('two') }, line: note('The project of this screen was deleted. It shows Kanban Redesign now.'), values: { project: 'Kanban Redesign' } }),
+  'first.new': () => fresh({ to: id('chosen_new'), focus: true }),
+  'first.pointer': () => fresh({ look: 'hover', to: id('chosen_new') }),
+  'first.pressed': () => fresh({ look: 'pressed', to: id('chosen_new') }),
+  'first.focus': () => fresh({ look: 'focus', focus: true, to: id('chosen_new') }),
+  'first.gone': () => fresh({ gone: true }),
+  'first.ask': () => fresh({ ask: true, yes: first('restored'), no: first('new') }),
+  'first.restored': () => restored(),
+};
+const render = Object.fromEntries(Object.entries(SPEC).map(([k, v]) => [`screens.${k}`, v]));
+KB.start({ screen: 'screens', title: 'Home: every screen its own Home', render });
+</script>
+</body>
+</html>

@@ -95,8 +95,8 @@ function writeJsonAtomic(
  * Register the kanban-board MCP server in VS Code's mcp.json.
  * - Safe merge: never overwrites existing server entries.
  * - Only writes if the entry doesn't already exist or the path has changed.
- * - With `migrateFromCommand`, only an existing entry whose command equals that
- *   value is rewritten; a missing or user-customised entry is left alone.
+ * - With `migrateFromCommand` (a path or a list of paths), only an existing entry whose command is one of
+ *   them is rewritten; a missing or user-customised entry is left alone.
  * - Returns one of:
  *   'registered'         — entry was created or updated successfully
  *   'already-registered' — entry already exists with the same path
@@ -138,7 +138,7 @@ function registerMcpServer(
     !!exportCommand &&
     registered?.command === mcpStdioBinaryPath &&
     registered?.env?.KANBAN_EXPORT_CMD !== JSON.stringify(exportCommand);
-  if (migrateFromCommand && registered?.command !== migrateFromCommand && !exportStale) {
+  if (migrateFromCommand && ![migrateFromCommand].flat().includes(registered?.command) && !exportStale) {
     return 'not-stale';
   }
 

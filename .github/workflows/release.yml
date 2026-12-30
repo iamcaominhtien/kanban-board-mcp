@@ -5,17 +5,23 @@ name: Auto Release on PR Merge
 # Each platform is released when its own build is done: the first one makes the GitHub release, the others add their
 # files. One that fails, or for which GitHub has no machine, leaves the others alone and the run red; "Re-run failed
 # jobs" adds it later. The app offers an update only when the release has a file for the computer it runs on.
+# Only main releases: a run by hand on another branch publishes nothing.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      installers_only:
+        description: 'Only build the installers, on any branch: no release, no npm, nothing published'
+        type: boolean
+        default: false
 
 permissions:
   contents: write  # needed to make the release and add files to it
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
   PYTHON_VERSION: '3.12' # the guide's build
   # The Rust workspace that holds the server (the cache path below). desktop/scripts/build-server.sh names it too.
   SERVER_DIR: server
@@ -36,6 +42,8 @@ jobs:
 
       - name: Check release conditions
         id: check
+        env:
+          INSTALLERS_ONLY: ${{ inputs.installers_only }}
         run: |
           VERSION=$(node -e "console.log(require('./desktop/package.json').version)")
           echo "Detected version: $VERSION"
@@ -51,6 +59,12 @@ jobs:
           # Guard 2: CHANGELOG must contain an entry for this version
           if ! grep -q "## \[$VERSION\]" CHANGELOG.md; then
             echo "No CHANGELOG entry for $VERSION — skipping release"
+            SHOULD_RELEASE=false
+          fi
+
+          # only main releases; a run by hand on another branch, or one that only builds the installers, publishes nothing
+          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$INSTALLERS_ONLY" = "true" ]; then
+            echo "Not a release run (branch $GITHUB_REF, installers only: ${INSTALLERS_ONLY:-false}): nothing is published"
             SHOULD_RELEASE=false
           fi
 
@@ -70,12 +84,14 @@ jobs:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [check-conditions]
-    if: needs.check-conditions.outputs.should_release == 'true'
+    if: needs.check-conditions.outputs.should_release == 'true' || inputs.installers_only
     timeout-minutes: 90
     strategy:
       fail-fast: false # a platform that fails does not stop the other
       matrix:
-        os: [macos-latest, windows-latest]
+        # ubuntu: the oldest hosted one, so the server also starts on older systems (glibc 2.35: Ubuntu 22.04, Debian 12,
+        # Fedora 36 and later). GitHub drops ubuntu-22.04 in April 2027; the next one raises that floor.
+        os: [macos-latest, windows-latest, ubuntu-22.04]
     steps:
       # the commit that started the run, also when a failed job is run again after main moved on
       - uses: actions/checkout@v4
@@ -105,7 +121,54 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: bash build-desktop.sh
 
+      # how macOS will see the app: a notification needs a signature (Electron 42 on), ad hoc here
+      - name: Show the macOS signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for app in dist-desktop/mac*/*.app; do
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=2 "$app"
+          done
+
+      # the AppImage must start and serve the board; a failure here keeps the Linux files out of the release
+      - name: Start the AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          xvfb-run -a bash desktop/scripts/smoke-appimage.sh dist-desktop/*.AppImage
+
+      # the deb installs with its dependencies, and removing it leaves the board's data alone
+      - name: Install and remove the deb (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p ~/.kanban-board ~/.config/kanban-board-desktop
+          echo keep > ~/.kanban-board/ci-canary
+          echo keep > ~/.config/kanban-board-desktop/ci-canary
+          sudo apt-get update && sudo apt-get install -y ./dist-desktop/*.deb
+          test -x '/opt/Kanban Board/resources/kanban-mcp-stdio/kanban-mcp-stdio'
+          xvfb-run -a bash desktop/scripts/smoke-appimage.sh '/opt/Kanban Board/kanban-board'
+          sudo dpkg -r kanban-board
+          test "$(cat ~/.kanban-board/ci-canary)" = keep
+          test "$(cat ~/.config/kanban-board-desktop/ci-canary)" = keep
+
+      - name: Keep the installers as files of the run
+        if: inputs.installers_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            dist-desktop/*.dmg
+            dist-desktop/*Setup*.exe
+            dist-desktop/*.AppImage
+            dist-desktop/*.deb
+          if-no-files-found: error
+
       - name: Add the installers to the release
+        if: needs.check-conditions.outputs.should_release == 'true' && !inputs.installers_only
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,7 +176,7 @@ jobs:
           NOTES: ${{ needs.check-conditions.outputs.release_notes }}
         run: |
           shopt -s nullglob
-          bash .github/scripts/add-to-release.sh dist-desktop/*.dmg dist-desktop/*Setup*.exe
+          bash .github/scripts/add-to-release.sh dist-desktop/*.dmg dist-desktop/*Setup*.exe dist-desktop/*.AppImage dist-desktop/*.deb
 
   # The guide is attached to the release: the full PDF, and the stand-alone PDFs (quick start, shortcut sheet,
   # administration…) packed into one zip so the release page lists two guide files, not eight. A problem here never

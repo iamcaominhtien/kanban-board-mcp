@@ -1,0 +1,50 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #22334a;
+  font: 16px/1.4 system-ui, sans-serif;
+  cursor: default;
+  user-select: none;
+}
+
+#painting {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#characters canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+#panel {
+  position: absolute;
+  visibility: hidden; /* until its place is known */
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: 300px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: #fdf6e7;
+  color: #2b2620;
+}
+
+#count {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: #23563f;
+  color: #fff;
+  font: inherit;
+}
+
+#count:active {
+  background: #17402e;
+}

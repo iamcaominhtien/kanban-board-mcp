@@ -1,0 +1,84 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "sun": {
+   "file": "sunrise-sun.webp",
+   "frameSize": 450
+  },
+  "road": {
+   "file": "sunrise-road.webp",
+   "frameSize": 292
+  },
+  "road-far": {
+   "file": "sunrise-road-far.webp",
+   "frameSize": 315
+  },
+  "boat": {
+   "file": "sunrise-boat.webp",
+   "frameSize": 450
+  },
+  "boat-left": {
+   "file": "sunrise-boat-left.webp",
+   "frameSize": 382
+  },
+  "smoke": {
+   "file": "sunrise-smoke.webp",
+   "frameSize": 450
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "sunrise-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "sun", "x": 1526, "y": 212, "size": 450 },
+    { "strip": "road", "x": 1613, "y": 898, "size": 292 },
+    { "strip": "road-far", "x": 1584, "y": 1166, "size": 315 },
+    { "strip": "boat", "x": 1116, "y": 1120, "size": 450 },
+    { "strip": "boat-left", "x": 646, "y": 938, "size": 382 },
+    { "strip": "smoke", "x": 450, "y": 130, "size": 450 }
+   ]
+  },
+  "16x9": {
+   "file": "sunrise-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "sun", "x": 2034, "y": 168, "size": 600 },
+    { "strip": "road", "x": 2151, "y": 1083, "size": 390 },
+    { "strip": "road-far", "x": 2112, "y": 1440, "size": 420 },
+    { "strip": "boat", "x": 1488, "y": 1380, "size": 600 },
+    { "strip": "boat-left", "x": 861, "y": 1137, "size": 510 },
+    { "strip": "smoke", "x": 600, "y": 60, "size": 600 }
+   ]
+  },
+  "21x9": {
+   "file": "sunrise-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "sun", "x": 1822, "y": -54, "size": 538 },
+    { "strip": "road", "x": 1927, "y": 766, "size": 349 },
+    { "strip": "road-far", "x": 1892, "y": 1086, "size": 376 },
+    { "strip": "boat", "x": 1333, "y": 1032, "size": 538 },
+    { "strip": "boat-left", "x": 771, "y": 814, "size": 457 },
+    { "strip": "smoke", "x": 538, "y": -150, "size": 538 }
+   ]
+  },
+  "9x16": {
+   "file": "sunrise-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "sun", "x": 624, "y": 531, "size": 516 },
+    { "strip": "road", "x": 724, "y": 1317, "size": 335 },
+    { "strip": "road-far", "x": 691, "y": 1624, "size": 361 },
+    { "strip": "boat", "x": 155, "y": 1573, "size": 516 }
+   ]
+  }
+ }
+}

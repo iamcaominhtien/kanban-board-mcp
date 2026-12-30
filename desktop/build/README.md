@@ -18,5 +18,9 @@ Without notarization, macOS users must right-click → Open to bypass Gatekeeper
 
 `../scripts/build-server.sh` builds the Rust programs `kanban-server` and `kanban-mcp-stdio` (`server/`) into
 `dist-server/kanban-mcp-stdio/`, and `package.json` copies that folder into the app's Resources (`extraResources` of
-`mac` and `win`). The programs are signed with the app when a signing identity is set; `entitlements.mac.plist`
+`mac`, `win` and `linux`). On Linux an AppImage copies it on to the data folder, since its own mount goes away when the
+app quits. The programs are signed with the app; `entitlements.mac.plist`
 applies to the whole app, Electron's helpers included.
+
+`mac.identity` is `-`, so the app is signed ad hoc (macOS shows notifications only for a signed app). electron-builder
+first looks for a certificate in the keychain whose name contains `-` and would sign with that one.

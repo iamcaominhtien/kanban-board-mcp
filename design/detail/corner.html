@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: a call while another app covers it (B14)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="cast.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
+<script src="desk.js"></script>
+<script src="cast.js"></script>
+<script src="flow.js"></script>
+<script>
+'use strict';
+const { esc, at } = P;
+const { lead, then } = FLOW;
+const SEC = CAST.CALLS[1];
+const W = (s) => `corner.window.${s}`;
+const T = (s) => `corner.tab.${s}`;
+const O = (s) => `corner.settings.${s}`;
+const SIZE = { w: 860, h: 460, foot: 48 };
+
+// ---- who waits, and where a click leads: the moments of flow.js, the same as on Home
+const SHOWN = { front: 'sec', row: ['rev', 'q1'] };
+const TABBED = { row: ['sec', 'rev', 'q1'] };
+/** The moment on the stage, for check.mjs: the window shows only the one in front. */
+const said = (m) => `<i hidden data-moment="${esc(FLOW.write(m))}"></i>`;
+/** The states for a moment in which nobody is in front: the tab, with the line of an answer just given, or nothing. */
+function closed(m) {
+  if (!m.row.length) return [m.lines.length ? W('sent') : W('leaving'), W('away')];
+  return [m.lines.length && T('sent'), T(['one', 'two', 'three'][m.row.length - 1] ?? 'nine')];
+}
+const opened = (m) => [m, [m.lines.length ? W('after') : W('shown')]];
+/** What each control does at the moment `m`: the table in call.md. The next one comes only when the tab is clicked. */
+const DO = {
+  answer: (m, a) => [FLOW.answer(m, a), [W('answered')]],
+  later: (m) => { const n = FLOW.putOff(m); return [n, closed(n)]; },
+  aside: (m) => { const n = FLOW.moment({ ...m, front: null, row: [...m.row, m.front] }); return [n, closed(n)]; },
+  undo: (m, q) => opened(FLOW.undo(m, q)),
+  open: (m) => opened(FLOW.next(m)),
+  shut: (m) => { const n = FLOW.moment({ ...m, lines: [] }); return [n, m.front ? [W('shown')] : closed(n)]; },
+};
+
+/** Another app over the whole screen, with its taskbar: what a call comes on top of. */
+const app = (keys) => `<div class="appwin" data-v="Another app" tabindex="-1"${keys ? '' : ' data-focus'}><p class="appwin-bar">Your code editor</p><div class="appwin-lines" aria-hidden="true">${'<i></i>'.repeat(30)}</div><div class="appwin-task"></div></div>`;
+/** A page of this screen: the other app and what stands on it. */
+const over = (draw) => D.screen((box) => {
+  // a call never takes the keyboard: unless something of it has the focus, the other app keeps it
+  const drawn = draw(box);
+  return app(drawn.includes('data-focus')) + drawn;
+}, { dock: false });
+/**
+ * The window of a call, at the lower right above the taskbar. o: {card (options of the card; false none), figure
+ * (state of the caller; false none), still (it does not move), lift (how far above its usual place), inside (HTML at the end),
+ * m (the moment, else SHOWN), id (the state, for where its controls lead)}
+ */
+function win(box, o = {}) {
+  const left = box.W - SIZE.w, top = box.H - SIZE.h - SIZE.foot - (o.lift ?? 0);
+  const m = FLOW.moment(o.m ?? SHOWN);
+  const call = FLOW.PEOPLE[m.front ?? m.lines[0]?.q ?? 'sec'];
+  const card = o.card === false ? '' : ask(o.id, m, call, o.card);
+  const figure = o.figure === false ? '' : CAST.figure({ role: call.role, team: call.team, state: o.figure ?? 'ask', still: o.still, size: 300, el: 'caller', cls: 'caller', x: SIZE.w - 300 + 8, y: SIZE.h - 300 + 26, label: call.who });
+  return `<div class="corner-win${o.lift ? ' is-dragged' : ''}" data-el="win" data-v="Window of a call" style="left:${left}px;top:${top}px">${card}${figure}${o.inside ?? ''}</div>`;
+}
+/** The card in the window. Its answers and Later lead where the moment says, unless it is off. o.again: it could not be sent, so an answer is sent again. */
+function ask(id, m, call, o = {}) {
+  const html = CAST.ask({ call, x: 8, bottom: 60, side: 'right', ...o });
+  if (o.off || !m.front) return html;
+  const goes = (a) => (o.again ? [{ ...m, say: a }, [W('sending')]] : DO.answer(m, a));
+  return [['opt-yes', goes(0)], ['opt-no', goes(1)], ['later', DO.later(m)]].reduce((all, [el, goal]) => lead(all, id, el, goal), html);
+}
+const SUFFIX = ['', '-b', '-c'];
+/** The answers that can be undone, the newest lowest, each at the same place of the window whatever stands beside it. */
+const lines = (id, m, y) => m.lines.slice(0, 3).map((l, i) => lead(CAST.toast(FLOW.said(l), { line: l.q, x: 8, y: y - i * 68, seconds: l.s, n: SUFFIX[i] }), id, `undo${SUFFIX[i]}`, DO.undo(m, l.q))).join('');
+/** The window with the one in front at the moment a click led to, or `usual` when the state is opened by itself. */
+const shown = (card, o = {}, usual = SHOWN) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  const goes = [o.sent && DO.answer(m, m.say ?? 0), m.lines.length && DO.shut(m), DO.aside(m)].find(Boolean);
+  return win(box, { card, m, id, ...o, inside: lines(id, m, 28) }) + said(m) + then(id, goes);
+});
+/** Nobody is in front: what stands there while an answer can be undone. o: {cheer (the one who asked is still there)} */
+const answered = (usual, o = {}) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  return win(box, { card: false, m, figure: o.cheer ? 'done' : false, inside: lines(id, m, SIZE.h - 130) }) + said(m)
+    + (m.row.length && !o.cheer ? tab(box, { m, id }) : '') + then(id, o.cheer ? [m, closed(m)] : DO.shut(m))
+    + (m.lines.length || o.cheer ? '' : '<i hidden data-over></i>'); // its 10 s ended while it was coming
+});
+/** A note of this design page, not a part of the app: it says what the picture cannot show. */
+const chip = (box, text, el, y) => `<div class="calm-row" data-el="${el}" data-v="Line about calls" style="left:${box.W - 520}px;top:${y}px"><output class="calm-note">${esc(text)}</output></div>`;
+/** Two screens: the window goes to the one you work on, never to one that shows only a picture. */
+const twoScreens = () => D.screen((box) => {
+  const edge = 32, w = Math.round((box.W - 3 * edge) / 2), h = Math.round((w * 9) / 16), y = Math.round((box.H - h) / 2);
+  const label = (text) => `<p class="mini-label">${esc(text)}</p>`;
+  return `<div class="mini-screen" data-el="screen-one" data-v="Screen you work on" style="left:${edge}px;top:${y}px;width:${w}px;height:${h}px">${label('Screen 1: your work. The call comes here.')}<div class="mini-app" aria-hidden="true">${'<i></i>'.repeat(8)}</div><div class="mini-call">${CAST.figure({ role: 'sec', team: SEC.team, state: 'ask', size: 96, label: SEC.who })}<span>${esc(SEC.tag)}</span></div></div>`
+    + `<div class="mini-screen" data-el="screen-two" data-v="Screen with only a picture" style="left:${w + 2 * edge}px;top:${y}px;width:${w}px;height:${h}px">${D.picture()}${label('Screen 2: only a picture. Never here.')}</div>`;
+}, { dock: false });
+const why = (words) => ({ off: words, note: words });
+const field = (html) => `<div class="ask-options" data-v="Answers of a call">${html}</div>`;
+
+/** The tab at the right edge, with the face of the next one and how many it can open. o: {m (the moment), id, look, focus, waving} */
+function tab(box, o = {}) {
+  const x = box.W - 92, y = box.H - 84 - 118 - SIZE.foot;
+  // CallTab: the whole figure with its letters, still until a reminder is due
+  const n = o.m.row.length;
+  const next = FLOW.PEOPLE[o.m.row[0]];
+  const face = CAST.figure({ role: next.role, team: next.team, state: 'ask', size: 118, still: !o.waving, once: o.waving, el: 'tab-cast', label: next.who });
+  return lead(`<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}${o.waving ? ' is-waving' : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', focus: o.focus, label: `${n} waiting: open the call` })}>${face}</button>`, o.id, 'tab', DO.open(o.m))
+    + `<span class="call-badge" data-el="badge" data-v="Number that waits" data-f="questions[]" style="left:${x - 14}px;top:${y - 16}px">${n}</span>`;
+}
+const tabbed = (usual, o = {}) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  return tab(box, { m, id, ...o }) + said(m);
+});
+
+const UNTIL = ['30 minutes', '1 hour', 'Until 18:00', 'Until tomorrow 8:00'];
+/** Settings, the part about calls over other apps. o: {over (on or off), quiet, choosing, shortcut, line, look, focus} */
+function settings(o = {}) {
+  const on = o.over !== false;
+  const help = on ? 'When it is off, an AI that needs you sends a notification instead.' : 'Off. An AI that needs you sends a notification instead.';
+  const flip = D.toggle(on, 'Calls over other apps', { el: 'over', look: o.look, focus: o.focus, to: O(on ? 'off' : 'on') });
+  const list = o.choosing ? `<div class="lock-menu" role="listbox" aria-label="Quiet until" data-el="menu">${UNTIL.map((u) => `<button type="button" role="option" aria-selected="false"${at({ v: 'Choice in a list', to: O('quiet_until'), focus: u === UNTIL[0] })}>${u}</button>`).join('')}</div>` : '';
+  const quiet = o.quiet
+    ? D.setRow('Quiet until 15:30', 'No window until then.', D.bt('End quiet', { sand: true, el: 'quiet', to: O('on'), focus: true }))
+    : D.setRow('Quiet until', 'No window until a time you pick.', D.select('Off', { el: 'quiet', name: 'Quiet until', to: O('quiet_choose') })) + list;
+  const keys = {
+    none: D.setRow('Shortcut', 'Brings a call forward from any app.', D.bt('No shortcut', { sand: true, el: 'shortcut', to: O('shortcut') })),
+    typing: D.setRow('Shortcut', 'Press the keys. Esc cancels.', `<input class="field is-focus" data-el="shortcut" data-v="Field of a shortcut" aria-label="Press the keys. Esc cancels." placeholder="Press the keys" data-to="${O('shortcut_set')}" data-focus>`),
+    set: D.setRow('Shortcut', 'Ctrl+Alt+A', D.bt('Clear', { sand: true, el: 'shortcut', to: O('on'), focus: true })),
+  }[o.shortcut ?? 'none'];
+  return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)
+    + D.settings(box, D.section('Calls over other apps') + D.setRow('Calls over other apps', help, flip) + quiet + keys + (o.line ?? ''), { h: 560 }));
+}
+/** The system's own notification: two answers at most, none for a question that needs typing. */
+const notice = (plain) => over((box) => `<div class="sys-note" data-el="notice" data-v="Notification of the system" role="alert" style="left:${box.W - 384}px;top:${box.H - SIZE.foot - 190}px"><button type="button" data-to="${W('away')}" data-v="Words of a notification" data-focus>An AI needs you</button><p>Security, Backend team: ${esc(plain ? 'What should the guide call the filter bar?' : SEC.text)}</p>${plain ? '' : `<div class="btns">${D.bt('Only known ones', { to: W('away') })}${D.bt('Keep everything', { sand: true, to: W('away') })}</div>`}</div>`);
+
+const RENDER = {
+  'window.away': () => over(() => ''),
+  'window.coming': () => over((box) => win(box, { card: false })),
+  'window.shown': shown({}),
+  'window.after': shown({}, {}, { front: 'rev', row: ['q1'], lines: [{ q: 'sec', a: 0, s: 7 }] }),
+  'window.hover': shown({ look: { yes: 'hover' } }),
+  'window.pressed': shown({ look: { yes: 'pressed' } }),
+  'window.focus': shown({ look: { yes: 'focus' }, focus: 'yes' }),
+  'window.answered': answered({ row: ['rev', 'q1'], lines: [{ q: 'sec', a: 0, s: 10 }] }, { cheer: true }),
+  'window.sent': answered({ lines: [{ q: 'sec', a: 0, s: 9 }] }),
+  'window.leaving': () => over((box) => { const m = FLOW.read({ later: ['sec'] }); return win(box, { card: false, still: true, m: { front: m.later.at(-1) ?? 'sec' } }) + said(m); }),
+  'window.dragged': shown({ note: 'It opens here next time' }, { lift: 120 }),
+  'window.moved': shown({}, { lift: 300 }),
+  'window.long': shown({ text: CAST.LONG_TEXT, long: true }),
+  'window.vi': shown({ text: 'Giữ liên kết cũ thêm một phiên bản?', options: [['Giữ thêm một bản', 'Gợi ý. Người dùng cũ không bị đứt liên kết.'], ['Đổi ngay', 'Ai có liên kết cũ sẽ thấy trang trống.']] }),
+  'window.no_options': shown({ text: 'What should the guide call the filter bar?', field: field(D.bt('Answer in the app', { el: 'open', to: W('leaving'), focus: true })) }),
+  'window.sending': shown({ ...why('Sending your answer…'), focus: 'yes' }, { sent: true }),
+  'window.failed': shown({ note: "Couldn't send your answer. Nothing was sent. Choose again.", bad: true, focus: 'yes', again: true }),
+  'window.offline': shown(why('Not connected. Trying again. You can answer when the board is back.')),
+  'window.loading': shown({ text: '', options: null, note: 'Reading the question…' }),
+  'window.silent': () => over((box) => chip(box, 'No window while you present. The question waits on Home.', 'held-note', box.H - 120)),
+  'window.offer': () => over((box) => win(box, { card: false, figure: false, inside: `<section class="ask ask-offer" data-el="ask" data-v="Question card of a call" aria-label="Calls over other apps"><p class="ask-text">An AI can call you over other apps</p><p class="ask-sub">It comes to the lower right when a question stops the work.</p><div class="btns" data-v="Buttons of a question">${D.bt('Turn on', { el: 'yes', to: W('shown'), focus: true })}${D.bt('Not now', { sand: true, el: 'no', to: O('off') })}</div></section>` })),
+  'window.notification': () => notice(false),
+  'window.notification_plain': () => notice(true),
+  'window.two_screens': () => twoScreens(),
+
+  'tab.three': tabbed(TABBED),
+  'tab.two': tabbed({ row: ['rev', 'q1'], later: ['sec'] }),
+  'tab.sent': answered({ row: ['rev', 'q1'], lines: [{ q: 'sec', a: 0, s: 9 }] }),
+  'tab.one': tabbed({ row: ['rev'] }),
+  'tab.nine': tabbed({ row: ['pm', 'sec', 'rev', 'q0', 'q1', 'q2', 'q3', 'q4', 'pm_type'] }),
+  'tab.hover': tabbed(TABBED, { look: 'hover' }),
+  'tab.pressed': tabbed(TABBED, { look: 'pressed' }),
+  'tab.focus': tabbed(TABBED, { look: 'focus', focus: true }),
+  'tab.reminder': tabbed(TABBED, { waving: true }),
+  'tab.gone': () => over(() => ''),
+
+  'settings.on': () => settings(),
+  'settings.off': () => settings({ over: false }),
+  'settings.quiet_choose': () => settings({ choosing: true }),
+  'settings.quiet_until': () => settings({ quiet: true }),
+  'settings.shortcut': () => settings({ shortcut: 'typing' }),
+  'settings.shortcut_set': () => settings({ shortcut: 'set' }),
+  'settings.hover': () => settings({ look: 'hover' }),
+  'settings.pressed': () => settings({ look: 'pressed' }),
+  'settings.focus': () => settings({ look: 'focus', focus: true }),
+  'settings.failed': () => settings({ line: D.line("Couldn't save the setting.", { bad: true, after: D.bt('Try again', { el: 'retry', to: O('on'), focus: true }) }) }),
+  'settings.unknown': () => settings({ line: D.line('This computer does not say when Focus is on') }),
+};
+const render = Object.fromEntries(Object.entries(RENDER).map(([k, v]) => [`corner.${k}`, () => v(`corner.${k}`)]));
+KB.start({ screen: 'corner', title: 'Home: a call while another app covers it', render });
+/** The 10 s of a line are over: it goes, and with the last one the state goes on. */
+FLOW.clock((line) => {
+  line.removeAttribute('data-line');
+  if (document.querySelector('.stage [data-line]') || KB.state.id === W('answered')) line.remove();
+  else KB.over();
+});
+</script>
+</body>
+</html>

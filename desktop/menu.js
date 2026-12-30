@@ -19,6 +19,11 @@ const VIEWS = [
   { id: 'ideas', label: 'Idea Space' },
 ];
 
+/** The setup of the screens, on the page of Home behind the icons; nothing while Home is not on the desktop. */
+function homeSettingsItems(ctx, command) {
+  return ctx.homeDesktop?.on ? [command('home-settings', 'Home settings', { needs: ['backend'] })] : [];
+}
+
 /**
  * Builds the menu template (the array `Menu.buildFromTemplate` takes, with an `id` on every item).
  *
@@ -29,6 +34,7 @@ const VIEWS = [
  * @param {boolean} ctx.backendRunning - items that need data are greyed while it is not
  * @param {boolean} ctx.windowOpen - false on macOS after the last window is closed
  * @param {boolean} [ctx.keepAwake] - the "Keep awake while AI runs" check mark (default on)
+ * @param {{on: boolean}|null} [ctx.homeDesktop] - null where Home cannot go behind the desktop: no item then
  * @param {string|null} ctx.currentView - one of VIEWS ids, shown with a check mark
  * @param {{checking: boolean, availableVersion: string|null}} ctx.update
  * @param {(command: string, payload?: object) => void} ctx.dispatch - called by every command item
@@ -53,8 +59,12 @@ function buildMenuTemplate(ctx) {
   const sep = (id) => ({ id, type: 'separator' });
   const BACKEND = ['window', 'backend'];
 
+  // Linux does not install it: the app only says that there is one
+  const updateLabel = platform === 'linux'
+    ? `Update ${update.availableVersion} Available…`
+    : `Install Update ${update.availableVersion}…`;
   const checkForUpdates = update.availableVersion
-    ? command('check-updates', `Install Update ${update.availableVersion}…`, {
+    ? command('check-updates', updateLabel, {
         needs: ['window'],
         // opens Settings › Updates, which has the download button
         payload: { page: 'updates' },
@@ -137,6 +147,18 @@ function buildMenuTemplate(ctx) {
         }),
       ),
       sep('view-sep-1'),
+      // Home is its own window: it opens also while the app's window is closed
+      command('open-home', 'Home', { needs: ['backend'] }),
+      ...(ctx.homeDesktop
+        ? [
+            command('home-desktop', 'Home on the desktop', {
+              needs: ['backend'],
+              type: 'checkbox',
+              checked: ctx.homeDesktop.on,
+            }),
+          ]
+        : []),
+      ...homeSettingsItems(ctx, command),
       command('ask-ai', 'Ask AI', { accelerator: 'CmdOrCtrl+J', needs: BACKEND }),
       // The computer stays awake while an AI runs (main.js holds a power save blocker); not a page command
       { id: 'keep-awake', label: 'Keep awake while AI runs', type: 'checkbox', checked: keepAwake, click: () => dispatch('keep-awake') },
@@ -213,7 +235,7 @@ function buildMenuTemplate(ctx) {
 }
 
 // Commands the main process handles itself; every other id is sent to the page as `app-command`.
-const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake']);
+const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake', 'open-home', 'home-desktop']);
 // Items that open a Settings page: id -> the page and the `data-setting` anchor to scroll to
 const SETTINGS_TARGETS = {
   settings: {},

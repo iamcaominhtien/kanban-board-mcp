@@ -5,6 +5,8 @@ const path = require('node:path');
 const {
   askBeforeLosingDrafts,
   buildBackendLaunchSpec,
+  copyText,
+  pickDataFolder,
   getLegacyMcpStdioBinaryPath,
   getMcpStdioBinaryPath,
   isOpenablePath,
@@ -16,6 +18,7 @@ const {
   shouldRunVscodeSetup,
   shouldWriteSetupFlag,
   terminateBackendProcess,
+  mayChangeBoard,
 } = require('../main-helpers');
 
 test('buildBackendLaunchSpec uses packaged binary and user data db path', () => {
@@ -396,4 +399,48 @@ test('a window with unsaved words closes only when the person chooses Leave', ()
     askBeforeLosingDrafts(dialog, {})({ preventDefault: () => (overridden = true) });
     assert.equal(overridden, leaves);
   }
+});
+
+test('a window hidden behind the desktop is shown before it asks, and Stay says so', () => {
+  const calls = [];
+  const win = { isVisible: () => false, show: () => calls.push('show') };
+  const dialog = { showMessageBoxSync: () => { calls.push('ask'); return 0; } };
+  askBeforeLosingDrafts(dialog, win, () => calls.push('stay'))({ preventDefault: () => calls.push('leave') });
+  assert.deepEqual(calls, ['show', 'ask', 'stay']);
+});
+
+test('copyText waits for the clipboard and reports a refusal', async () => {
+  let held = null;
+  assert.equal(await copyText({ writeText: async (t) => { held = t; } }, 'Kanban Board — Tiếng Việt'), true);
+  assert.equal(held, 'Kanban Board — Tiếng Việt');
+  assert.equal(await copyText({ writeText: () => Promise.reject(new Error('denied')) }, 'x'), false);
+});
+
+test('the data folder dialog starts where the person picked last and remembers the parent', async () => {
+  const asked = [];
+  const remembered = [];
+  const answer = (result) => ({ showOpenDialog: async (win, options) => { asked.push([win, options.defaultPath]); return result; } });
+  const picked = await pickDataFolder(answer({ canceled: false, filePaths: [path.join('/data', 'boards', 'work')] }), 'win', '/home/me', (d) => remembered.push(d));
+  assert.equal(picked, path.join('/data', 'boards', 'work'));
+  assert.deepEqual(asked, [['win', '/home/me']]);
+  assert.deepEqual(remembered, [path.join('/data', 'boards')]);
+  assert.equal(await pickDataFolder(answer({ canceled: true, filePaths: [] }), 'win', '/home/me', (d) => remembered.push(d)), null);
+  assert.equal(remembered.length, 1);
+});
+
+test('only the app window, its Docs windows and Home get the secret that lets a page change the board', () => {
+  const window = (destroyed = false) => ({ webContents: {}, isDestroyed: () => destroyed });
+  const [main, popout, home, closed] = [window(), window(), window(), window(true)];
+  const asks = (sender) => mayChangeBoard(sender, main, new Set([popout, closed]), home);
+  assert.strictEqual(asks(main.webContents), true);
+  assert.strictEqual(asks(popout.webContents), true);
+  // Home answers questions and closes tickets; a page of anyone else is no window of the app
+  assert.strictEqual(asks(home.webContents), true);
+  assert.strictEqual(mayChangeBoard(closed.webContents, main, new Set(), closed), false);
+  assert.strictEqual(mayChangeBoard(home.webContents, main, new Set(), null), false);
+  assert.strictEqual(asks({}), false);
+  assert.strictEqual(asks(closed.webContents), false);
+  assert.strictEqual(mayChangeBoard(main.webContents, null, new Set()), false);
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8');
+  assert.match(source, /mayChangeBoard\(event\.sender, mainWindow, docsWindows, home\.current\(\)\)/);
 });

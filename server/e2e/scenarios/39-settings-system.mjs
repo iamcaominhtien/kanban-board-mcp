@@ -521,7 +521,7 @@ export default {
         window.__mode = 'error';
         window.__opened = [];
         window.electronAPI = {
-          platform: 'linux',
+          platform: 'win32',
           getUpdateStatus: async () => ({ currentVersion: '4.0.3', lastCheck: { at: '2026-11-18T10:00:00Z', error: null }, info: null }),
           checkForUpdate: async () => {
             const at = '2026-11-18T11:00:00Z';
@@ -572,7 +572,7 @@ export default {
         window.__opened = [];
         window.__download = 'fail';
         window.electronAPI = {
-          platform: 'linux',
+          platform: 'win32',
           getUpdateInfo: async () => null,
           onUpdateAvailable(cb) { window.__avail = cb; return () => {}; },
           onUpdateProgress(cb) { window.__progress = cb; return () => {}; },
@@ -617,6 +617,38 @@ export default {
       // a manual check clears the skip: the notice shows again
       await offer({ manual: true });
       await notice.waitFor();
+      await q.close();
+    });
+
+    await s.step('Updates on Linux: the notice and Settings only link to the releases page', async () => {
+      const q = await s.newPage();
+      await q.addInitScript(() => {
+        const info = { version: '9.9.9', notes: 'Fixes', releaseUrl: 'https://example.test/r/9.9.9', linkOnly: true };
+        window.electronAPI = {
+          platform: 'linux',
+          getUpdateStatus: async () => ({ currentVersion: '4.0.3', lastCheck: { at: '2026-11-18T10:00:00Z', error: null }, info }),
+          checkForUpdate: async () => ({ error: null, info, lastCheck: { at: '2026-11-18T11:00:00Z', error: null } }),
+          openReleasesPage: async () => { window.__released = (window.__released ?? 0) + 1; },
+          getUpdateInfo: async () => info,
+          onUpdateAvailable() { return () => {}; },
+          onUpdateProgress() { return () => {}; },
+        };
+      });
+      await q.goto(s.server.base);
+      const notice = q.getByRole('status').filter({ hasText: 'Version 9.9.9 is available' }).last();
+      await notice.getByRole('button', { name: 'Open releases page' }).click();
+      await until(async () => (await q.evaluate(() => window.__released)) === 1, 'the releases page to open');
+      for (const name of ['Download', "What's new"]) {
+        if (await q.getByRole('button', { name, exact: true }).count()) throw new Error(`the Linux notice offers ${name}`);
+      }
+      await q.getByRole('button', { name: 'Later' }).click();
+      await q.getByRole('button', { name: 'Settings' }).click();
+      // with an update waiting the button also carries a dot, which is part of its name
+      await q.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: /^Updates/ }).click();
+      const card = q.getByTestId('update-settings');
+      await card.getByText('Download it from the releases page.').waitFor();
+      await card.getByText('On Linux, get new versions from the releases page').waitFor();
+      await card.getByRole('button', { name: 'Open releases page' }).waitFor();
       await q.close();
     });
 

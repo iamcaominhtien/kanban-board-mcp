@@ -126,7 +126,33 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 
 ## Desktop App
 
-Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time) and Windows (x64, NSIS). Linux is not supported yet. Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 20+ and Rust).
+Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time), Windows (x64, NSIS) and Linux (x64, AppImage and deb). It needs macOS 13 or later, 64-bit Windows 10 or later, or a 64-bit Linux with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or later). Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 22.12+ and Rust).
+
+### Linux
+
+**Coming from the web version? Read this first.** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version is used by the app too, so you see the same board with its attachments. A PostgreSQL or MySQL database is shared as well, but attachments live in the data folder: choose one before you switch. If you chose neither, the app starts with an empty board of its own in `~/.config/kanban-board-desktop/`. To keep your board, before you install: in the web version open Settings › Storage & backup, choose a data folder (type its full path, for example `/home/<you>/.kanban-board/data`; do not use `~`), then stop the web version. Run one of the two at a time on the same data.
+
+Ubuntu, Debian and others that use `.deb` (the recommended way; it adds the app to the menu):
+
+```bash
+sudo apt install ./kanban-board_<version>_amd64.deb
+sudo dpkg -r kanban-board        # removes the app; your data stays
+```
+
+Other distributions (Fedora and so on), with the AppImage:
+
+```bash
+chmod +x Kanban-Board-<version>.AppImage
+./Kanban-Board-<version>.AppImage
+```
+
+If double-clicking does nothing, start it from a terminal: the message there says what is missing.
+
+- **A missing library** (`error while loading shared libraries`): install the GTK and NSS libraries of your distribution; on Fedora `sudo dnf install gtk3 nss alsa-lib mesa-libgbm`.
+- **A message about FUSE:** start it with `--appimage-extract-and-run`.
+- **A message about the sandbox** (Ubuntu 23.10 and later): use the deb. `--no-sandbox` also works, but it switches off the protection that keeps a web page in the app away from your computer.
+
+It runs on X11 and Wayland. API keys and database passwords are stored encrypted, not in the system keyring; the key that opens them is `~/.kanban-board/ai-secret.key`, as in the web version, so keep that file when you move to another computer. When a new version is out, the app says so and links to the release page. It does not update itself: install the new file the same way. After a switch between the deb and the AppImage, install the MCP clients again in Settings (VS Code follows by itself). The Linux files start with the first release after 5.12.2.
 
 ## More Docs
 

@@ -7,14 +7,14 @@ import { ToastProvider } from './Toast';
 
 afterEach(cleanup);
 
-function open() {
+function open(onTyped?: (typed: boolean) => void) {
   const onClose = vi.fn();
   const onSave = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <TicketModal mode="create" onSave={onSave} onClose={onClose} />
+        <TicketModal mode="create" onSave={onSave} onClose={onClose} onTyped={onTyped} />
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -35,6 +35,19 @@ describe('leaving the New Ticket form', () => {
     const form = open();
     form.escape();
     expect(await form.closed()).toBe(true);
+  });
+
+  it('tells whoever holds it whether it has typed words', () => {
+    const onTyped = vi.fn();
+    const form = open(onTyped);
+    expect(onTyped).toHaveBeenLastCalledWith(false);
+    fireEvent.change(form.title, { target: { value: 'Fix login' } });
+    expect(onTyped).toHaveBeenLastCalledWith(true);
+    fireEvent.change(form.title, { target: { value: '  ' } });
+    expect(onTyped).toHaveBeenLastCalledWith(false);
+    fireEvent.change(form.title, { target: { value: 'Again' } });
+    cleanup();
+    expect(onTyped).toHaveBeenLastCalledWith(false);
   });
 
   it('asks on Escape before dropping a typed title, and Escape again goes back to writing', async () => {

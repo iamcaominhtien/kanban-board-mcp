@@ -1,6 +1,6 @@
 # Detailed design
 
-Every state of the team's screens and every change from one state to the next, exact enough to build from without a question. The boards in `design/images/home/` are the general view; they stay as they are.
+Every state of the team's screens and of Home, and every change from one state to the next, exact enough to build from without a question. The boards in `design/images/home/` are the general view; they stay as they are.
 
 | Page | Ticket | What it shows |
 |---|---|---|
@@ -15,6 +15,32 @@ Every state of the team's screens and every change from one state to the next, e
 | [`rules.html`](rules.html), [`rules.md`](rules.md) | #498 (A9) | What AI may do without you, “Chosen for you”, the morning note |
 | [`go.html`](go.html), [`go.md`](go.md) | #499 (A10a) | “Before it goes out”, Go, “Not yet”, the pictures |
 | [`releasepage.html`](releasepage.html), [`releasepage.md`](releasepage.md) | #500 (A10b) | The release page |
+
+## Home
+
+Home (#485) has pages of its own, in the same shape and with the same check.
+
+| Page | Ticket | What it shows |
+|---|---|---|
+| [`home.html`](home.html), [`home.md`](home.md) | #508 (B6) | The painting, the columns, the cards and their moves, one sample day in a minute |
+| [`widgets.html`](widgets.html), [`widgets.md`](widgets.md) | #509, #510 (B7a, B7b) | Each widget in each size |
+| [`gallery.html`](gallery.html), [`gallery.md`](gallery.md) | #511 (B8a) | The gallery and arranging |
+| [`layouts.html`](layouts.html), [`layouts.md`](layouts.md) | #512 (B8b) | The ready layouts, a wish to AI, Settings |
+| [`desktop.html`](desktop.html), [`desktop.md`](desktop.md) | #514, #519 (B10, B17) | Home behind the desktop icons, the first page, the tray |
+| [`apps.html`](apps.html), [`apps.md`](apps.md) | #521 (B15) | The Apps tray and the gathered icons |
+| [`screens.html`](screens.html), [`screens.md`](screens.md) | #532 (B20) | Settings › Screens and the first look of a new screen |
+| [`cast.html`](cast.html), [`cast.md`](cast.md) | #513 (B9) | The characters on a card, on the shelf and on the road; which state follows which |
+| [`call.html`](call.html), [`call.md`](call.md) | #517 (B13) | An AI steps forward and calls you: the card, who else waits, Take all |
+| [`corner.html`](corner.html), [`corner.md`](corner.md) | #520 (B14) | A call while another app covers Home: the window, the tab, Settings |
+| [`lock.html`](lock.html), [`lock.md`](lock.md) | #515, #516, #522 (B11, B12, B18) | The lock screen, its Settings, the quiet screen and the password question |
+
+What differs from the team's pages:
+
+- **Parts** are in `desk.js` (`D`) and `desk.css`, under `.desk`; the colours of The Starry Night are the `.desk` block of `tokens.css` (#518 fills the other paintings). The painting and the fonts are the files of `ui/src/home/assets/`.
+- **Windows.** A page is drawn in a design box of its ratio (16:10, 16:9, 21:9, 9:16) and scaled from 0.8 to 1.6. The check looks at 1600 × 1000, 2560 × 1080, 1280 × 800 (with touch), 1920 × 1080, 1080 × 1920, and 1920 × 1080 with text at 125% and 150%. Pictures: `<id>.png` (2560 × 1080) and `<id>.small.png` (1280 × 800). Home has one look, no dark one.
+- **Characters** are in `cast.js` (`CAST`) and `cast.css`, drawn from the sheets in `ui/src/home/assets/characters/`. A page plays no sound: a move that brings a call names it (`sound`).
+- **A line in a dashed frame** (`.calm-note`) is a note to you: it says what a picture cannot show. Nobody sees it in the app.
+- **The sample day** is `day.js`: `home.html?state=home.day.playing` plays it, `home.test.mjs` checks that no two cards are ever in one place and that only `transform` and `opacity` are animated.
 
 ## Build a ticket from it
 
@@ -79,22 +105,33 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
+| `rules.mjs` | The rules of Home alone that need no browser: what a move may fade, what may flash (three times a second at most), one sound per call, where a character stands (4 px), which data a part may name |
 | `states.js` | `states.json` for a page without a server. Made by the check |
+| `desk.css`, `desk.js` | The parts of Home, each once |
+| `day.js`, `home.test.mjs` | The sample day of Home and its test |
+| `flow.js` | What each click does to each question of a call: the table of `call.md` as code, for `call.html` and `corner.html` |
+| `flow.test.mjs` | That table checked without a browser, and that no order of clicks loses a question |
+| `call.test.mjs` | The call and the window over another app played by clicking: Later, Undo and what follows an answer |
 | `fonts/` | The two typefaces of the app and the heading type of the team’s pages (Bricolage Grotesque), with their licences, so that a page measures the same on every computer |
 
-A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in (the board was already so when the person came), so no move has to lead there. `motion` is the text of the moves, made by the check.
+A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. The part `content` stands for what differs between the two states: only that fades in, a part that is the same on both (a card, a widget, the header) stays as it is, and what is gone goes at once unless the move names it. Two properties move nothing: `clicks` (`off` to `on`) is how long a part takes no click, `time` (0 to 1) how long a state stands before it goes on. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in (the board was already so when the person came), so no move has to lead there. `motion` is the text of the moves, made by the check.
 
 A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []`.
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 30 seconds
+    node design/detail/check.mjs            # everything, about 9 minutes
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
+    node --test design/detail/home.test.mjs     # the sample day of Home
+    node --test design/detail/flow.test.mjs     # what a click does to each question of a call
+    node --test design/detail/call.test.mjs     # the call pages, clicked through
 
-It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
+It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`; for the pages of Home, which have one look, `<id>.png` (2560 × 1080) and `<id>.small.png` (1280 × 800).
 
-It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus (a move whose control is not drawn in its state is played without this check, and of the keyboard text only the first part is read: that something is marked, not that it is the right thing); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
+A window with a veil (Settings, a question) keeps Tab inside it. A menu closes when Tab leaves it; the gallery is not a window. What a menu or the gallery covers takes no focus, so Tab starts inside it, and from the gallery it goes on to the widgets on the shelf.
+
+It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus (a move whose control is not drawn in its state is played without this check, and of the keyboard text only the first part is read: that something is marked, not that it is the right thing); a click area is under 44 px at 390 or 820 px; a control in front of Home (a call, a line, a panel) is partly under something else, so that a click there does another thing; the question on the lock screen or one who waits covers a widget, a card or the clock; clicking about at random on a call loses a question, meets a control that does nothing, or brings any other fault of this list; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
 
 ## Add a screen
 

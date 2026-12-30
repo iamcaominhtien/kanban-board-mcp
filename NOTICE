@@ -1,0 +1,24 @@
+Kanban Board
+Parts of this repository that are under a licence of their own.
+
+The Starry Night of Home (ui/src/home/assets/paintings/)
+  The pictures were rendered with painting code by Cao Minh Tiến, licensed under the Apache License,
+  Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The code itself is not part of this repository.
+  The painting it follows, Vincent van Gogh's The Starry Night (1889), is in the public domain.
+
+Impression, Sunrise, Water Lilies, The Magpie and Sunflowers of Home (ui/src/home/assets/paintings/sunrise*,
+water-lilies*, magpie*, sunflowers* and their previews)
+  The pictures were rendered with painting code by Cao Minh Tiến, licensed under the Apache License,
+  Version 2.0. The code itself is not part of this repository.
+  The paintings they follow, Claude Monet's Impression, Sunrise (1872), Water Lilies (1906) and
+  The Magpie (1868-69), and Vincent van Gogh's Sunflowers (1888), are in the public domain.
+
+Woman in the Garden of Home (ui/src/home/assets/paintings/garden* and its preview)
+  Cut from a photograph of Claude Monet's painting Jeanne-Marguerite Lecadre in the Garden (1866-67), which
+  is in the public domain; the file is from WikiArt
+  (https://uploads5.wikiart.org/images/claude-monet/jeanne-marguerite-lecadre-in-the-garden.jpg).
+
+The fonts of Home (ui/src/home/assets/fonts/)
+  Plus Jakarta Sans, JetBrains Mono, Bricolage Grotesque, Fraunces, Archivo Narrow and Patrick Hand,
+  each under the SIL Open Font License, Version 1.1. The copyright lines and the licence of each family
+  are in the LICENSE-*.txt file beside it.

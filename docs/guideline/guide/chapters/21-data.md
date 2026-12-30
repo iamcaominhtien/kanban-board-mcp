@@ -16,7 +16,7 @@ Everything you care about is in the data folder. A backup is one file you can ke
 | Attachments, sketches, Docs images | The uploads folder, `uploads` in the data folder by default (`KANBAN_UPLOADS_DIR`) |
 | Workspace folders (ticket and idea scratch folders) | A folder outside the data folder, set in Settings › Storage & backup |
 | Logs | `~/.kanban-board/logs` (`KANBAN_LOG_DIR`) |
-| API keys of AI members | The system keychain on the desktop app (`KANBAN_SECRET_STORE`) |
+| API keys of AI members | The system keychain on the desktop app for macOS and Windows (`KANBAN_SECRET_STORE`); on Linux, encrypted with the key in `~/.kanban-board/ai-secret.key` |
 
 In the desktop app, {menu:Help › Open Data Folder} opens the data folder. You can move it in {menu:Settings › Storage & backup}.
 

@@ -361,9 +361,17 @@
  ],
  "next_up": {
   "key": "KAN-160",
+  "project_id": "p1",
+  "assignee": null,
   "title": "Shortcut to jump between columns",
   "priority": "high",
-  "due": null
+  "due": null,
+  "team": {
+   "id": "team1",
+   "name": "Frontend team",
+   "paused": false
+  },
+  "teams": 1
  },
  "ready_to_close": [
   {
@@ -523,6 +531,7 @@
    "tokens": 62000
   }
  ],
+ "resting_teams": [{ "id": "docs-team", "name": "Docs team", "color": "#B8327A" }],
  "context": [
   {
    "key": "KAN-145",

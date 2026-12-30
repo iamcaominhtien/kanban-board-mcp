@@ -427,6 +427,37 @@ async fn test_stdio_command_frozen_is_the_sibling_in_the_shared_folder() {
 }
 
 #[tokio::test]
+async fn test_no_entry_is_written_or_offered_while_the_app_runs_from_its_app_image() {
+    if is_python() {
+        return skip("test_no_entry_is_written_or_offered_while_the_app_runs_from_its_app_image", "Rust only");
+    }
+    let fx = Fixture::without_claude().await;
+    let cfg = antigravity_config(&fx);
+    write_json(&cfg, &json!({"mcpServers": {"kanban": {"command": "/kept/kanban-mcp-stdio", "args": []}}}));
+    let before = std::fs::read(&cfg).unwrap();
+    let mounted = fx.tmp.path().join(".mount_abc").join("kanban-mcp-stdio");
+    std::fs::create_dir_all(&mounted).unwrap();
+    std::fs::write(mounted.join("kanban-mcp-stdio"), "").unwrap();
+    let mut env = Env::from_process();
+    env.home = fx.home.clone();
+    env.exe = mounted.join("kanban-server");
+    env.system_candidates = Vec::new();
+    mcp_clients::set_env_override(Some(env));
+    let answer = fx.action("antigravity", "install", json!({"scope": "global"})).await;
+    let kept = std::fs::read(&cfg).unwrap();
+    std::fs::write(&cfg, "not json").unwrap();
+    let broken = fx.action("antigravity", "install", json!({"scope": "global"})).await;
+    mcp_clients::set_env_override(None);
+    assert_eq!(broken.json()["error"]["code"], json!("invalid_json"), "{}", broken.json());
+    assert_eq!(broken.json()["entry_json"], Value::Null);
+    let status = answer.json();
+    assert_eq!(status["error"]["code"], json!("temporary_program"), "{status}");
+    assert_eq!(status["entry_json"], Value::Null);
+    assert_eq!(status["update_available"], json!(false));
+    assert_eq!(kept, before);
+}
+
+#[tokio::test]
 async fn test_stdio_command_in_development_is_the_workspace_build() {
     let _guard = common::env_lock().await;
     let mut env = Env::from_process();

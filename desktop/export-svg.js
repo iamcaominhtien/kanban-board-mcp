@@ -153,14 +153,18 @@ function isAllowedPageUrl(url, pageUrl) {
  * @param {object} electron  The `electron` module (injected so the pure helpers stay testable).
  */
 async function exportPng(electron, { url, width, height, timeoutMs = EXPORT_TIMEOUT_MS }) {
-  const { BrowserWindow } = electron;
+  const { BrowserWindow, screen } = electron;
+  // Electron 42 draws offscreen at scale 1; the screen's own scale keeps the picture as sharp as before
+  const deviceScaleFactor = screen?.getPrimaryDisplay().scaleFactor || 1;
   const win = new BrowserWindow({
     show: false,
     width,
     height: height || 800,
     useContentSize: true,
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, offscreen: true },
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, offscreen: { deviceScaleFactor } },
   });
+  // Electron 45 cuts a new window down to the screen; setting the size afterwards is not limited (seen on Linux)
+  win.setContentSize(width, height || 800);
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isAllowedPageUrl(details.url, url) });
   });

@@ -84,10 +84,113 @@ function getBinaryExtension(platform) {
   return platform === 'win32' ? '.exe' : '';
 }
 
+/** Whether a process with this id exists (one of another user counts too). */
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/**
+ * Where the packaged server and stdio MCP programs are looked up: `<result>/kanban-mcp-stdio/`.
+ *
+ * Normally that is the app's Resources. An AppImage runs from a temporary mount that is gone once the app quits, while
+ * AI clients keep the program's path, so for an AppImage (`env.APPIMAGE`) the folder is first copied into the data folder.
+ * The copy is replaced when the app's version or a program's size or time changes; each file is renamed into place, so a
+ * client that is running the old program is not disturbed. When the copy fails the mounted folder is used.
+ */
+function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, version, fsImpl = fs }) {
+  if (!isPackaged || !env?.APPIMAGE) return resourcesPath;
+  const source = path.join(resourcesPath, 'kanban-mcp-stdio');
+  const target = path.join(userDataPath, 'kanban-mcp-stdio');
+  const marker = path.join(userDataPath, 'kanban-mcp-stdio.version');
+  let tmp = null;
+  try {
+    const names = fsImpl.readdirSync(source);
+    // two builds can carry one version number: the programs themselves say whether the copy is theirs
+    const stamp = [version, ...names.map((name) => {
+      const { size, mtimeMs } = fsImpl.statSync(path.join(source, name));
+      return `${name}:${size}:${Math.round(mtimeMs)}`;
+    })].join('\n');
+    const current = fsImpl.existsSync(marker) && fsImpl.readFileSync(marker, 'utf8') === stamp;
+    if (current && names.every((name) => fsImpl.existsSync(path.join(target, name)))) return userDataPath;
+    fsImpl.mkdirSync(target, { recursive: true });
+    // what a start that was killed while copying left behind
+    for (const left of fsImpl.readdirSync(target)) {
+      // a second start may be copying right now: its file carries its process id
+      const writer = /\.(\d+)\.tmp$/.exec(left)?.[1];
+      if (writer && !isRunning(Number(writer))) fsImpl.rmSync(path.join(target, left), { force: true });
+    }
+    for (const name of names) {
+      tmp = path.join(target, `${name}.${process.pid}.tmp`);
+      fsImpl.copyFileSync(path.join(source, name), tmp);
+      // the copy sits in the person's own data folder: only they run it
+      fsImpl.chmodSync(tmp, 0o700);
+      fsImpl.renameSync(tmp, path.join(target, name));
+    }
+    fsImpl.writeFileSync(marker, stamp, 'utf8');
+    return userDataPath;
+  } catch (err) {
+    console.warn('[appimage] could not copy the programs to the data folder:', err.message);
+    try {
+      if (tmp) fsImpl.rmSync(tmp, { force: true });
+    } catch { /* the next start removes it */ }
+    return resourcesPath;
+  }
+}
+
+/**
+ * The environment without what an AppImage's start script adds for Electron itself (its mount in PATH and the library
+ * and data folders, the variables that name it). The server starts `git` and the AI CLIs in project folders: a library
+ * folder list with an empty entry would make them load libraries from that folder. Without `APPIMAGE`, `env` as it is.
+ */
+function withoutAppImageEnv(env) {
+  if (!env?.APPIMAGE) return env;
+  const clean = { ...env };
+  const mount = env.APPDIR;
+  for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    if (clean[name] === undefined) continue;
+    // AppRun also adds `./share/`: a relative folder would be read from whatever project the program runs in
+    const usable = (entry) => (name === 'PATH' ? entry !== '' : entry.startsWith('/'));
+    const inMount = (entry) => Boolean(mount) && (entry === mount || entry.startsWith(`${mount}/`));
+    const kept = clean[name].split(':').filter((entry) => usable(entry) && !inMount(entry));
+    if (kept.length) clean[name] = kept.join(':');
+    else delete clean[name];
+  }
+  for (const name of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete clean[name];
+  return clean;
+}
+
+/**
+ * Whether the programs found are inside an AppImage's mount, which goes away when the app quits (the copy to the data
+ * folder failed): no MCP client's entry may name them.
+ */
+function programsAreTemporary({ env, resourcesPath, programsPath }) {
+  return Boolean(env.APPIMAGE) && programsPath === resourcesPath;
+}
+
+/**
+ * Whether the app writes the uploads folder it serves into the shared config file (see recordUploadsDir). Not on Linux:
+ * the web version there may read the same file, and it would then serve the app's folder instead of its own.
+ */
+function shouldRecordUploadsDir(platform) {
+  return platform !== 'linux';
+}
+
+/** Where the Linux packages put the stdio program: an MCP client's entry may name the other package's copy. */
+function linuxStdioPaths({ platform, userDataPath }) {
+  if (platform !== 'linux') return [];
+  return ['/opt/Kanban Board/resources', userDataPath].map((dir) => path.posix.join(dir, 'kanban-mcp-stdio', 'kanban-mcp-stdio'));
+}
+
 function buildBackendLaunchSpec({
   isPackaged,
   platform,
   resourcesPath,
+  programsPath = resourcesPath,
   userDataPath,
   desktopDir,
   baseEnv,
@@ -98,8 +201,11 @@ function buildBackendLaunchSpec({
 }) {
   const dbPath = path.join(userDataPath, 'kanban.db');
   const uploadsDir = resolveConfiguredUploadsDir(userDataPath, configPath);
-  // API keys are encrypted with a key the server keeps in the OS keychain (the server's secret store)
-  const env = { ...baseEnv, KANBAN_DB_PATH: dbPath, KANBAN_UPLOADS_DIR: uploadsDir, KANBAN_SECRET_STORE: 'keychain' };
+  // API keys are encrypted with a key the server keeps in the OS keychain on macOS and Windows (the secret store)
+  const env = { ...withoutAppImageEnv(baseEnv), KANBAN_DB_PATH: dbPath, KANBAN_UPLOADS_DIR: uploadsDir };
+  // Linux keeps the key in the file next to config.json, as the web version does: the two share that folder, moving the
+  // key into the keychain would leave the web version unable to read its secrets, and many desktops have no keychain
+  if (platform !== 'linux') env.KANBAN_SECRET_STORE = 'keychain';
   // lets the server ask this app (headless) to draw a diagram's SVG with the draw.io editor
   if (exportCommand) env.KANBAN_EXPORT_CMD = JSON.stringify(exportCommand);
   // The secret only this app's window knows (the server's API secret module) goes to the server on its standard input, not in
@@ -112,7 +218,7 @@ function buildBackendLaunchSpec({
     // The server sits next to kanban-mcp-stdio in one folder (built by desktop/scripts/build-server.sh):
     // Resources/kanban-mcp-stdio/kanban-server[.exe]. The folder keeps the stdio program's old name because MCP
     // clients outside the app store the path of Resources/kanban-mcp-stdio/kanban-mcp-stdio.
-    const binaryPath = path.join(resourcesPath, 'kanban-mcp-stdio', `kanban-server${getBinaryExtension(platform)}`);
+    const binaryPath = path.join(programsPath, 'kanban-mcp-stdio', `kanban-server${getBinaryExtension(platform)}`);
     return {
       command: binaryPath,
       args: [],
@@ -172,8 +278,19 @@ function getDevBinaryPath(name, { platform, desktopDir, env = {} }) {
  * The command the server runs (plus `--export-svg ...`) to draw a diagram with the editor: this app's own executable,
  * or, in development, Electron pointed at the desktop folder.
  */
-function buildExportCommand({ isPackaged, execPath, desktopDir }) {
-  return isPackaged ? [execPath] : [execPath, desktopDir];
+function buildExportCommand({ isPackaged, execPath, desktopDir, env = {}, noSandbox = false }) {
+  // inside an AppImage the running program sits in a temporary mount: the AppImage file is what stays. An app that was
+  // started without FUSE or without Chromium's sandbox needs the same switches for the headless export
+  if (isPackaged) {
+    // the AppImage's runtime takes its own switch away; the folder it unpacked into says that it was given
+    const extracted = Boolean(env.APPIMAGE && env.APPDIR && path.basename(env.APPDIR).startsWith('appimage_extracted_'));
+    return [
+      env.APPIMAGE || execPath,
+      ...(extracted ? ['--appimage-extract-and-run'] : []),
+      ...(noSandbox ? ['--no-sandbox'] : []),
+    ];
+  }
+  return [execPath, desktopDir];
 }
 
 function parseReadyPort(output) {
@@ -322,12 +439,26 @@ function readPreferences(file) {
   return { ...DEFAULT_PREFERENCES };
 }
 
+/**
+ * What to write and what to remember when this copy changes a preference. Other copies of the app write the same file,
+ * so `written` starts from what is there now. A copy that does not hold the single-instance lock keeps its own word on
+ * Home in `kept`: what the file says of it is another copy's, and this one must not act on it.
+ */
+function mergePreferences({ file, own, change, holds }) {
+  const written = { ...file, ...change };
+  return { written, kept: holds ? written : { ...written, home: own.home, homeKde: own.homeKde, ...change } };
+}
+
 function writePreferences(file, preferences) {
+  const next = `${file}.${process.pid}.new`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(preferences, null, 2), 'utf8');
+    // written beside and moved over: a write cut short leaves what was there
+    fs.writeFileSync(next, JSON.stringify(preferences, null, 2), 'utf8');
+    fs.renameSync(next, file);
     return true;
   } catch {
+    fs.rmSync(next, { force: true });
     return false;
   }
 }
@@ -463,8 +594,10 @@ function isAppUrl(url, appUrl) {
  * The page holds its unload while words typed in it are not saved, and Electron then keeps the window open without a
  * word. Asks instead: "Leave" lets it close, "Stay" (also Escape) keeps it and the words.
  */
-function askBeforeLosingDrafts(dialog, win) {
+function askBeforeLosingDrafts(dialog, win, onStay) {
   return (event) => {
+    // a window hidden behind the desktop cannot ask anything
+    if (win.isVisible?.() === false) win.show();
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: ['Stay', 'Leave'],
@@ -475,10 +608,49 @@ function askBeforeLosingDrafts(dialog, win) {
     });
     // cancelling this event overrides the page's hold
     if (choice === 1) event.preventDefault();
+    else onStay?.();
   };
 }
 
+/** Puts text on the system clipboard (asynchronous since Electron 44): true when it is there, false when refused. */
+async function copyText(clipboard, text) {
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The "Select Data Folder" dialog. Electron 43 opens a dialog without `defaultPath` in Downloads, so it starts in
+ * `startIn` (where the person picked last time); `remember` gets the parent of what they pick now.
+ * Returns the chosen folder, or null when the dialog was closed.
+ */
+async function pickDataFolder(dialog, win, startIn, remember) {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openDirectory', 'createDirectory'],
+    title: 'Select Data Folder',
+    defaultPath: startIn,
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  remember(path.dirname(result.filePaths[0]));
+  return result.filePaths[0];
+}
+
+/**
+ * Whether the page asking may have the secret that lets it change the board: the app's window, its Docs windows and
+ * Home, which answers questions and closes finished tickets.
+ */
+function mayChangeBoard(sender, mainWindow, docsWindows, homeWindow) {
+  if (mainWindow && sender === mainWindow.webContents) return true;
+  return [...docsWindows, homeWindow].some((w) => w && !w.isDestroyed() && sender === w.webContents);
+}
+
 module.exports = {
+  mayChangeBoard,
+  copyText,
+  pickDataFolder,
   askBeforeLosingDrafts,
   isAppUrl,
   isDocsWindowUrl,
@@ -490,8 +662,14 @@ module.exports = {
   postWake,
   readPreferences,
   writePreferences,
+  mergePreferences,
   StartupProfiler,
   buildBackendLaunchSpec,
+  prepareProgramsPath,
+  programsAreTemporary,
+  withoutAppImageEnv,
+  shouldRecordUploadsDir,
+  linuxStdioPaths,
   buildExportCommand,
   getBinaryExtension,
   SERVER_DIR,

@@ -87,7 +87,7 @@ async fn a_request_with_an_origin_gets_the_cors_headers_and_one_without_gets_non
         "simple request",
         &[
             ("access-control-allow-origin", "*"),
-            ("access-control-expose-headers", "x-request-id"),
+            ("access-control-expose-headers", "x-request-id, etag"),
             ("content-length", "15"),
             ("content-type", "application/json"),
         ],
@@ -96,14 +96,14 @@ async fn a_request_with_an_origin_gets_the_cors_headers_and_one_without_gets_non
     let r = send(&s, "GET", "/uploads/nope.png", &[("origin", "http://x.test")], None).await;
     assert_eq!(r.status, 404);
     assert_eq!(r.header("access-control-allow-origin").as_deref(), Some("*"));
-    assert_eq!(r.header("access-control-expose-headers").as_deref(), Some("x-request-id"));
+    assert_eq!(r.header("access-control-expose-headers").as_deref(), Some("x-request-id, etag"));
     // no origin, no CORS
     let r = get(&s, "/health").await;
     assert!(r.header("access-control-allow-origin").is_none() && r.header("vary").is_none());
     s.stop().await;
 }
 
-const ALLOW_HEADERS: &str = "Accept, Accept-Language, Authorization, Content-Language, Content-Type, Last-Event-ID, X-Actor, X-Kanban-Secret, X-Request-Id, X-Requested-With";
+const ALLOW_HEADERS: &str = "Accept, Accept-Language, Authorization, Content-Language, Content-Type, If-None-Match, Last-Event-ID, X-Actor, X-Kanban-Secret, X-Request-Id, X-Requested-With";
 
 #[tokio::test]
 async fn a_preflight_is_answered_by_the_cors_middleware() {
@@ -121,7 +121,8 @@ async fn a_preflight_is_answered_by_the_cors_middleware() {
         }
         h
     };
-    let r = send(&s, "OPTIONS", "/health", &preflight("GET", Some("x-actor,content-type"), false), None).await;
+    let r = send(&s, "OPTIONS", "/health", &preflight("GET", Some("x-actor,content-type,if-none-match"), false), None)
+        .await;
     assert_eq!(r.status, 200);
     assert_eq!(r.text(), "OK");
     let want = [

@@ -3,6 +3,7 @@
 
 pub mod cors;
 pub mod files;
+pub mod home;
 pub mod hooks;
 pub mod lifespan;
 pub mod middleware;
@@ -49,6 +50,7 @@ pub fn routes() -> Routes {
         .merge(kb_assist::api::routes())
         .get("/health", health)
         .get("/version", version)
+        .get("/api/home", home::get_home)
         .merge(files::upload_routes())
         .get("/events", sse::sse_events)
         .merge(files::ui_routes())

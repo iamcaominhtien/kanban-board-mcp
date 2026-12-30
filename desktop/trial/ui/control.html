@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+    <title>Home Trial</title>
+    <link rel="stylesheet" href="control.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <h1>Home Trial</h1>
+        <button id="show" type="button">Show the result file</button>
+        <button id="quit" type="button" class="strong">Quit and put everything back</button>
+      </div>
+      <div class="now">
+        <output id="now">Nothing is running.</output>
+        <button id="skip" type="button" hidden>Skip</button>
+        <button id="stop" type="button" hidden>Stop</button>
+      </div>
+    </header>
+    <main>
+      <p id="notice" class="notice" hidden></p>
+      <p>
+        Do the steps from top to bottom. Press Start, look, answer. Every answer is saved at once, and you can close the
+        app and go on later. <strong>Save your work in other apps first.</strong> Nothing of this stays: if a test
+        window ever does, restart the computer.
+      </p>
+      <ol id="steps"></ol>
+    </main>
+    <dialog id="file" aria-labelledby="file-title">
+      <h2 id="file-title">The result file</h2>
+      <p>Send this file back in the conversation where you got this app. It holds what the app measured and what you answered, and no name or folder of yours, unless you typed one in a note. If its folder does not open, find it by this path:</p>
+      <p id="path" class="path"></p>
+      <pre id="content" aria-label="Content of the result file"></pre>
+      <div class="actions">
+        <button id="folder" type="button">Open its folder</button>
+        <button id="copy" type="button">Copy the content</button>
+        <button id="close" type="button" class="strong">Close</button>
+      </div>
+    </dialog>
+    <script src="control.js"></script>
+  </body>
+</html>

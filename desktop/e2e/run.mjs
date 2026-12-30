@@ -5,6 +5,9 @@
 // It starts the real app (main.js, which starts the real Rust server) with temporary folders, drives its window with
 // Playwright and reads what the main process hands to the OS through lib/app.mjs. Exit code 0 = every check passed.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,6 +101,7 @@ try {
     assert.equal(projects.status, 200);
     assert.equal(projects.body.length, 1, 'the project made in the window is on the app\'s server');
     ctx.projectId = projects.body[0].id;
+    ctx.projectName = projects.body[0].name;
   });
 
   await step('set up: members Me and Ada, seven published pages, quiet hours off, the notifier has its cursor', async () => {
@@ -243,14 +247,14 @@ try {
     assert.equal(test.title, 'Kanban Board — Test notification');
     assert.equal(test.body, 'Notifications from Kanban Board will look like this.');
     assert.equal((await windowState(app)).focused, true, 'it was sent although the window is focused and a notice went out seconds ago');
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings.png') });
     // the OS refuses it (no notification service, or the person blocked the app): Settings says so
     await setDaemon(app, 'refuse');
     await hint.getByRole('button', { name: 'Send a test' }).click();
     const refused = app.page.locator('[data-setting="notif-desktop"][role="alert"]');
     await refused.getByText('Your computer is blocking notifications').waitFor({ timeout: 10000 });
     await refused.getByText('The notification service refused it.').waitFor();
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings2.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings2.png') });
     assert.equal(await app.page.evaluate(() => window.electronAPI.notifications.status().then((st) => st.permission)), 'denied');
     // and it works again once the OS allows it
     await setDaemon(app, 'accept');
@@ -345,7 +349,7 @@ try {
     await corner().waitFor();
     await corner().getByText('Faster boards').waitFor(); // the release notes
     assert.equal((await updateState(app)).menuLabel, `Install Update ${UPDATE.version}…`);
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/update.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'update.png') });
     await corner().getByRole('button', { name: 'Download' }).click();
     await corner().getByText('Checksum mismatch — the download was discarded').waitFor({ timeout: 20000 });
     assert.equal(fs.existsSync(installerFile), false, 'the file that did not match was removed');
@@ -397,10 +401,130 @@ try {
     }
   });
 
-  await step('11. quitting the app stops the server it started', async () => {
+  await step('11. Help, Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts in home, then where the person picked', async () => {
+    await clickMenu(app, 'copy-diagnostics');
+    // the clipboard is asynchronous since Electron 44
+    const text = await until(() => app.electron.evaluate(async ({ clipboard }) => (await clipboard.readText()) || null), 'the clipboard');
+    assert.match(text, /Electron 45\./);
+    await app.page.getByText('Diagnostics info is on the clipboard.').waitFor({ timeout: 10000 });
+    // the system dialog cannot be answered here: a stand-in records where it was asked to start and picks a folder
+    const picked = path.join(app.dirs.workspace, 'picked');
+    await app.electron.evaluate(({ dialog }, folder) => {
+      globalThis.__dialogStarts = [];
+      dialog.showOpenDialog = async (_win, options) => { globalThis.__dialogStarts.push(options.defaultPath); return { canceled: false, filePaths: [folder] }; };
+    }, picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.deepEqual(await app.electron.evaluate(() => globalThis.__dialogStarts), [app.dirs.home, app.dirs.workspace]);
+    // a setting switched while the dialog is open stays switched
+    await app.electron.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => new Promise((resolve) => { globalThis.__pick = () => resolve({ canceled: false, filePaths: [folder] }); });
+    }, picked);
+    await app.page.evaluate(() => { window.__picking = window.electronAPI.selectFolder(); });
+    await until(() => app.electron.evaluate(() => Boolean(globalThis.__pick)), 'the dialog to open');
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(false));
+    await app.electron.evaluate(() => globalThis.__pick());
+    await app.page.evaluate(() => window.__picking);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.getKeepAwake()), false);
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(true));
+  });
+
+  await step('11b. View, Home: a click on Home acts in the app window, which it can open again, and Home gets the secret', async () => {
+    const made = await user('POST', `/projects/${ctx.projectId}/tickets`, { title: 'Seen on Home' });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    const key = made.body.id;
+    assert.equal((await user('PATCH', `/tickets/${key}`, { status: 'todo' })).status, 200);
+    await clickMenu(app, 'open-home');
+    const homePage = await until(() => app.electron.windows().find((w) => w.url().includes('home=1')), 'the Home window');
+    const card = homePage.getByRole('button', { name: new RegExp(`^${key}, Seen on Home`) });
+    await card.waitFor({ timeout: 20000 });
+    assert.ok((await homePage.evaluate(() => window.electronAPI.getApiSecret())).length > 0, 'Home can change the board');
+    const smallest = await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Home').getMinimumSize());
+    assert.deepEqual(smallest, [1024, 640]);
+
+    await homePage.getByRole('button', { name: 'New ticket' }).click();
+    const title = app.page.getByPlaceholder('Ticket title…');
+    await title.fill('Half written');
+    // the widgets take no click while the last one is being opened
+    await homePage.getByRole('button', { name: 'Open board' }).click();
+    await app.page.getByText('A new ticket is not finished').waitFor({ timeout: 10000 });
+    assert.equal(await title.inputValue(), 'Half written', 'the typed title is still there');
+    await app.page.getByRole('button', { name: 'Cancel' }).click();
+    await title.waitFor({ state: 'detached' });
+
+    // the app window is closed: Home stays, and the next click opens the window at the ticket
+    await app.page.close();
+    const opened = app.electron.waitForEvent('window', { timeout: 30000 });
+    await card.click();
+    app.page = await opened;
+    const openedTicket = () => app.page.getByRole('dialog').getByText('Seen on Home').first();
+    await openedTicket().waitFor({ timeout: 30000 });
+    const secret = await app.page.evaluate(() => window.electronAPI.getApiSecret());
+    assert.ok(secret.length > 0, 'the app window can change the board');
+
+    // a closed window and another project than the one the app had: it waits for the projects, then does the click
+    const project = await user('POST', '/projects', { name: 'Second', prefix: 'SEC', color: '#22c55e' });
+    assert.ok(project.status < 300, JSON.stringify(project.body));
+    assert.ok((await user('POST', `/projects/${project.body.id}/tickets`, { title: 'Only in the second' })).status < 300);
+    await homePage.reload();
+    await homePage.locator('.dchip-proj').click();
+    await homePage.getByRole('menuitemradio', { name: /^Second/ }).click();
+    const fromClosed = async (button) => {
+      await app.page.close();
+      const window = app.electron.waitForEvent('window', { timeout: 30000 });
+      await homePage.getByRole('button', { name: button }).click();
+      app.page = await window;
+    };
+    const onSecond = async () => {
+      await app.page.getByText('Only in the second').first().waitFor({ timeout: 30000 });
+      assert.equal(await app.page.getByText('That project is not there any more').count(), 0);
+    };
+    await fromClosed('Open board');
+    await onSecond();
+    await homePage.locator('.dchip-proj').click();
+    await homePage.getByRole('menuitemradio', { name: new RegExp(`^${ctx.projectName}`) }).click();
+    await card.waitFor();
+    await fromClosed('New ticket');
+    await app.page.getByPlaceholder('Ticket title…').waitFor({ timeout: 30000 });
+    await app.page.getByRole('button', { name: 'Cancel' }).click();
+    await app.page.getByText('Seen on Home').first().waitFor();
+
+    // the app's page is still listened to after it reloads, and after a navigation the app refuses
+    const clickReaches = async () => {
+      await card.click();
+      await openedTicket().waitFor({ timeout: 30000 });
+    };
+    await app.page.reload();
+    await app.page.getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    await clickReaches();
+    await app.page.reload();
+    await app.page.getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    await app.page.evaluate(() => { window.location.href = 'https://example.invalid/'; });
+    await sleep(1000);
+    await clickReaches();
+    await homePage.close();
+  });
+
+  await step('12. quitting the app stops the server it started', async () => {
     const port = app.base;
     await app.electron.close();
     await until(async () => fetch(`${port}/health`, { signal: AbortSignal.timeout(1000) }).then(() => false, () => true), 'the server to stop', 15000, 250);
+  });
+  await step('13. --export-png draws a picture larger than the screen whole (the run an AI asks the server for)', async () => {
+    const server = http.createServer((_req, res) => res.end('<body style="margin:0;background:#c33">Đăng nhập</body>'));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const out = path.join(app.dirs.root, 'large.png');
+    const desktop = new URL('..', import.meta.url).pathname;
+    const electron = createRequire(import.meta.url)('electron');
+    const args = ['--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(app.dirs.root, 'export')}`, desktop,
+      '--export-png', `http://127.0.0.1:${server.address().port}/`, out, '--width', '2400', '--height', '1500'];
+    try {
+      await new Promise((resolve, reject) => execFile(electron, args, { timeout: 90000, env: { ...process.env, HOME: app.dirs.home, XDG_CONFIG_HOME: path.join(app.dirs.home, '.config') } }, (err, _out, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve())));
+    } finally {
+      server.close();
+    }
+    const head = fs.readFileSync(out).subarray(16, 24);
+    assert.deepEqual([head.readUInt32BE(0), head.readUInt32BE(4)], [2400, 1500]);
   });
 } finally {
   await closeApp(app);

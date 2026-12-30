@@ -1,0 +1,138 @@
+/* Home on the desktop. The news line is part of Home (`.desk`); the question stands in the app's window too, so it
+   names its own values (design/detail/tokens.css). */
+.desk .hello.hello-news {
+  top: 30px;
+  bottom: auto;
+  max-width: 700px;
+  white-space: normal;
+}
+/* not the copy that fades as the line leaves (`data-ghost`): it would come in again */
+.desk .hello.hello-news:not([data-ghost]) {
+  animation: home-news-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.desk .hello.hello-news.is-middle {
+  left: 50%;
+  width: max-content;
+  /* `translate`, not `transform`: the line's own moves use that */
+  translate: -50% 0;
+}
+@keyframes home-news-in {
+  from {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+
+.home-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 24px 24px;
+  overflow: auto;
+  background-color: rgba(8, 14, 36, 0.5);
+}
+.home-question {
+  position: static;
+  width: 560px;
+  max-width: 100%;
+  /* the design stands it 220px down a desk 1000px high */
+  margin: min(220px, 22vh) auto 0;
+  padding: 22px;
+  border: 0;
+  border-radius: 26px;
+  background-color: #fffbee;
+  color: #0e1a3a;
+  /* the design's heading face, which it loads without optical sizes */
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-optical-sizing: none;
+  box-shadow: 0 20px 50px rgba(5, 12, 34, 0.6);
+  animation: home-question-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.home-question h2 {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.home-question p {
+  margin: 10px 0 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.home-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.home-buttons button {
+  min-height: 46px;
+  min-width: 78px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background-color: #13224a;
+  color: #fff6dc;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.home-buttons button:hover {
+  background-color: #1d3268;
+}
+.home-buttons button.is-quiet {
+  background-color: #efe3bc;
+  color: #0e1a3a;
+}
+.home-buttons button.is-quiet:hover {
+  background-color: #f3e9c8;
+}
+.home-buttons button:focus-visible {
+  outline: 3px solid #2f55b0;
+  outline-offset: 3px;
+}
+.home-buttons button:disabled {
+  cursor: default;
+}
+.home-veil.is-leaving {
+  animation: home-question-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes home-question-in {
+  from {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+@keyframes home-question-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk .hello.hello-news:not([data-ghost]),
+  .home-question,
+  .home-veil.is-leaving {
+    animation: none;
+  }
+}
+
+/* In Settings: what stands in Home's way, boxed as the design draws it; red ink when it must be acted on. */
+.home-note {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: #f3e9c8;
+  color: #0e1a3a;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.home-note-bad {
+  color: #8f2a12;
+}

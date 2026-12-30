@@ -1,0 +1,81 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "roses": {
+   "file": "garden-roses.webp",
+   "frameSize": 512
+  },
+  "yellow": {
+   "file": "garden-yellow.webp",
+   "frameSize": 436
+  },
+  "flowers": {
+   "file": "garden-flowers.webp",
+   "frameSize": 452
+  },
+  "parasol": {
+   "file": "garden-parasol.webp",
+   "frameSize": 307
+  },
+  "standards": {
+   "file": "garden-standards.webp",
+   "frameSize": 420
+  },
+  "cypress": {
+   "file": "garden-cypress.webp",
+   "frameSize": 371
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "garden-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "roses", "x": 1117, "y": 492, "size": 549 },
+    { "strip": "yellow", "x": 1884, "y": 904, "size": 436 },
+    { "strip": "flowers", "x": 1178, "y": 1300, "size": 452 },
+    { "strip": "parasol", "x": 118, "y": 885, "size": 307 },
+    { "strip": "standards", "x": 2389, "y": 1041, "size": 420 },
+    { "strip": "cypress", "x": 1558, "y": -48, "size": 371 }
+   ]
+  },
+  "16x9": {
+   "file": "garden-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "roses", "x": 1490, "y": 441, "size": 732 },
+    { "strip": "yellow", "x": 2512, "y": 990, "size": 581 },
+    { "strip": "flowers", "x": 1571, "y": 1517, "size": 603 },
+    { "strip": "parasol", "x": 157, "y": 964, "size": 409 },
+    { "strip": "standards", "x": 3186, "y": 1173, "size": 560 },
+    { "strip": "cypress", "x": 2077, "y": -280, "size": 495 }
+   ]
+  },
+  "21x9": {
+   "file": "garden-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "roses", "x": 1334, "y": -96, "size": 656 },
+    { "strip": "yellow", "x": 2250, "y": 395, "size": 521 },
+    { "strip": "flowers", "x": 1408, "y": 868, "size": 540 },
+    { "strip": "parasol", "x": 141, "y": 372, "size": 366 },
+    { "strip": "standards", "x": 2854, "y": 559, "size": 501 }
+   ]
+  },
+  "9x16": {
+   "file": "garden-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "roses", "x": 1230, "y": 818, "size": 604 },
+    { "strip": "parasol", "x": 130, "y": 1250, "size": 338 }
+   ]
+  }
+ }
+}

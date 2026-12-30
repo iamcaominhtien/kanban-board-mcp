@@ -13,6 +13,20 @@ npm test             # unit tests (node --test), no Electron needed
 npm run e2e          # the end-to-end check of the real app, see below
 ```
 
+## Home on the desktop
+
+View → "Home on the desktop" puts Home behind the desktop icons (off until turned on). Today the layer exists for KDE
+Plasma 5 only; on other systems the switch is not shown and View → Home opens Home in a window.
+
+- Shared by all systems: `home.js` (one offscreen window per display), `home-state.js` (when to draw), `home-prefs.js`,
+  `home-lifecycle.js` (closing hides, one instance, start with the computer), `home-tray.js`.
+- KDE: `native/linux-kde.js` and the wallpaper plugin `native/kde-wallpaper/`, which the app copies into
+  `~/.local/share/plasma/wallpapers/` while Home is on. The plugin shows the pictures the app draws and sends clicks,
+  keys and window places back through `home-bridge.js` (127.0.0.1, a new token each run). The wallpaper each screen had
+  is saved first and put back at Home off, at Quit, after a crash and at the next start.
+- A running `plasmashell` keeps the plugin's old QML after an app update, until it restarts (the next log-in).
+- To try it without a real desktop: `trial/scripts/kde.sh` starts Plasma in a sandbox (see `trial/README.md`).
+
 ## End-to-end check (`npm run e2e`)
 
 `server/e2e` drives the UI in headless Chromium and cannot reach what only the desktop app does. `desktop/e2e/run.mjs`
@@ -29,7 +43,10 @@ starts the real app (Electron, which starts the real server) and checks:
 | 7d | Quiet hours hold every notice; the badge still counts (the other steps run with quiet hours off, which are on from 22:00 to 08:00 by default) |
 | 8a–8d | The update flow: a failed check, up to date, a newer release (page, corner notice, Help menu), a download with a wrong checksum refused, a download that matches |
 | 9 | A notice is withdrawn from the OS when its row is resolved |
-| 10, 11 | The run sent exactly the notices above and left the person's own folders alone; quitting the app stops the server |
+| 10 | The run sent exactly the notices above and left the person's own folders alone |
+| 11 | Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts where the person picked last |
+| 12 | Quitting the app stops the server |
+| 13 | `--export-png` draws a picture larger than the screen whole |
 
 ### Running it
 
@@ -56,8 +73,8 @@ when every check passed; the first failing step stops the run, prints the app's 
   and `close` (the OS never shows anything; `Notification.isSupported()` answers true), and `app.setBadgeCount` (recorded
   and passed on). A click is the `click` event of the recorded `Notification` object. "Not focused" is
   `BrowserWindow.blur()`, which works without a window manager.
-- `updater.js` asks GitHub through Electron's `net.fetch` and has no setting for another address, and it offers an
-  installer only on macOS and Windows. The check replaces `net.fetch` in the main process with a stand-in that serves a
+- `updater.js` asks GitHub through Electron's `net.fetch` and has no setting for another address, and it downloads an
+  installer only on macOS and Windows (on Linux it only links to the release page). The check replaces `net.fetch` in the main process with a stand-in that serves a
   release and its installer from memory, and says `win32` for the instant `updater.js` reads the release. The app's own
   IPC, checksum, menu and page are what run. It does not press "Install and restart" (that starts the installer and quits).
 

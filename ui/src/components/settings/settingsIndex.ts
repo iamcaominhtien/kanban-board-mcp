@@ -262,6 +262,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     keywords: 'dark light color contrast',
   },
   {
+    id: 'home-desktop',
+    page: 'appearance',
+    section: 'Home on the desktop',
+    name: 'Home on the desktop',
+    description: 'Home stands behind your icons, in place of the wallpaper.',
+    keywords: 'wallpaper widgets start with the computer login tray',
+  },
+  {
     id: 'database',
     page: 'storage',
     section: 'Database',

@@ -16,8 +16,8 @@ Design: [`design/screens/ai-databases.md`](../../design/screens/ai-databases.md)
 | A server (environment) | `KANBAN_DATABASE_URL=postgresql://user@host:5432/kanban`. It wins over Settings and locks the card. `KANBAN_DB_PASSWORD` gives the password when the URL has none. |
 
 The choice is saved in `~/.kanban-board/config.json` (engine, host, port, database, user, SSL mode). The password is
-never stored as text: it is encrypted with the app's own key, which the desktop app keeps in the system keychain (and
-elsewhere is a key file only you can read). The stdio MCP process that editors launch reads the same setting and follows
+never stored as text: it is encrypted with the app's own key, which the desktop app keeps in the system keychain on macOS
+and Windows (on Linux, and elsewhere, it is a key file only you can read). The stdio MCP process that editors launch reads the same setting and follows
 a switch, so the board and the editors always use one database.
 
 Attachments, AI run logs and the board's skills stay in the data folder on this computer whichever database you use.
