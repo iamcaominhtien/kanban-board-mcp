@@ -1,0 +1,13 @@
+{
+  "name": "smoke-film",
+  "zone": "Asia/Ho_Chi_Minh",
+  "intro": {"title": "Smoke", "subtitle": "A film, then a cut", "chips": ["record", "cut"], "say": "Thử.", "caption": "Thử bộ dựng phim"},
+  "scenes": [
+    {"cap": "Gõ một dòng, rồi bấm Thêm", "say": "Gõ một dòng rồi bấm thêm.", "shots": [
+      {"from": "mark:start", "to": "mark:added", "cam": {"box": "note:list", "scale": 1.4}, "spot": {"box": "note:list"}}]},
+    {"cap": "Đợi lâu thì phim chạy nhanh và nói rõ", "say": "Đợi lâu thì phim chạy nhanh.", "shots": [
+      {"from": "mark:added", "to": "mark:done", "in": 1.5}]}
+  ],
+  "outro": {"title": "Smoke", "tagline": "done", "say": "Xong.", "caption": "Xong"},
+  "max_mb": 4
+}

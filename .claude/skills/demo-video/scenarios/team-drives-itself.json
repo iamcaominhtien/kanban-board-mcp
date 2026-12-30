@@ -1,456 +1,123 @@
 {
  "name": "team-drives-itself",
- "needs": [
-  "fake",
-  "clock"
- ],
+ "zone": "Asia/Ho_Chi_Minh",
  "voice": "vi-VN-HoaiMyNeural",
- "tempo": 1.08,
+ "tempo": 1.06,
  "bpm": 76,
- "ready": "text:Order ahead",
+ "music": 0.6,
+ "max_mb": 8,
  "intro": {
   "title": "Một đội AI tự lo việc",
-  "subtitle": "Từ một câu nói đến bản phát hành, bạn chỉ bước vào khi cần",
-  "chips": [
-   "Mục tiêu",
-   "Kế hoạch",
-   "Câu hỏi",
-   "Go"
-  ],
-  "caption": "Một đội AI đi từ một câu nói đến bản phát hành",
-  "say": "Một đội AI đi từ một câu nói đến bản phát hành, và chỉ hỏi bạn khi cần."
+  "subtitle": "Từ một câu nói đến bản phát hành, quay từ một lần chạy thật",
+  "chips": ["Mục tiêu", "Kế hoạch", "Kiểm thử", "Go"],
+  "caption": "Một lần chạy thật, từ một câu nói đến bản phát hành",
+  "say": "Đây là một lần chạy thật: một đội AI đi từ một câu nói đến bản phát hành."
  },
  "scenes": [
   {
-   "kind": "app",
-   "cap": "Bạn viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại",
-   "say": "Đây là bảng việc của một tiệm bánh. Bạn muốn khách đặt trước. Hãy viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại.",
-   "steps": [
-    {
-     "do": "click",
-     "target": "text:Order ahead",
-     "settle": 1.2
-    },
-    {
-     "do": "type",
-     "target": "css:[data-testid=\"release-page\"] textarea",
-     "text": "Regulars order ahead and pick up without waiting in line.",
-     "delay": 45
-    },
-    {
-     "do": "key",
-     "key": "Enter"
-    },
-    {
-     "do": "wait",
-     "seconds": 0.8
-    },
-    {
-     "do": "click",
-     "target": "exact:Ask the PM",
-     "settle": 0.3
-    },
-    {
-     "do": "skip",
-     "target": "text:2 points are not clear yet"
-    }
+   "cap": "Chuẩn bị một lần: chỉ thư mục dự án và lập một đội AI",
+   "say": "Chuẩn bị một lần: chỉ cho bảng thư mục dự án, rồi lập một đội AI.",
+   "shots": [
+    {"from": 33, "to": 42, "in": 2.5, "cam": {"box": [356, 130, 860, 340], "scale": 1.3}},
+    {"from": 72, "to": 77, "in": 2.0, "cam": {"box": [356, 130, 860, 340], "scale": 1.3}},
+    {"from": 106, "to": 115.5, "in": 3.5}
    ]
   },
   {
-   "kind": "app",
-   "cap": "Hai điểm còn mơ hồ. Mỗi điểm một cú bấm",
-   "say": "PM hỏi đúng hai điều còn mơ hồ, có kèm gợi ý. Bạn bấm chọn, và mục tiêu đã rõ.",
-   "steps": [
-    {
-     "do": "cam",
-     "target": "text:Until when can a pickup time be changed?",
-     "scale": 1.3
-    },
-    {
-     "do": "until",
-     "frac": 0.35
-    },
-    {
-     "do": "click",
-     "target": "text:30 minutes before",
-     "settle": 0.6
-    },
-    {
-     "do": "hover",
-     "target": "css:button:has-text('30 minutes before'):has-text('Suggested')"
-    },
-    {
-     "do": "click",
-     "target": "text:Offer the next open time",
-     "settle": 0.6
-    },
-    {
-     "do": "hover",
-     "target": "css:button:has-text('Offer the next open time'):has-text('Suggested')"
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "spot",
-     "target": "exact:Clear",
-     "pad": 14
-    },
-    {
-     "do": "wait",
-     "seconds": 1.2
-    }
+   "cap": "Bạn tạo một bản phát hành và viết mục tiêu bằng một câu",
+   "say": "Ứng dụng mẫu là một danh sách sách. Bạn tạo bản phát hành, viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại.",
+   "shots": [
+    {"from": 147, "to": 165, "in": 3.0},
+    {"from": 171.7, "to": 185.3, "in": 7.0, "cam": {"box": "note:goalbox", "scale": 1.2}}
    ]
   },
   {
-   "kind": "app",
-   "cap": "Đội viết kế hoạch thành ticket, rồi kiểm từng cái",
-   "say": "Bấm Plan it. PM và BA viết ra ba ticket. Một người đọc kiểm từng ticket: làm được mà không cần hỏi thêm, rồi mới đưa bạn duyệt.",
-   "steps": [
-    {
-     "do": "spot"
-    },
-    {
-     "do": "click",
-     "target": "exact:Plan it",
-     "settle": 0.3
-    },
-    {
-     "do": "skip",
-     "target": "text:3 tickets, all ready",
-     "timeout": 120
-    },
-    {
-     "do": "until",
-     "frac": 0.45
-    },
-    {
-     "do": "spot",
-     "target": "css:ol.pl-list",
-     "pad": 12
-    }
+   "cap": "PM (một AI) viết lại mục tiêu và hỏi một điều chỉ bạn quyết",
+   "say": "PM đọc mục tiêu, viết lại cho rõ, rồi hỏi một điều chỉ bạn quyết được. Một cú bấm là xong.",
+   "shots": [
+    {"from": 186, "to": 204, "in": 3.0},
+    {"from": 204, "to": 222, "in": 8.0, "cam": {"box": "note:point", "scale": 1.3}}
    ]
   },
   {
-   "kind": "app",
-   "cap": "{time} · Bạn duyệt một lần, rồi đi làm việc khác",
-   "say": "Bạn duyệt một lần. Từ đây không cần ngồi canh, đội tự bắt đầu, còn bạn cứ làm việc khác.",
-   "steps": [
-    {
-     "do": "spot"
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "click",
-     "target": "exact:Approve",
-     "settle": 0.3
-    },
-    {
-     "do": "skip",
-     "target": "text:1 of 3 in",
-     "timeout": 120,
-     "settle": 0.3
-    },
-    {
-     "do": "forward",
-     "hours": 1
-    }
+   "cap": "Đội chia thành ba ticket và kiểm từng cái",
+   "say": "Bấm Plan it. Đội chia thành ba ticket, và một người đọc kiểm từng cái: làm được mà không phải hỏi thêm.",
+   "shots": [
+    {"from": 227, "to": 234, "in": 3.5},
+    {"from": 240, "to": 270, "in": 2.5},
+    {"from": 376, "to": 378.8, "in": 4.0, "cam": {"box": [175, 210, 560, 240], "scale": 1.3}}
    ]
   },
   {
-   "kind": "app",
-   "cap": "{time} · Ticket chạy lần lượt: cái đầu xong, mới tới hai cái sau",
-   "say": "Bảng tự cho ticket chạy theo thứ tự. Ticket chọn giờ lấy bánh đã xong và vào nhánh phát hành. Giờ tới lượt hai ticket còn lại.",
-   "steps": [
-    {
-     "do": "cam",
-     "target": "text:The road to 2.4",
-     "scale": 1.35
-    },
-    {
-     "do": "until",
-     "frac": 0.6
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "spot",
-     "target": "css:[data-testid=\"release-page\"] li[data-row] >> nth=0",
-     "grow": {
-      "bottom": 96
-     },
-     "pad": 8
-    }
+   "cap": "Bạn duyệt một lần, rồi đi làm việc khác",
+   "say": "Bạn duyệt một lần. Từ đây không cần ngồi canh, bảng sẽ hỏi khi cần bạn.",
+   "shots": [
+    {"from": 436.5, "to": 442, "in": 4.5}
    ]
   },
   {
-   "kind": "app",
-   "cap": "{time} · AI cần bạn quyết: một câu hỏi, một cú bấm",
-   "say": "Tới phần trả tiền, đội cần bạn quyết: tiệm chưa quẹt thẻ được, vậy chỉ trả tại quầy nhé? Một cú bấm là xong.",
-   "steps": [
-    {
-     "do": "spot"
-    },
-    {
-     "do": "skip",
-     "target": "exact:Waits for your answer",
-     "timeout": 120
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "key",
-     "key": "Escape"
-    },
-    {
-     "do": "click",
-     "target": "testid:view-ai-team",
-     "settle": 1.2
-    },
-    {
-     "do": "cam",
-     "target": "css:article[aria-label=\"Order team asks\"]",
-     "scale": 1.15
-    },
-    {
-     "do": "hover",
-     "target": "text:Counter only for now"
-    },
-    {
-     "do": "until",
-     "frac": 0.75
-    },
-    {
-     "do": "click",
-     "target": "text:Counter only for now",
-     "settle": 1.6
-    },
-    {
-     "do": "until",
-     "frac": 1.0
-    },
-    {
-     "do": "skip",
-     "first": [
-      {
-       "do": "click",
-       "target": "exact:Board"
-      },
-      {
-       "do": "click",
-       "target": "text:Order ahead"
-      }
-     ],
-     "target": "text:Three tries did not do it",
-     "timeout": 180,
-     "next_caption": true
-    }
+   "cap": "Từng ticket được làm, soát, thử rồi gộp vào nhánh phát hành",
+   "say": "Đội làm lần lượt từng ticket: viết, soát và thử, rồi gộp vào nhánh phát hành. Tám phút làm việc, ở đây chỉ vài giây.",
+   "shots": [
+    {"from": 468, "to": 470.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
+    {"from": 698, "to": 700.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
+    {"from": 898, "to": 900.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}},
+    {"from": 945, "to": 947.5, "in": 2.6, "cam": {"box": [750, 145, 480, 110], "scale": 2.1}}
    ]
   },
   {
-   "kind": "app",
-   "cap": "{time} · Chưa có tài khoản gửi tin: thử ba lần chưa đạt, để sang bên",
-   "say": "Phần nhắn tin cho khách thử ba lần vẫn chưa đạt, vì tiệm chưa có tài khoản gửi tin. Bảng để nó sang một bên và hỏi bạn. Bạn chọn để lần sau.",
-   "steps": [
-    {
-     "do": "cam",
-     "target": "exact:Accept anyway",
-     "scale": 1.2
-    },
-    {
-     "do": "until",
-     "frac": 0.8
-    },
-    {
-     "do": "click",
-     "target": "exact:Leave it for later",
-     "settle": 1.2
-    },
-    {
-     "do": "until",
-     "frac": 1.0
-    },
-    {
-     "do": "skip",
-     "target": "text:Before it goes out, 5 of 6",
-     "timeout": 180,
-     "settle": 1.5
-    },
-    {
-     "do": "forward",
-     "to": "08:02"
-    },
-    {
-     "do": "skip",
-     "first": [
-      {
-       "do": "key",
-       "key": "Escape"
-      }
-     ],
-     "target": "css:button[aria-label^=\"Notifications\"]",
-     "next_caption": true
-    }
+   "cap": "QA và người dùng thử thấy ba vấn đề, bảng tự mở ba ticket sửa",
+   "say": "Rồi QA và một người dùng thử soát cả ứng dụng. Họ thấy ba vấn đề. Bảng tự mở ticket, đội sửa xong rồi soát lại.",
+   "shots": [
+    {"from": 1100, "to": 1103, "in": 3.0},
+    {"from": 1299, "to": 1302, "in": 5.0, "cam": {"box": [150, 430, 1100, 210], "scale": 1.35}},
+    {"from": 1497, "to": 1500, "in": 3.0}
    ]
   },
   {
-   "kind": "app",
-   "cap": "Sáng hôm sau, {time} · Ghi chú ngắn: đã vào mấy ticket, còn chờ gì",
-   "say": "Sáng hôm sau, trong thông báo có một ghi chú ngắn: hai ticket đã vào, việc còn lại của bạn là xem qua rồi bấm Go.",
-   "steps": [
-    {
-     "do": "click",
-     "target": "css:button[aria-label^=\"Notifications\"]",
-     "settle": 0.6
-    },
-    {
-     "do": "click",
-     "target": "re:^Updates",
-     "settle": 0.6
-    },
-    {
-     "do": "skip",
-     "target": "text:2 tickets joined 2.4 last night.",
-     "timeout": 30
-    },
-    {
-     "do": "cam",
-     "target": "text:2 tickets joined 2.4 last night.",
-     "scale": 1.6
-    },
-    {
-     "do": "spot",
-     "target": "text:2 tickets joined 2.4 last night.",
-     "grow": {
-      "left": 45,
-      "right": 4,
-      "top": 28,
-      "bottom": 70
-     }
-    },
-    {
-     "do": "wait",
-     "seconds": 2.0
-    },
-    {
-     "do": "skip",
-     "first": [
-      {
-       "do": "key",
-       "key": "Escape"
-      },
-      {
-       "do": "click",
-       "target": "text:Order ahead",
-       "settle": 1.0
-      }
-     ],
-     "target": "css:.go-shots",
-     "next_caption": true
-    }
+   "cap": "Còn hai lỗi nhỏ: sửa luôn hay để lần sau? Bạn quyết",
+   "say": "Lần soát sau còn hai lỗi nhỏ. Bảng hỏi bạn: sửa luôn, hay để lần sau? Bạn chọn để lần sau.",
+   "shots": [
+    {"from": 1612, "to": 1624.2, "in": 6.5, "cam": {"box": [798, 140, 423, 200], "scale": 2.0}},
+    {"from": 1624.6, "to": 1626, "in": 2.0}
    ]
   },
   {
-   "kind": "app",
-   "cap": "Đội đã thử cả ứng dụng và chụp ảnh từng phần cho bạn xem",
-   "say": "Bạn mở trang phát hành. Đội đã thử cả ứng dụng, chụp ảnh từng phần, viết ghi chú phát hành. Bạn mở ảnh ra xem, từng cái một.",
-   "steps": [
-    {
-     "do": "cam",
-     "target": "css:.go-shots",
-     "scale": 1.25
-    },
-    {
-     "do": "until",
-     "frac": 0.5
-    },
-    {
-     "do": "click",
-     "target": "css:button[data-shot] >> nth=0",
-     "settle": 0.1
-    },
-    {
-     "do": "cam",
-     "ms": 500
-    },
-    {
-     "do": "wait",
-     "seconds": 2.0
-    },
-    {
-     "do": "click",
-     "target": "exact:Next picture",
-     "settle": 0.3
-    },
-    {
-     "do": "wait",
-     "seconds": 2.0
-    },
-    {
-     "do": "click",
-     "target": "css:dialog[open] >> role=button[name=\"Close\"s]",
-     "settle": 1.0
-    }
+   "cap": "Đội chụp ảnh từng phần để bạn xem trước khi quyết",
+   "say": "Đội còn chụp ảnh từng phần cho bạn. Bạn mở xem từng tấm trước khi quyết.",
+   "shots": [
+    {"from": 1626, "to": 1645, "in": 8.0, "cam": {"box": [400, 32, 480, 392], "scale": 1.5}}
    ]
   },
   {
-   "kind": "app",
-   "cap": "Bấm Go. Tới lúc này nhánh main mới thay đổi",
-   "say": "Rồi bấm Go, và xác nhận một lần nữa. Tới lúc này nhánh main mới được đụng tới, và chưa có gì bị đăng ra ngoài.",
-   "steps": [
-    {
-     "do": "cam"
-    },
-    {
-     "do": "click",
-     "target": "text:Go, release 2.4",
-     "settle": 1.0
-    },
-    {
-     "do": "cam",
-     "target": "css:dialog[open]",
-     "scale": 1.25
-    },
-    {
-     "do": "until",
-     "frac": 0.45
-    },
-    {
-     "do": "click",
-     "target": "css:dialog[open] >> role=button[name=\"Go\"s]",
-     "settle": 0.3
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "skip",
-     "target": "text:Release 2.4 is in main. Nothing was published.",
-     "timeout": 60
-    },
-    {
-     "do": "spot",
-     "target": "text:Release 2.4 is in main. Nothing was published.",
-     "pad": 14
-    },
-    {
-     "do": "wait",
-     "seconds": 2.2
-    }
+   "cap": "Đủ sáu trên sáu: bạn bấm Go để phát hành",
+   "say": "Đủ sáu trên sáu, bạn bấm Go, rồi xác nhận.",
+   "shots": [
+    {"from": 1666, "to": 1671.5, "in": 3.0},
+    {"from": 1686, "to": 1690, "in": 3.0, "cam": {"box": [400, 32, 480, 158], "scale": 1.7}}
+   ]
+  },
+  {
+   "cap": "Nhánh đã đẩy lên. Chưa nối GitHub nên chưa mở được pull request",
+   "say": "Nhánh phát hành đã được đẩy lên. Main chỉ đổi khi pull request được gộp. Lần này không nối GitHub, nên pull request chưa mở được.",
+   "shots": [
+    {"from": 1710.5, "to": 1714.5, "in": 6.0, "cam": {"box": [798, 395, 423, 110], "scale": 1.45}, "spot": {"box": [798, 400, 423, 80], "pad": 8}}
+   ]
+  },
+  {
+   "cap": "Kết quả: lọc theo thể loại và sách chưa đọc, tải lại vẫn giữ",
+   "say": "Và đây là kết quả: lọc theo thể loại, chỉ xem sách chưa đọc, tải lại trang vẫn giữ nguyên.",
+   "shots": [
+    {"from": 1934.5, "to": 1944, "in": 7.0, "badge": "Bản release/1.1", "jump": true, "cam": {"box": [260, 20, 760, 380], "scale": 1.4}},
+    {"from": 1944.6, "to": 1952, "in": 3.0, "badge": "↻ Đã tải lại trang", "cam": {"box": [260, 20, 760, 380], "scale": 1.4}}
    ]
   }
  ],
  "outro": {
   "title": "Một đội AI tự lo việc",
-  "tagline": "AI answers in this video are staged",
-  "say": "Câu trả lời của AI trong video này là dàn dựng.",
-  "caption": "Câu trả lời của AI trong video này là dàn dựng",
-  "steps": [],
-  "hold": 1.4
- },
- "max_mb": 8
+  "tagline": "AI trong video này là AI thật, không dàn dựng",
+  "say": "AI trong video này là AI thật, không dàn dựng. Khoảng nửa giờ chạy, rút còn khoảng hai phút.",
+  "caption": "AI thật, không dàn dựng. Khoảng nửa giờ chạy, rút còn khoảng hai phút",
+  "hold": 0
+ }
 }
