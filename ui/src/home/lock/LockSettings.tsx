@@ -79,7 +79,17 @@ interface NoteProps {
   onClose: () => void;
 }
 
-function Note({ line, off, onRetry, onClose }: NoteProps) {
+function Note(props: NoteProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLeave(ref);
+  return (
+    <div ref={ref}>
+      <Said {...props} />
+    </div>
+  );
+}
+
+function Said({ line, off, onRetry, onClose }: NoteProps) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     close.current?.focus();
@@ -167,11 +177,11 @@ export function LockSettings(props: LockSettingsProps) {
             Done
           </button>
         </div>
-        <Note line={line} off={off} onRetry={retry} onClose={close} />
+        {(off || line) && <Note line={line} off={off} onRetry={retry} onClose={close} />}
         <div className="lock-scroll">
           <div className="lock-cols">
             <div className="lock-preview" aria-hidden="true">
-              <div className="lock-mini">
+              <div key={prefs.show} className="lock-mini">
                 <LockView
                   preview
                   box={MINI}

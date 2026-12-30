@@ -3,6 +3,7 @@ import { Character } from '../characters/Character';
 import type { Box } from '../layout';
 import { placeRow } from './place';
 import type { Waiter } from './waiting';
+import { Layer } from './Layer';
 
 const FACES = 3;
 const BANNER = 756;
@@ -47,7 +48,7 @@ export function Asks({ box, waiters, hidden, timeless = false }: AsksProps) {
   const places = placeRow(box, widths, box.height - ROW_UP);
   const at = (i: number) => ({ left: places[i].x, top: places[i].y });
   return (
-    <div className="lock-row">
+    <Layer name="lock-row">
       <div className="lock-asks" style={at(0)}>
         <Character role={first.role} team={first.team} state="ask" size={214} spoken />
         <div className="lock-asks-head">
@@ -68,6 +69,6 @@ export function Asks({ box, waiters, hidden, timeless = false }: AsksProps) {
           <span>{`+${more} wait`}</span>
         </div>
       )}
-    </div>
+    </Layer>
   );
 }

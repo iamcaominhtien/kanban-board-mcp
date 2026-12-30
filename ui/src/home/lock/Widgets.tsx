@@ -9,6 +9,7 @@ import { Art, Head, PictureContext } from '../widgets/Widget';
 import { placeRow } from './place';
 import { keyOfPick, type LockPick } from './prefs';
 import { timeOf } from './words';
+import { Layer } from './Layer';
 
 const WIDE: Partial<Record<LockPick['size'], number>> = { '1x1': 140, '2x1': 294, '4x1': 602 };
 /** How far the top of the widgets stands above the foot. */
@@ -57,11 +58,13 @@ export function WidgetRow({ box, picks, snapshot, now, lift = 0 }: RowProps) {
   );
   return (
     <PictureContext.Provider value>
-      {drawn.map((pick, i) => (
-        <div key={keyOfPick(pick)} className="place" style={{ left: places[i].x, top: places[i].y }}>
-          <LockWidget pick={pick} snapshot={snapshot} now={now} />
-        </div>
-      ))}
+      <Layer name="lock-row lock-tiles">
+        {drawn.map((pick, i) => (
+          <div key={keyOfPick(pick)} className="place" style={{ left: places[i].x, top: places[i].y }}>
+            <LockWidget pick={pick} snapshot={snapshot} now={now} />
+          </div>
+        ))}
+      </Layer>
     </PictureContext.Provider>
   );
 }
@@ -92,7 +95,7 @@ export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot;
   const [quiet, done] = placeRow(box, [294, 294], box.height - WIDGETS_UP);
   const next = nextRun(snapshot, now);
   return (
-    <>
+    <Layer name="lock-row lock-rest">
       <div className="wg wg-2x1 t-navy" style={{ left: quiet.x, top: quiet.y }}>
         <div className="wg-p">
           <Art size="2x1">{moon(62)}</Art>
@@ -124,6 +127,6 @@ export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot;
           <span className="wg-b b-17 low">done today</span>
         </div>
       </div>
-    </>
+    </Layer>
   );
 }

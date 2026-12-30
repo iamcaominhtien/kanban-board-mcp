@@ -1,5 +1,5 @@
 /** The lock screen page: the clock, the board to look at, who waits, and room for the system's password field. */
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, useRef, type CSSProperties } from 'react';
 import '../assets/fonts/fonts.css';
 import { Board } from '../Board';
 import type { CardView } from '../cards';
@@ -13,7 +13,9 @@ import type { Reading } from '../useSnapshot';
 import { Asks, liftOver } from './Asks';
 import './lock.css';
 import { NUMBER_WIDGETS, widgetsOf, type LockPrefs, type LockShow, type LockTitles } from './prefs';
-import { withoutTitles } from './redact';
+import { useLeave } from '../useLeave';
+import { Layer } from './Layer';
+import { withoutTimes, withoutTitles } from './redact';
 import { nobodyWorks, waitersOf, type Waiter } from './waiting';
 import { Rest, WidgetRow } from './Widgets';
 import { dateOf, lockCard, timeOf } from './words';
@@ -54,18 +56,30 @@ function headOf(box: Box, asks: boolean): number {
   return Math.max(200, box.height - (asks ? 778 : 722));
 }
 
+function AsOf({ at }: { at: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLeave(ref);
+  return <span ref={ref} className="lock-asof">{` · as of ${timeOf(at)}`}</span>;
+}
+
 function Clock({ box, now, asOf, head }: { box: Box; now: number; asOf: number | null; head: number }) {
   const [look, top] = CLOCKS[box.ratio];
   const style: CSSProperties = {
     left: Math.round(box.width / 2) - 170,
     top: box.ratio === '9x16' ? Math.min(top, head - 240) : top,
   };
+  // a 12-hour time says AM or PM small beside it, so that the clock stays one line
+  const [digits, period] = timeOf(now).split(/\s/);
   return (
     <div className={`lock-time${look}`} style={style}>
-      <span className="lock-clock">{timeOf(now)}</span>
+      {/* a new minute comes up into place */}
+      <span key={timeOf(now)} className="lock-clock">
+        {digits}
+        {period && <small className="lock-period"> {period}</small>}
+      </span>
       <span className="lock-date">
         {dateOf(now)}
-        {asOf !== null && ` · as of ${timeOf(asOf)}`}
+        {asOf !== null && <AsOf at={asOf} />}
       </span>
     </div>
   );
@@ -89,7 +103,7 @@ function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
   const reviews = useMemo(() => new Set(data.reviews.map((r) => r.key)), [data.reviews]);
   const words = (card: CardView, ticket: HomeTicket) => lockCard(card, ticket, { now, asks, hidden });
   return (
-    <div className="lock-board" style={{ left: dx }}>
+    <Layer name="lock-board" style={{ left: dx }}>
       <Board
         locked
         box={{ ...box, head: headOf(box, asks) }}
@@ -104,7 +118,7 @@ function LockBoard({ box, data, now, asks, hidden, backlog }: LockBoardProps) {
         onOpenTicket={() => undefined}
         onOpenColumn={() => undefined}
       />
-    </div>
+    </Layer>
   );
 }
 
@@ -144,8 +158,11 @@ function Body({ props, data, waiters }: BodyProps) {
 export function LockView(props: LockViewProps) {
   const { box, state, since, now, prefs, seen = NO_REVIEWS, lively = false, saved = false, preview = false } = props;
   const hidden = prefs.titles === 'hidden';
-  // before anything is drawn from it: what has no title cannot show one
-  const data = useMemo(() => (props.data && hidden ? withoutTitles(props.data) : props.data), [props.data, hidden]);
+  // before anything is drawn from it: what has no title cannot show one, and a picture that stays has no running time
+  const data = useMemo(() => {
+    const titled = props.data && hidden ? withoutTitles(props.data) : props.data;
+    return titled && saved ? withoutTimes(titled) : titled;
+  }, [props.data, hidden, saved]);
   // the preview calls nobody, and its counts still have who waits
   const waiters = data?.project && !preview ? waitersOf(data, seen, now) : [];
   const note = noteOf(data, state);

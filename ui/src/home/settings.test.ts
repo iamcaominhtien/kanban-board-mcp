@@ -74,17 +74,19 @@ describe('what Home remembers', () => {
     expect(loadSettings().movement).toBe(movement);
   });
 
+  // whether titles were hidden cannot be read either
+  const unread = { ...DEFAULTS, lock: { titles: 'hidden' } };
   it.each([
     ['a newer version', JSON.stringify({ version: 2, project: 'p1', days: 7, movement: 'full' })],
     ['a broken text', '{"version":1,'],
     ['a wrong period', JSON.stringify({ version: 1, project: null, days: 3, movement: 'full' })],
     ['not an object', '7'],
-  ])('uses the defaults for %s and keeps the old text', (_name, text) => {
+  ])('uses the defaults for %s, keeps the old text and hides titles on the lock screen', (_name, text) => {
     localStorage.setItem(SETTINGS_KEY, text);
-    expect(loadSettings()).toEqual(DEFAULTS);
+    expect(loadSettings()).toEqual(unread);
     expect(localStorage.getItem(BACKUP_KEY)).toBe(text);
     // the next read finds nothing to set aside, so the kept text stays
-    expect(loadSettings()).toEqual(DEFAULTS);
+    expect(loadSettings()).toEqual(unread);
     expect(localStorage.getItem(BACKUP_KEY)).toBe(text);
   });
 

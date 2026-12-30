@@ -156,7 +156,14 @@ function Rows(props: RowsProps) {
               />
             </Row>
             <Row name="Lock screen" help="What it shows while the computer is locked.">
-              <button ref={lockRow} type="button" className="sel" onClick={props.onLock}>
+              <button
+                ref={lockRow}
+                type="button"
+                className="sel"
+                // the value alone would not say what the button opens
+                aria-label={`Lock screen: ${LOCK_WORDS[readLock(settings.lock).show]}`}
+                onClick={props.onLock}
+              >
                 <span>{LOCK_WORDS[readLock(settings.lock).show]}</span>
               </button>
             </Row>

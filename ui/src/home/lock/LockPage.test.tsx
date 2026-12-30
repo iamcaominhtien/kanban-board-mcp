@@ -158,6 +158,14 @@ describe('the lock page', () => {
     expect(markup()).not.toContain('Secret');
   });
 
+  it('keeps them hidden when the page is opened again after that', async () => {
+    localStorage.setItem(SETTINGS_KEY, 'not json');
+    await open();
+    cleanup();
+    await open();
+    expect(markup()).not.toContain('Secret');
+  });
+
   it('says that nobody works when no run is at work', async () => {
     board = snapshot({ columns: snapshot().columns.map((c) => ({ ...c, tickets: [], total: 0 })) });
     board.columns[0] = { ...board.columns[0], tickets: [ticket('KAN-1')], total: 1 };
@@ -205,6 +213,13 @@ describe('renderLockImage', () => {
     expect(drawnMarkup).toContain('Secret title of KAN-1');
     expect(drawnMarkup).not.toContain(timeOf(NOW.getTime()));
     expect(drawnMarkup).not.toContain('Password');
+  });
+
+  it('has no running time', async () => {
+    const file = await picture(1600, 1000);
+    expect(file.type).toBe('image/png');
+    expect(drawnMarkup).toContain('2 of 6');
+    expect(drawnMarkup).not.toContain('31 min');
   });
 
   it('draws no title when titles are hidden, also not in what a screen reader hears', async () => {

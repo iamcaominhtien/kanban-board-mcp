@@ -14,6 +14,10 @@
   font-weight: var(--weight-700);
   letter-spacing: var(--tracking-num);
   line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+.lock-period {
+  font-size: var(--text-20);
 }
 .is-wide > .lock-clock {
   font-size: var(--text-116);
@@ -37,6 +41,39 @@
 .lock-board .tk,
 .lock-board .col-head {
   cursor: default;
+}
+/* the moves of `states.json`; a part that goes leaves a fading copy (`useLeave`), and all stands still unless is-live */
+.desk.lock.is-live .lock-row:not([data-ghost]) .lock-asks,
+.desk.lock.is-live .lock-row:not([data-ghost]) .lock-face,
+.desk.lock.is-live .lock-rest:not([data-ghost]) .wg {
+  animation: home-drop var(--arrive-ms) var(--ease-out) backwards;
+}
+.desk.lock.is-live .lock-clock {
+  animation: lock-up var(--fade-ms) var(--ease-out) backwards;
+}
+.desk.lock.is-live .lock-tiles:not([data-ghost]) .wg {
+  animation:
+    lock-up var(--fade-ms) var(--ease-out) backwards,
+    home-fade var(--fade-ms) var(--ease-out) backwards;
+}
+.desk.lock.is-live .lock-board:not([data-ghost]),
+.desk.lock.is-live .lock-asof:not([data-ghost]),
+.desk.is-live .panel-lock .line,
+.desk.is-live .panel-lock .lock-mini {
+  animation: home-fade var(--fade-ms) var(--ease-out) backwards;
+}
+.desk.is-live .panel-lock .lock-pick[aria-pressed='true'] {
+  animation: lock-pick var(--fade-ms) var(--ease-out);
+}
+@keyframes lock-up {
+  from {
+    transform: translateY(var(--space-4));
+  }
+}
+@keyframes lock-pick {
+  from {
+    transform: scale(0.92);
+  }
 }
 .lock-row {
   position: absolute;
@@ -145,6 +182,9 @@
   padding: var(--space-0) var(--space-14);
   border-radius: var(--radius-12);
   text-align: center;
+  transition:
+    box-shadow var(--tint-ms) var(--ease-out),
+    outline-color var(--tint-ms) var(--ease-out);
   font-size: var(--text-15);
   font-weight: var(--weight-700);
 }

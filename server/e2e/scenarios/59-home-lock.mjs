@@ -4,6 +4,7 @@ import { createTicket, ensureProject } from '../lib/ui.mjs';
 // neither the page nor the saved picture has them.
 
 const TITLE = 'Secret plan for the lock screen';
+const QUESTION = `Ship "${TITLE}" today?`;
 
 export default {
   name: 'Home: the lock screen page and its settings',
@@ -11,11 +12,11 @@ export default {
   async run(s) {
     const p = s.page;
     const button = (name) => p.getByRole('button', { name, exact: true });
-    const dialog = p.getByRole('dialog', { name: 'Lock screen' });
+    const dialog = p.getByRole('dialog', { name: 'Lock screen', exact: true });
     const settings = async () => {
       await p.goto(`${s.server.base}/?home=1`);
       await button('Settings, Home and lock screen').click();
-      await p.getByRole('dialog', { name: 'Settings, Home & lock screen' }).getByRole('button', { name: /^Lock screen/ }).click();
+      await p.getByRole('dialog', { name: 'Settings, Home & lock screen' }).getByRole('button', { name: /^Lock screen: / }).click();
       await dialog.waitFor();
     };
     const lock = async () => {
@@ -41,14 +42,32 @@ export default {
       if (!ok) throw new Error(what);
     };
 
-    await s.step('a project with a ticket', async () => {
+    await s.step('a project with a ticket that a question waits on', async () => {
       await ensureProject(s);
       await createTicket(s, { title: TITLE });
       s.server.signIn();
+      // a new ticket is in the backlog, which this width does not show
+      const moved = await p.request.patch(`${s.server.base}/tickets/ALP-1`, { data: { status: 'in-progress' } });
+      const asked = await p.request.post(`${s.server.base}/mcp/`, {
+        headers: {
+          accept: 'application/json, text/event-stream',
+          'x-kanban-client': 'home',
+          'x-kanban-client-name': 'claude-code',
+        },
+        data: {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'ask_person', arguments: { question: QUESTION, ticket_id: 'ALP-1' } },
+        },
+      });
+      must(moved.ok() && asked.ok() && !(await asked.text()).includes('"isError":true'), 'the board was not set up');
     });
     await s.step('journey: the locked page shows the clock and the board, and takes no input', async () => {
       await lock();
-      await p.getByText(TITLE).waitFor();
+      await p.locator('.tk', { hasText: TITLE }).waitFor();
+      await p.getByText(QUESTION, { exact: true }).waitFor();
+      await p.getByText('Unlock to answer. Home opens on it.').waitFor();
       await p.getByText('Password, drawn by the system').waitFor();
       const focusable = await p.locator('a[href], button, input, select, textarea, [tabindex]').count();
       must(focusable === 0, `${focusable} elements can take focus`);
@@ -69,6 +88,7 @@ export default {
       await lock();
       must(!(await source()).includes(TITLE), 'the page holds the title');
       await s.shot('lock-hidden');
+      must(!(await source()).includes('Ship '), 'the page holds the question');
       const made = await picture();
       must(!made.held && !made.named, 'the picture holds the title');
     });

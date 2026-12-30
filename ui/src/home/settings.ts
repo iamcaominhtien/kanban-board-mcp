@@ -56,6 +56,8 @@ export interface HomeSettings {
 }
 
 export const DEFAULTS: HomeSettings = { version: 1, project: null, days: 7, movement: 'full' };
+/** What a text that cannot be read gives: the defaults, with the titles hidden on the lock screen. */
+const UNREADABLE: HomeSettings = { ...DEFAULTS, lock: { titles: 'hidden' } };
 export const PERIODS: readonly Period[] = [1, 7, 14, 30];
 
 const SIZES: ReadonlySet<string> = new Set<WidgetSize>(['1x1', '2x1', '3x1', '2x2', '4x1', '6x1', '6x2']);
@@ -154,19 +156,21 @@ function keepUnread(storage: Storage) {
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
 export function loadSettings(storage: Storage = window.localStorage): HomeSettings {
   let found: Found | null = null;
+  let text: string | null = null;
   try {
-    const text = storage.getItem(SETTINGS_KEY);
+    text = storage.getItem(SETTINGS_KEY);
     if (text === null) return DEFAULTS;
     found = parseSettings(text);
     if (!found?.whole) {
       setAside(storage, text);
-      if (found) storage.setItem(SETTINGS_KEY, JSON.stringify(found.settings));
-      else storage.removeItem(SETTINGS_KEY);
+      // nothing of it can be read, so also not whether titles were hidden on the lock screen: they stay hidden
+      storage.setItem(SETTINGS_KEY, JSON.stringify(found?.settings ?? UNREADABLE));
     }
   } catch {
     // storage that is off or full: what was read is shown, else the defaults
   }
-  return found?.settings ?? DEFAULTS;
+  if (found) return found.settings;
+  return text === null ? DEFAULTS : UNREADABLE;
 }
 
 /**

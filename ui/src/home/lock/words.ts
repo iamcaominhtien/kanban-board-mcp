@@ -8,7 +8,7 @@ const english = (): string => (navigator.language?.startsWith('en') ? navigator.
 /** The time with the system's 12 or 24 hours. */
 export const timeOf = (at: number): string => {
   const { hour12 } = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
-  const hours = hour12 ? { hour12 } : { hourCycle: 'h23' as const };
+  const hours = hour12 ? { hour12, hour: 'numeric' as const } : { hourCycle: 'h23' as const };
   return new Date(at).toLocaleTimeString(english(), { hour: '2-digit', minute: '2-digit', ...hours });
 };
 

@@ -34,3 +34,9 @@ export function withoutTitles(data: HomeSnapshot): HomeSnapshot {
     answering: data.answering?.map(question),
   };
 }
+
+/** Returns the snapshot without the times that run: a saved picture would show them stopped. */
+export function withoutTimes(data: HomeSnapshot): HomeSnapshot {
+  const still = (t: HomeSnapshot['columns'][number]['tickets'][number]) => ({ ...t, startedAt: null });
+  return { ...data, columns: data.columns.map((c) => ({ ...c, tickets: c.tickets.map(still) })) };
+}
