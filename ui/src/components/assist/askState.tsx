@@ -4,6 +4,7 @@ import { useOnline } from '../../hooks/useOnline';
 import type { AssistState } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { openLog } from '../aiteam/logLink';
+import { chatCoversThePage } from './dockRoom';
 import { LineIcon } from '../ui/LineIcon';
 import { untilText } from './roundText';
 import './boardAnswer.css';
@@ -62,7 +63,7 @@ export function HeldNote({
           className="as-held-link"
           onClick={() => {
             openLog(projectId, projectId, { filters: {}, entry: null });
-            onLeave();
+            if (chatCoversThePage()) onLeave();
           }}
         >
           Open the log

@@ -111,7 +111,8 @@ export async function boardAskSteps(s, { ids, api, base }) {
     await dock().getByRole('button', { name: 'Undo it in the log' }).click({ timeout: 40000 });
     const card = p.getByTestId('at-log').getByTestId('log-entry');
     await card.waitFor();
-    await dock().waitFor({ state: 'detached' });
+    // the chat stays open beside what its link opened
+    await dock().getByRole('button', { name: 'Undo it in the log' }).waitFor();
     // the entry lies down the list: the page brings the person to it
     const inView = (el) => el.getBoundingClientRect().top < window.innerHeight && el.getBoundingClientRect().bottom > 0;
     for (let i = 0; !(await card.evaluate(inView)); i += 1) {

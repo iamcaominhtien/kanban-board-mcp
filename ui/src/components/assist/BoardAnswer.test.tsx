@@ -128,7 +128,13 @@ describe('what the page adds to an answer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open them in the log' }));
     const state = { filters: { since: '2026-03-09T18:00:00Z' }, entry: null };
     expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', state);
-    expect(shown.close).toHaveBeenCalled();
+    // what a link opens leaves the chat open beside it
+    expect(shown.close).not.toHaveBeenCalled();
+    // only where there is no room beside the chat does it make way
+    document.documentElement.style.setProperty('--as-chat-w', '0px');
+    fireEvent.click(screen.getByRole('button', { name: 'Open them in the log' }));
+    document.documentElement.style.removeProperty('--as-chat-w');
+    expect(shown.close).toHaveBeenCalledTimes(1);
   });
 
   it('leads to the entry of the change that can be undone', () => {
@@ -302,6 +308,7 @@ describe('why the chat cannot be asked', () => {
     expect(screen.getByRole('status').textContent).toBe(`${field}. The page Today and the log still work.Open the log`);
     fireEvent.click(screen.getByRole('button', { name: 'Open the log' }));
     expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters: {}, entry: null });
+    expect(shown.close).not.toHaveBeenCalled();
   });
 
   it('gives the day of a limit that opens on another day', () => {

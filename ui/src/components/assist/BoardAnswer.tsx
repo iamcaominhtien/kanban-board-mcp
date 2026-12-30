@@ -14,6 +14,7 @@ import { useAssist } from './AssistContext';
 import { LIST_SHOWN, clipList, lineRead, logFilters, sourceLine, withoutMarker } from './boardAnswerText';
 import { notAsked, whyOff } from './HowItGoes';
 import { clockText } from './roundText';
+import { chatCoversThePage } from './dockRoom';
 import './boardAnswer.css';
 
 const takeFocus = (el: HTMLElement | null) => el?.focus();
@@ -162,15 +163,19 @@ export function BoardAnswer({
     return () => linked.disconnect();
   }, [open]);
 
-  // where the chat leaves no room for the ticket beside it, it makes way; the chat is there again when it is opened
+  // what a key or a link opens leaves the chat open beside it; where there is no room for both, the chat makes way
+  // and is there again when it is opened
+  const makeWay = () => {
+    if (chatCoversThePage()) ctx?.close();
+  };
   const openTicket = (ticketId: string) => {
-    if (document.documentElement.style.getPropertyValue('--as-chat-w') === '0px') ctx?.close();
+    makeWay();
     ctx?.onOpenTicket(ticketId);
   };
 
   const toLog = (projectId: string, state: Parameters<typeof openLog>[2]) => {
     openLog(projectId, chat.projectId, state);
-    ctx?.close();
+    makeWay();
   };
   const showRead = (read: AnswerSource) =>
     toLog(read.projectId ?? chat.projectId, { filters: logFilters(read), entry: null });
