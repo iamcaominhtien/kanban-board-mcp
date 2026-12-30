@@ -152,6 +152,7 @@ export const lilies: Drawings = {
     const turn = (angle * Math.PI) / 180;
     const q = r + 14;
     const end = `${n(x + q * Math.sin(turn))} ${n(y - q * Math.cos(turn))}`;
+    const large = angle > 180 ? 1 : 0;
     const veins = Array.from(
       { length: Math.max(0, Math.ceil((angle - 18) / 26)) },
       (_, i) => ((18 + 26 * i) * Math.PI) / 180,
@@ -163,7 +164,7 @@ export const lilies: Drawings = {
         <circle cx={x} cy={y} r={q} fill="#33407E" />
         {/* an arc that ends where it starts draws nothing: a whole pad is a circle */}
         {used > 0 ? (
-          fill(`M${x} ${y}V${y - q}A${q} ${q} 0 ${angle > 180 ? 1 : 0} 1 ${end}Z`, '#5DAE74')
+          fill(`M${x} ${y}V${y - q}A${q} ${q} 0 ${large} 1 ${end}Z`, '#5DAE74')
         ) : (
           <circle cx={x} cy={y} r={q} fill="#5DAE74" />
         )}
