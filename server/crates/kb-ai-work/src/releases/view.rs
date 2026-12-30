@@ -185,7 +185,9 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         ticket["shown_at"] = json!(shown.get(&row.ticket_id));
         tickets.push(ticket);
     }
-    let questions = if at_work { open_questions(&session, &rows, key).await? } else { 0 };
+    // also while it is ready: the last pass may ask
+    let asks = at_work || rows::release_state(&release)? == ReleaseState::Ready;
+    let questions = if asks { open_questions(&session, &rows, key).await? } else { 0 };
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
@@ -198,7 +200,11 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     };
     let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
     // not `approved_at`: a release that is approved again after a changed goal keeps what was asked before
-    let (asked, chose) = answered_questions(&session, &rows, key, &release.created_at).await?;
+    let (mut asked, chose) = answered_questions(&session, &rows, key, &release.created_at).await?;
+    // the PM's questions and the one about the bugs of two last runs are no rows of their own
+    let look = last_look::of(&release);
+    asked.splice(0..0, answered_points(&points));
+    asked.extend(look.answered_bugs());
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
@@ -229,6 +235,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         // how often the team asked a person, and how often the board answered for them
         "asked": asked,
         "chose": chose,
+        // the last pass over the whole app is not over: a ready release is not ready for Go yet
+        "looking": look.looking(),
         // what the buttons need to know before they are pressed
         "blocked": if approves { blocked(&session, &release, left).await? } else { Value::Null },
         "no_checks": checks::nothing_to_run(&settings),
@@ -278,6 +286,16 @@ async fn answered_questions(
     Ok((asked, chose))
 }
 
+/// The PM's questions a person answered, each `{id, question, answer, ticket}` as [`answered_questions`] gives them.
+fn answered_points(points: &goal::Points) -> Vec<Value> {
+    let answered = points.points.iter().filter_map(|point| Some((point, point.answer.as_ref()?)));
+    answered
+        .map(|(point, answer)| {
+            json!({"id": format!("point:{}", point.id), "question": point.text, "answer": answer.text, "ticket": null})
+        })
+        .collect()
+}
+
 /// What the run at work on a ticket is doing: the role of the subagent that has not ended, how often a reviewer has
 /// looked, and how many sub-tasks are ticked.
 async fn work_of(session: &Session, run_id: Option<&str>, ticket: Option<&ticket::Model>) -> Result<Value, DbErr> {
@@ -309,6 +327,7 @@ async fn ticket_view(
     seen: Option<&driving::Seen>,
 ) -> Result<Value, DbErr> {
     let note = note_of(row);
+    let held = super::joining::shown_and_held(&note).and_then(super::joining::HeldShown::of).unwrap_or_default();
     let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
     let mut now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
     if now.run_id.is_none()
@@ -328,6 +347,9 @@ async fn ticket_view(
         "attempts": row.attempts,
         "reason": reason,
         "missing": note.missing,
+        // every file the row names as holding the ticket back, also those its sentence only counts
+        "held_files": held.files,
+        "held_mark": held.mark,
         "files": note.files,
         // the word of a person that waits until the ticket can join
         "accepted": note.accept.map(|accept| json!({"by": accept.by, "text": accept.reason})),

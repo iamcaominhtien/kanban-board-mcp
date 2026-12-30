@@ -92,7 +92,7 @@ export function ChosenForYou({
   onOpen,
   variant = 'mark',
   change: changeable = 'on',
-  empty = 'Nothing was chosen for you.',
+  empty = 'No question was answered for you. Any choices the plan made itself are in the comments of this release.',
 }: Readonly<{
   ticketId: string;
   onOpen: (key: string) => void;

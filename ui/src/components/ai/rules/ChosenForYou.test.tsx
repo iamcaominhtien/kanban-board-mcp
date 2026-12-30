@@ -60,6 +60,18 @@ it('none: a ticket with no choice carries no mark', async () => {
   expect(words()).toBe('');
 });
 
+it('none on the release page: it speaks of questions, as the plan may list choices of its own', async () => {
+  http.get.mockResolvedValue({ data: { choices: [] } });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChosenForYou ticketId="KAN-200" onOpen={onOpen} variant="page" />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(words()).toContain('No question was answered for you.'));
+  expect(words()).toContain('Any choices the plan made itself are in the comments of this release.');
+  expect(words()).not.toContain('Nothing was chosen');
+});
+
 it('open, reopened, changed: another answer for a ticket that has not joined answers the question', async () => {
   await open();
   expect(words()).toContain('KAN-205, and KAN-206, 207 and 208 build on it');

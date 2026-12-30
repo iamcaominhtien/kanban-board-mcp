@@ -102,6 +102,10 @@ pub struct Answer {
     /// the ticket that builds this choice, made when it was changed after its ticket had joined its release
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
+    /// for "Accept anyway": the mark of the held files the person was shown, stored with their click so that nothing
+    /// written later can change what their word is about
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_mark: Option<String>,
 }
 
 impl Answer {
@@ -364,7 +368,7 @@ fn is_over(row: &ai_question::Model) -> bool {
 }
 
 /// Whether a row takes an answer: open, or a suggestion the board took for a question that stops the work.
-fn takes_answer(row: &ai_question::Model) -> bool {
+pub(crate) fn takes_answer(row: &ai_question::Model) -> bool {
     row.state == "open" || (row.state == "defaulted" && row.level == "stops" && !is_over(row))
 }
 
@@ -399,8 +403,10 @@ async fn write_answer(
     by: &str,
     key: Option<&str>,
     text: Option<&str>,
+    seen: Option<&str>,
 ) -> Result<(bool, Answer), Error> {
     let mut answer = read_answer(row, key, text)?;
+    answer.held_mark = seen.filter(|_| answer.key.as_deref() == Some("accept")).map(str::to_string);
     // A change is of a suggestion the work has really gone on with: one still waiting to be sent is simply replaced.
     // An open row keeps an answer only to say that the work had already gone on (see `undo`).
     let went_on = row.state == "defaulted" && row.delivered_at.is_some();
@@ -432,6 +438,20 @@ async fn write_answer(
 /// `NotFound`; `Conflict` when someone else answered first or it is withdrawn; `Invalid` for an unknown key, no
 /// answer at all, or a key with text where no reason is asked.
 pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -> Result<ai_question::Model, Error> {
+    answer_seeing(id, by, key, text, None).await
+}
+
+/// As [`answer`], for a person who was shown held files: `seen` is the mark of that list, kept with the answer.
+///
+/// # Errors
+/// As [`answer`].
+pub async fn answer_seeing(
+    id: &str,
+    by: &str,
+    key: Option<&str>,
+    text: Option<&str>,
+    seen: Option<&str>,
+) -> Result<ai_question::Model, Error> {
     let session = database::session();
     let mut row = find(&session, id).await?;
     // joined work does not move by answering again: the change needs a ticket of its own
@@ -444,7 +464,7 @@ pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -
         if !takes_answer(&row) {
             return Err(refusal(&row));
         }
-        let (written, answer) = write_answer(&session, &row, by, key, text).await?;
+        let (written, answer) = write_answer(&session, &row, by, key, text, seen).await?;
         let now = find(&session, id).await?;
         if written {
             break (now, answer);

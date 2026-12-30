@@ -7,7 +7,7 @@ import type { OpenRelease, PauseReason, Release, ReleaseTicket, TicketReason } f
 import type { Ticket } from '../../../types';
 import type { Question } from '../../../types/questions';
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
 import { applyAiEvent } from '../../../api/aiRunCache';
@@ -314,6 +314,12 @@ describe('release.head', () => {
     show(release({ state: 'ready', tickets: DONE() }));
     await shows('Ready', '10 of 11 in, 1 moved out');
     expect(button('Add ticket')).toBeTruthy();
+  });
+
+  it('ready while the last pass goes on: the chip does not say Ready', async () => {
+    show(release({ state: 'ready', tickets: DONE(), looking: true }));
+    await shows('Last look', '10 of 11 in, 1 moved out');
+    expect(words()).not.toContain('Ready');
   });
 
   it('handed_over: the pull request is a link', async () => {
@@ -658,14 +664,23 @@ describe('release.paused', () => {
 });
 
 describe('release.blocked', () => {
-  it('no_folder: Approve is off and the note leads to the setting', async () => {
-    const settings = vi.fn();
-    window.addEventListener(OPEN_SETTINGS_EVENT, (e) => settings((e as CustomEvent).detail), { once: true });
+  it('no_folder: Approve is off and the note switches a folder per ticket on', async () => {
+    http.patch.mockResolvedValue({ data: {} });
     show(draft({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
     await shows('Turn on a folder per ticket first');
     expect(isOff(button('Approve'))).toBe(true);
-    fireEvent.click(button('Open the setting'));
-    expect(settings).toHaveBeenCalled();
+    board.release = draft();
+    fireEvent.click(button('Turn it on'));
+    await waitFor(() => expect(isOff(button('Approve'))).toBe(false));
+    expect(http.patch).toHaveBeenCalledWith('/projects/kan/ai/settings', { ops: { worktrees: { on: true } } });
+  });
+
+  it('no_folder: a switch that is refused says why', async () => {
+    http.patch.mockRejectedValue(refuse(403, 'Only an admin changes that.'));
+    show(draft({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
+    await shows('Turn on a folder per ticket first');
+    fireEvent.click(button('Turn it on'));
+    await shows('Only an admin changes that.');
   });
 
   it('no_repository: it can be planned, not approved', async () => {
@@ -1250,6 +1265,89 @@ describe('release.ask', () => {
     fireEvent.click(await screen.findByRole('option', { name: /KAN-212/ }));
     await shows('KAN-212 is in release 5.13 already');
     expect(dialog('Add a ticket to 5.12')).toBeTruthy();
+  });
+
+  it('accept over held files: names them and says that accepting calls them fine', async () => {
+    const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login). Deleting';
+    const fine = 'Accepting also says you looked at these files and they are fine to push.';
+    for (const line of [
+      { reason: why('missing'), missing: [held] },
+      // an accept that came before the row had named them was refused with the sentence
+      { reason: why('refused', held), missing: [] },
+    ]) {
+      show(one({ state: 'set_aside', attempts: 3, ...line }));
+      await shows('Set aside');
+      fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+      const window = dialog('Accept KAN-207 anyway?');
+      expect(window.textContent).toContain('`.env` (a secret or a login)');
+      expect(window.textContent).toContain(fine);
+      cleanup();
+    }
+    // more files than the sentence names: nobody calls those fine
+    const many = `${held.slice(0, -10)} and 3 more. Deleting`;
+    show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: [many] }));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    expect(dialog('Accept KAN-207 anyway?').textContent).not.toContain(fine);
+    cleanup();
+    // unless the row brings them all
+    const heldFiles = Array.from({ length: 11 }, (_, n) => `s${n}/.env`);
+    show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: [many], heldFiles }));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?').textContent;
+    expect(window).toContain('See all 11 files');
+    expect(window).toContain('s10/.env');
+    expect(window).toContain('you looked at all 11 files and they are fine to push.');
+  });
+
+  it('accept of a ticket still checked after a refusal over held files: the window names them', async () => {
+    const held = 'Commits of this branch hold files that must not be pushed: `.env` (a secret or a login). Deleting';
+    show(one({ state: 'checking', reason: why('refused', held), missing: [] }));
+    await shows('Checking');
+    fireEvent.click(button('More for KAN-207'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?');
+    expect(window.textContent).toContain('`.env` (a secret or a login)');
+    expect(window.textContent).toContain('Accepting also says you looked at these files and they are fine to push.');
+  });
+
+  it('a held file that changed while the window was open: nothing is taken, the new list shows and says why', async () => {
+    const said = (files: string) => `Commits of this branch hold files that must not be pushed: ${files} (a secret).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    const held = (files: string[], heldMark: string) =>
+      one({
+        state: 'set_aside',
+        attempts: 3,
+        reason: why('missing'),
+        missing: [said(files.map((file) => `\`${file}\``).join(', '))],
+        heldFiles: files,
+        heldMark,
+      });
+    show(held(['.env'], 'm1'));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?');
+    fireEvent.change(within(window).getByRole('textbox'), { target: { value: 'made up' } });
+    http.post.mockImplementationOnce(async () => {
+      board.release = held(['.env', 'key.pem'], 'm2');
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    fireEvent.click(button('Accept anyway', window));
+    await shows(words);
+    await waitFor(() => expect(window.textContent).toContain('`key.pem`'));
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/releases/KAN-200/tickets/KAN-207/join',
+      { accept: true, reason: 'made up', heldMark: 'm1' },
+      expect.anything(),
+    );
+    http.post.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(button('Accept anyway', window));
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/releases/KAN-200/tickets/KAN-207/join',
+      { accept: true, reason: 'made up', heldMark: 'm2' },
+      expect.anything(),
+    );
   });
 
   it('accept and accept_ready: needs a reason, keeps the words when it fails, and closes when it is taken', async () => {

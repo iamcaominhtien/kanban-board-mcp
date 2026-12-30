@@ -84,9 +84,14 @@ pub enum Error {
     Db(#[from] DbErr),
 }
 
+/// Returns the SHA-256 of `bytes` as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// How a run token is stored.
 pub fn token_hash(token: &str) -> String {
-    format!("{:x}", Sha256::digest(token.as_bytes()))
+    sha256_hex(token.as_bytes())
 }
 
 /// A fresh run token (the board keeps only its hash).

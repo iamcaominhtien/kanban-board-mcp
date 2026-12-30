@@ -14,13 +14,16 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kb_board::tickets::releases as board;
+use kb_board::tickets::{MAX_WORK_LOG_NOTE, NewWorkLog, add_work_log};
 use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
 use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use super::git::{self, Left, Stopped, named};
+use super::last_look::HeldBack;
 use super::lock;
 use super::rows::{self, Accept, Change, Note, Why, Works, active_runs, folder, note_of};
 use super::states::{ReleaseEvent, ReleaseState, TicketEvent, TicketState, next_release, next_ticket};
@@ -540,12 +543,143 @@ fn rest(release_id: &str, ticket_id: &str, time: Duration) {
     locked(&RESTS).insert((release_id.to_string(), ticket_id.to_string()), Instant::now() + time);
 }
 
-/// Joins the ticket to the release; with `accept` (a reason) as it is, whatever its checks say.
+/// The held files a person is shown, with the mark their word is tied to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldShown {
+    /// Their paths, in the order the sentence counts them.
+    pub files: Vec<String>,
+    /// Stands for these paths with what they held.
+    pub mark: String,
+    /// The sentence that names them.
+    pub said: String,
+}
+
+impl HeldShown {
+    /// What to show of `held`; `None` when nothing is held.
+    pub(super) fn of(held: &HeldBack) -> Option<Self> {
+        (!held.files.is_empty()).then(|| Self {
+            files: held.files.iter().map(|one| one.path.clone()).collect(),
+            mark: mark_of_list(&held.files),
+            said: held.said.clone(),
+        })
+    }
+}
+
+/// The mark of a list of held files: another path, or other content, gives another mark.
+fn mark_of_list(files: &[worktrees::Fine]) -> String {
+    let list: Vec<(&str, &[String])> = files.iter().map(|one| (one.path.as_str(), one.blobs.as_slice())).collect();
+    kb_ai::guard::sha256_hex(serde_json::to_string(&list).unwrap_or_default().as_bytes())
+}
+
+/// Refuses a word about held files unless it is about exactly `held`: `seen` is the mark of the list the person was
+/// shown, `None` when they were shown none.
+///
+/// # Errors
+/// [`Error::Refused`] when the list they saw is not the one held.
+pub(super) fn seen_these(held: Option<&HeldBack>, seen: Option<&str>) -> Result<(), Error> {
+    let mark = held.and_then(HeldShown::of).map(|held| held.mark);
+    if seen == mark.as_deref() { Ok(()) } else { refuse(LIST_CHANGED) }
+}
+
+/// The files that the commits up to `head` of a ticket's branch may not push, but for those a person called fine.
+async fn held_in(
+    session: &Session,
+    release: &release::Model,
+    ticket_id: &str,
+    repo: &str,
+    head: &str,
+) -> Result<Option<HeldBack>, Error> {
+    let other = |e: worktrees::Error| Error::Other(e.to_string());
+    let base = &release.base_branch;
+    let pushed = format!("origin/{base}");
+    let not = [release.branch.as_str(), base, &pushed];
+    let found = worktrees::in_history(repo, head, &not).await.map_err(other)?;
+    let rows = rows::tickets_of(session, &release.ticket_id).await?;
+    let fine = rows.iter().find(|row| row.ticket_id == ticket_id).map(|row| note_of(row).fine).unwrap_or_default();
+    let found = worktrees::not_said_fine(repo, head, &not, found, &fine).await.map_err(other)?;
+    if found.is_empty() {
+        return Ok(None);
+    }
+    let said = worktrees::in_commits(&found);
+    let files = worktrees::looked_at(repo, head, &not, &found).await.map_err(other)?;
+    Ok(Some(HeldBack { said, files }))
+}
+
+/// Puts what is held now in the place of what the row named: its sentence in the lines of the row, and its files.
+fn name_anew(note: &mut Note, held: Option<HeldBack>) {
+    let held = held.unwrap_or_default();
+    let old = note.named.take().map(|named| named.said).filter(|said| !said.is_empty());
+    if let Some(old) = old {
+        for line in note.missing.iter_mut().chain([&mut note.text]) {
+            *line = line.replace(&old, &held.said);
+        }
+        note.missing.retain(|line| !line.trim().is_empty());
+    }
+    let new = &held.said;
+    if !new.is_empty() && !note.missing.iter().chain([&note.text]).any(|line| line.contains(new)) {
+        note.missing.push(new.clone());
+    }
+    note.named = Some(held);
+}
+
+/// Looks at what holds a ticket's branch now and, when its row names something else, names it anew: a person's word is
+/// checked, at their click, against the code as it is.
+///
+/// Returns what is held, `None` when nothing is. A ticket without a folder or a branch keeps what its row names.
+///
+/// # Errors
+/// An unknown release, or git or the database cannot be asked.
+pub async fn held_now(key: &str, ticket_id: &str) -> Result<Option<HeldShown>, Error> {
+    let session = database::session();
+    let release = for_change(&session, key).await?;
+    let rows = rows::tickets_of(&session, key).await?;
+    let Some(row) = rows.iter().find(|row| row.ticket_id == ticket_id) else { return Ok(None) };
+    let named = shown_and_held(&note_of(row)).cloned().filter(|held| !held.files.is_empty());
+    let Some(tree) = folder(&session, ticket_id).await? else { return Ok(named.as_ref().and_then(HeldShown::of)) };
+    let unread =
+        |why: String| Error::Refused(format!("The board cannot read the repository, so it took nothing: {why}"));
+    let tip = git::tip(&tree.repo, &tree.branch).await.map_err(|e| unread(e.to_string()))?;
+    let Some(head) = tip else { return Ok(named.as_ref().and_then(HeldShown::of)) };
+    let held = held_in(&session, &release, ticket_id, &tree.repo, &head).await.map_err(|e| unread(e.to_string()))?;
+    if named != held {
+        let mut change = Change::open(key).await?;
+        change.note(ticket_id, true, |note| name_anew(note, held.clone()))?;
+        change.save().await?;
+    }
+    Ok(held.as_ref().and_then(HeldShown::of))
+}
+
+/// What a person reads when the list they accepted is not the one the board holds.
+pub const LIST_CHANGED: &str = "The held files changed since they were listed. Look at the list again, then accept.";
+
+/// A person's word that a ticket joins as it is.
+#[derive(Debug, Clone, Copy)]
+pub struct Word<'a> {
+    /// Why it is good enough.
+    pub reason: &'a str,
+    /// The mark of the held files they were shown; `None` when they were shown none.
+    pub seen: Option<&'a str>,
+}
+
+impl<'a> From<&'a str> for Word<'a> {
+    fn from(reason: &'a str) -> Self {
+        Self { reason, seen: None }
+    }
+}
+
+/// Joins the ticket to the release; with `accept` as it is, whatever its checks say.
 ///
 /// # Errors
 /// An unknown release or ticket, a person who may not, a run that wants to accept, no reason, a release or a ticket
 /// that is not at that point ([`Error::Refused`]), or something that is missing ([`Error::Missing`]).
-pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Option<&str>) -> Result<Joined, Error> {
+pub async fn join(
+    key: &str,
+    ticket_id: &str,
+    by: &str,
+    asker: Asker,
+    accept: Option<Word<'_>>,
+) -> Result<Joined, Error> {
     if accept.is_some() && asker == Asker::Run {
         return Err(Error::Forbidden(NOT_FOR_A_RUN.into()));
     }
@@ -570,8 +704,69 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
 ///
 /// # Errors
 /// As [`join`], but for what only the try finds out.
-pub async fn accept(key: &str, ticket_id: &str, by: &str, reason: &str) -> Result<(), Error> {
-    ask_to_join(key, ticket_id, by, Some(reason)).await.map(|_| ())
+pub async fn accept(key: &str, ticket_id: &str, by: &str, word: Word<'_>) -> Result<(), Error> {
+    ask_to_join(key, ticket_id, by, Some(word)).await.map(|_| ())
+}
+
+/// Writes on a ticket who said that `files` are fine, in its work log and its Activity: the first of them by name, how
+/// many more there are, and the mark of the whole list.
+pub(super) async fn note_who_called_fine(ticket_id: &str, by: &str, files: &[worktrees::Fine]) -> Result<(), Error> {
+    let other = |e: kb_board::tickets::Error| Error::Other(e.to_string());
+    let (paths, mark) = (first_named(files), mark_of_list(files));
+    let note = format!("{by} looked at {paths} and said they are fine to push. The mark of the list is {mark}.");
+    let entry = NewWorkLog {
+        author: by,
+        role: "Other",
+        note: &note,
+        kind: "resolved",
+        pinned: false,
+        attachments: None,
+        linked_branch: None,
+        linked_test_case: None,
+    };
+    add_work_log(&database::session(), ticket_id, entry).await.map_err(other)?;
+    let field = format!("Held files, fine by {by}");
+    let said = format!("{paths} (mark {mark})");
+    kb_board::tickets::releases::note_activity(&database::session(), ticket_id, &field, "held back", &said)
+        .await
+        .map_err(other)
+}
+
+/// The first paths of `files` by name and how many more there are: a long list is not written out.
+fn first_named(files: &[worktrees::Fine]) -> String {
+    const NAMED: usize = 20;
+    // room in a work log entry for the sentence around the list
+    const MOST: usize = MAX_WORK_LOG_NOTE - 500;
+    let mut said = String::new();
+    let mut named = 0;
+    for one in files.iter().take(NAMED) {
+        let path = format!("`{}`", one.path);
+        if named > 0 {
+            if said.len() + 2 + path.len() > MOST {
+                break;
+            }
+            said.push_str(", ");
+        }
+        said.push_str(&path);
+        named += 1;
+    }
+    if files.len() > named {
+        said.push_str(&format!(" and {} more", files.len() - named));
+    }
+    said
+}
+
+/// Refuses while a run of the ticket is at work or waits: a person's word is for the code as it is, not for what a
+/// run still writes.
+async fn no_run(session: &Session, ticket_id: &str) -> Result<(), Error> {
+    let runs = active_runs(session, ticket_id).await?;
+    if runs.iter().any(|run| run.state != "queued") {
+        return refuse("A run is at work on this ticket. Accept it when the run has ended, or stop the run first.");
+    }
+    if !runs.is_empty() {
+        return refuse("A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.");
+    }
+    Ok(())
 }
 
 /// Looks whether the ticket can join, writes the word of a person down and begins the try.
@@ -579,11 +774,11 @@ async fn ask_to_join(
     key: &str,
     ticket_id: &str,
     by: &str,
-    accept: Option<&str>,
+    accept: Option<Word<'_>>,
 ) -> Result<watch::Receiver<Option<End>>, Error> {
     let session = database::session();
     let release = for_change(&session, key).await?;
-    let reason = accept.map(str::trim);
+    let reason = accept.map(|word| word.reason.trim());
     if reason == Some("") {
         return refuse(REASON_FIRST);
     }
@@ -609,23 +804,38 @@ async fn ask_to_join(
             return refuse(format!("{ticket_id} is not in release {}.", release.version));
         };
         next_ticket(now, TicketEvent::Accepted).map_err(refused)?;
-        // the word is for the code as it is, not for what a run still writes
-        let runs = active_runs(&change.session, ticket_id).await?;
-        if runs.iter().any(|run| run.state != "queued") {
-            return refuse("A run is at work on this ticket. Accept it when the run has ended, or stop the run first.");
-        }
-        if !runs.is_empty() {
-            return refuse(
-                "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
-            );
-        }
+        no_run(&change.session, ticket_id).await?;
+        // looked at now, and written on the row when it is not what the row named; in a transaction of its own
+        drop(change);
+        held_now(key, ticket_id).await?;
+        change = Change::open(key).await?;
+        no_run(&change.session, ticket_id).await?;
+        let held = change.row(ticket_id).and_then(|row| shown_and_held(&rows::note_of(row)).cloned());
+        let held = held.filter(|held| !held.files.is_empty());
+        seen_these(held.as_ref(), accept.and_then(|word| word.seen))?;
+        let fine = held.map(|held| held.files).unwrap_or_default();
         let accept = Accept {
             by: by.to_string(),
             reason: kb_base::secrets::redact(reason),
             given: kb_base::time::now_iso(),
             at: None,
         };
-        change.note(ticket_id, true, |note| note.accept = Some(accept))?;
+        // written down before it counts; the log is its own transaction, so this one is given up and opened anew
+        if !fine.is_empty() {
+            drop(change);
+            note_who_called_fine(ticket_id, by, &fine).await?;
+            change = Change::open(key).await?;
+            no_run(&change.session, ticket_id).await?;
+            // and it counts only while the ticket is held for the files that were written down
+            let note = change.row(ticket_id).map(rows::note_of).unwrap_or_default();
+            if shown_and_held(&note).map(|held| &held.files) != Some(&fine) {
+                return refuse(LIST_CHANGED);
+            }
+        }
+        change.note(ticket_id, true, |note| {
+            note.accept = Some(accept);
+            note.fine.extend(fine);
+        })?;
         change.save().await?;
         // what they would say does not matter any more
         checks::stop_all(ticket_id, by).await?;
@@ -636,6 +846,15 @@ async fn ask_to_join(
         return Ok(watch::channel(Some(End::Off)).1);
     }
     Ok(begin(key.to_string(), ticket_id.to_string()))
+}
+
+/// The files that the row has named as holding the ticket back, as they were when it did, so that the accept of a
+/// person is their word for these. None while the row does not show them: the try then does, and the next accept is for
+/// them.
+pub(super) fn shown_and_held(note: &Note) -> Option<&HeldBack> {
+    let named = note.named.as_ref()?;
+    let shows = |line: &String| line.contains(&named.said);
+    note.missing.iter().chain([&note.text]).any(shows).then_some(named)
 }
 
 /// The sentence about files that both branches change.
@@ -834,18 +1053,50 @@ impl Try {
         let dir = Path::new(&self.tree.path);
         take_back(&self.ticket.id, &self.tree).await?;
         worktrees::set_aside(&self.tree).await?;
+        worktrees::clear(&self.tree).await?;
         let seen = in_the_way(changes::look_to_run(dir, &self.tree.branch).await)?;
         if !seen.files.is_empty() {
+            // what is not plainly work is for the run or a person to decide: the board commits no half of it
+            let held = worktrees::to_decide(worktrees::held_in(&self.tree.path).await?);
+            if !held.is_empty() {
+                return self.send_back(worktrees::not_committed(&held));
+            }
             let run = worktrees::last_run(&self.ticket.id).await?;
             let run = match run {
                 Some(run) if self.is_of(&run, &changes::names(&seen.files)).await? => Some(run),
                 _ => None,
             };
             let message = format!("{}: what the run left, committed by the board", self.ticket.id);
-            worktrees::commit_leftovers(&self.tree, &message, run.as_deref()).await?;
+            let asked = worktrees::Asked::ByTheBoard;
+            worktrees::commit_leftovers(&self.tree, &message, run.as_deref(), asked).await?;
         }
         in_the_way(git::ready(&self.tree.path, &self.tree.branch, "The folder of this ticket").await)?;
         Ok(())
+    }
+
+    /// Ends the try with `why`: a ticket goes back to its team, one a person accepted says it on its row.
+    fn send_back<T>(&self, why: String) -> Result<T, Stop> {
+        end(if self.accept.is_some() { End::Refused(why) } else { End::Missing(vec![why]) })
+    }
+
+    /// Ends the try when a commit of the ticket's branch has a file that must not be pushed, unless a person looked at
+    /// it and said it is fine.
+    async fn nothing_to_keep_out(&self, head: &str) -> Result<(), Stop> {
+        let held =
+            held_in(&self.session, &self.release, &self.ticket.id, &self.tree.repo, head).await.map_err(Stop::Error)?;
+        let Some(named) = held else { return Ok(()) };
+        let said = named.said.clone();
+        let mut change = Change::open(&self.release.ticket_id).await?;
+        change.note(&self.ticket.id, false, |note| note.named = Some(named))?;
+        change.save().await?;
+        // a word given before is not for these: it is over, and the row offers the accept again, with their list
+        self.change_my_word(|note| {
+            note.accept = None;
+            note.code = "refused".into();
+            note.text.clone_from(&said);
+        })
+        .await?;
+        self.send_back(said)
     }
 
     /// Ends the try when `head`, the commit of the ticket's branch, is not the one a person accepted: the word was for the
@@ -969,7 +1220,13 @@ impl Try {
             self.still().await?;
             let head = self.ticket_tip().await?;
             self.as_accepted(&head).await?;
+            self.nothing_to_keep_out(&head).await?;
             let onto = self.release_tip().await?;
+            // another ticket's code holds it, also when a person accepts the rest
+            let other = super::whose::why_join(&self.session, &self.tree, &self.release, &head, &onto).await?;
+            if let Some(why) = other {
+                return end(End::Refused(why));
+            }
             if self.accept.is_none() {
                 self.nothing_missing(&head).await?;
             }
@@ -1204,4 +1461,44 @@ impl Try {
 /// A sentence about how a folder is ends the try.
 fn in_the_way<T>(seen: Result<T, String>) -> Result<T, Stop> {
     seen.map_err(|why| Stop::End(End::Refused(kb_base::secrets::redact(&why))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_of_files_is_written_as_its_first_twenty_and_how_many_more() {
+        let file = |at: usize| worktrees::Fine { path: format!("dist/{at}.js"), blobs: Vec::new() };
+        let files: Vec<worktrees::Fine> = (0..25).map(file).collect();
+        let said = first_named(&files);
+        assert!(said.starts_with("`dist/0.js`, ") && said.ends_with("`dist/19.js` and 5 more"), "{said}");
+        assert_eq!(first_named(&files[..2]), "`dist/0.js`, `dist/1.js`");
+        // paths too long for one entry: fewer are named, and the count still adds up
+        let long = |at: usize| worktrees::Fine { path: format!("{}/{at}", "x".repeat(4000)), blobs: Vec::new() };
+        let said = first_named(&(0..20).map(long).collect::<Vec<_>>());
+        assert!(said.len() < MAX_WORK_LOG_NOTE - 400 && said.ends_with(" and 16 more"), "{}", said.len());
+    }
+
+    #[test]
+    fn the_mark_of_a_list_changes_with_a_path_and_with_its_content() {
+        let file = |path: &str, blob: &str| worktrees::Fine { path: path.into(), blobs: vec![blob.into()] };
+        let mark = mark_of_list(&[file(".env", "1f")]);
+        assert_eq!(mark, mark_of_list(&[file(".env", "1f")]));
+        assert_ne!(mark, mark_of_list(&[file(".env", "2a")]));
+        assert_ne!(mark, mark_of_list(&[file(".env.local", "1f")]));
+    }
+
+    #[test]
+    fn an_accept_is_the_word_only_for_the_files_the_row_shows() {
+        let files = vec![worktrees::Fine { path: ".env".into(), blobs: vec!["1f".into()] }];
+        let named = HeldBack { said: "`.env` is held.".into(), files: files.clone() };
+        let note = Note { named: Some(named), ..Note::default() };
+        // nothing on the row says it: the try will, and the next accept is for it
+        assert!(shown_and_held(&note).is_none());
+        let in_the_text = Note { text: "`.env` is held.".into(), ..note.clone() };
+        let among_the_missing = Note { missing: vec!["`.env` is held.".into()], ..note };
+        assert_eq!(shown_and_held(&in_the_text).map(|held| &held.files), Some(&files));
+        assert_eq!(shown_and_held(&among_the_missing).map(|held| &held.files), Some(&files));
+    }
 }

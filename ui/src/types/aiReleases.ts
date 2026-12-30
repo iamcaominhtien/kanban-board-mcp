@@ -54,6 +54,10 @@ export interface ReleaseTicket {
   reason: TicketReason | null;
   /** What was missing when it was sent back. */
   missing: string[];
+  /** Every file the row names as holding the ticket back, also those its sentence only counts. */
+  heldFiles?: string[];
+  /** Stands for that list with what the files hold; an accept sends it back. */
+  heldMark?: string;
   /** The files both branches change. */
   files: string[];
   /** The word of a person that takes it as it is, until it has joined. */
@@ -218,6 +222,8 @@ export interface Release {
   asked?: ReleaseAnswer[];
   /** The questions for which the board took a choice because nobody answered. */
   chose?: ReleaseAnswer[];
+  /** The last pass over the whole app is not over. */
+  looking?: boolean;
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */
@@ -276,6 +282,8 @@ export interface BeforeGoLine {
   until?: string;
   /** A second sentence: what the board does about it. */
   more?: string;
+  /** What the line is about, when its usual words would claim more than was done. */
+  head?: string;
 }
 
 /** One picture for the demo; `url` is null for a ticket that has none. */
@@ -309,6 +317,12 @@ export interface BeforeGo {
   /** The pictures are those of the last pass. */
   afterPass: boolean;
   failed: GoFailure | null;
+  /** The files the last Go was held back for, in the board's sentence, while a person can accept them. */
+  held?: string | null;
+  /** Every one of those files. */
+  heldFiles?: string[];
+  /** Stands for that list with what the files hold; an accept sends it back. */
+  heldMark?: string;
   /** The pull request that was closed without a merge. */
   closedPr: number | null;
   /** The names of the checks that fail on the pull request. */

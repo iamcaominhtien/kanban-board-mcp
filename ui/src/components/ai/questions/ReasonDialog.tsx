@@ -1,6 +1,8 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Question, QuestionOption } from '../../../types/questions';
+import { AcceptingFiles } from '../release/HeldFiles';
+import { acceptsHeldFiles } from '../release/releaseLogic';
 import css from './questionCard.module.css';
 import { STEADY_MS } from './steady';
 import { useEscape } from './useEscape';
@@ -11,6 +13,7 @@ export function ReasonDialog({
   question,
   option,
   reason,
+  changed,
   onReason,
   onCancel,
   onSend,
@@ -18,9 +21,12 @@ export function ReasonDialog({
   question: Question;
   option: QuestionOption;
   reason: string;
+  /** Why the window is back: what the board said when the held files were not those it had shown. */
+  changed?: string | null;
   onReason: (reason: string) => void;
   onCancel: () => void;
-  onSend: () => void;
+  /** `heldMark` is that of the held files the window showed. */
+  onSend: (heldMark?: string) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,14 +34,18 @@ export function ReasonDialog({
     e.stopPropagation();
     onCancel();
   });
-  const why = reason.trim() ? '' : 'Write a reason first';
   const title = reasonTitle(option.label, question.ticketId);
-  const missing = question.action?.missing ?? [];
   const release = question.action?.version;
+  const held = question.action?.why?.held;
+  const lines = question.action?.missing ?? [];
+  // the sentence about held files is among what is read, so no file is accepted unseen
+  const missing = held && !lines.includes(held.said) ? [...lines, held.said] : lines;
+  const fine = !!release && acceptsHeldFiles(missing, held?.files);
+  const why = reason.trim() ? '' : 'Write a reason first';
   // the second click of a double click on the option was not meant for this window
   const shown = useRef(performance.now());
   const send = (e: MouseEvent) => {
-    if (!e.detail || performance.now() - shown.current >= STEADY_MS) onSend();
+    if (!e.detail || performance.now() - shown.current >= STEADY_MS) onSend(fine ? held?.mark : undefined);
   };
   useEffect(() => field.current?.focus(), []);
   return createPortal(
@@ -53,6 +63,12 @@ export function ReasonDialog({
               ))}
             </ul>
           </div>
+        )}
+        {fine && <AcceptingFiles files={held?.files} />}
+        {changed && (
+          <p className={`${css.note} ${css.bad}`} role="alert">
+            {changed}
+          </p>
         )}
         <label className={css.label}>
           Why is it good enough?{' '}

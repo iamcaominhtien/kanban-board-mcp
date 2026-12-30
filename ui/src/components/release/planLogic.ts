@@ -11,12 +11,12 @@ export const GOAL_CHANGED_NOTE = 'The goal changed. Only the waiting tickets are
 export const TOO_MANY_NOTE = 'More than 12: this may be two releases';
 export const APPROVE_FAILED = "Couldn't approve. Nothing was changed.";
 export const WAIT_FOR_CHECK = 'Wait for the check';
-export const WAIT_FOR_BA = 'Wait for the BA';
+export const WAIT_FOR_BA = 'Wait for the team';
 export const TEAM_ASKS = 'The team asks you something.';
 export const NOT_ASKED = 'Nobody has asked whether these tickets can be built without a question.';
 export const READY_WORDS = 'Board check: nothing missing. Reader: I could build this without asking.';
 export const UNREAD_WORDS = 'Board check: nothing missing. Reader: not read yet.';
-export const ANSWERED_WORDS = 'The BA answered the question. The reader does not read a second time.';
+export const ANSWERED_WORDS = 'The team answered the question. The reader does not read a second time.';
 
 /** The server's sentence when a ticket is neither ready nor accepted; the page asks then. */
 export const NOT_EVERY_TICKET = 'Not every ticket is ready or read';

@@ -2,17 +2,18 @@
  * "Before it goes out" (design/detail/go.md), under the tickets of a release: the six lines, the pictures, and Go. The
  * board computes all of it (`GET /releases/{key}/before-go`); a person looks, answers, and presses Go.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { releaseApi, releaseKeys, useBeforeGo } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
 import { useOnline } from '../../../hooks/useOnline';
 import type { BeforeGo as Data, BeforeGoLine } from '../../../types/aiReleases';
 import { LineIcon } from '../../ui/LineIcon';
-import { countLine, failureWords, LINE_WORDS, STATE_WORDS } from './goLogic';
+import { countLine, failureNext, failureWords, LINE_WORDS, STATE_WORDS } from './goLogic';
 import { GoBar } from './GoBar';
 import { GoPictures } from './GoPictures';
 import { Button, Note, TextLink } from './releaseParts';
+import { FilesFineWindow } from './ReleaseWindows';
 import './go.css';
 
 /** How long "Changed just now" stays. */
@@ -27,6 +28,8 @@ interface Said {
   untilTicked?: boolean;
   /** Said when no answer came back: how the release stood then. It leaves once that changes. */
   stood?: string;
+  /** It answers a press of Go, so it is said at the button. */
+  atGo?: boolean;
 }
 
 const NO_ANSWER = 'No answer from the board, so it is not known whether that was done.';
@@ -112,7 +115,7 @@ function Line({
         {line.state === 'work' && <span className="ck-spin" />}
       </span>
       <span className="go-grow">
-        <span>{LINE_WORDS[line.key]}</span>
+        <span>{line.head ?? LINE_WORDS[line.key]}</span>
         <span className="ck-sr">: {STATE_WORDS[line.state]}</span>
         {line.text && <span className="go-line-why">{line.text}</span>}
         {line.more && <span className="go-line-why">{line.more}</span>}
@@ -144,7 +147,7 @@ function Line({
 
 /** What happened to the last Go, and to its pull request. */
 function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null; changed: boolean }>) {
-  const { failed, pr, ci, closedPr } = data;
+  const { pr, ci, closedPr } = data;
   const link = pr?.url ? (
     <a className="go-link" href={pr.url} target="_blank" rel="noreferrer">
       Open the run
@@ -154,12 +157,6 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
     <>
       {said && <Note tone={said.tone}>{said.text}</Note>}
       {!said && changed && <Note>Changed just now</Note>}
-      {failed && data.state === 'ready' && (
-        <div>
-          <Note tone="bad">{failureWords(failed, data)}</Note>
-          <p className="go-line-why go-detail">{failed.detail}</p>
-        </div>
-      )}
       {ci.length > 0 && (
         <Note tone="bad" action={link}>
           CI fails on pull request #{pr?.number}: {ci.join(', ')}. No run starts by itself.
@@ -167,6 +164,74 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
       )}
       {closedPr && (
         <Note tone="warn">Pull request #{closedPr} was closed without merging. The release is ready again.</Note>
+      )}
+    </>
+  );
+}
+
+/** The failure of the last Go, while the release still waits for another. */
+const failureOf = (data: Data) => (data.state === 'ready' ? (data.failed ?? null) : null);
+
+/** Why Go did not work, said beside the button, where the person who pressed it is. */
+function GoFailed({ data, said, onAccept }: Readonly<{ data: Data; said: Said | null; onAccept?: () => void }>) {
+  const failed = failureOf(data);
+  const held = data.held;
+  // the board refuses with the failure itself: once the list tells it, the refusal is not said a second time
+  const told = [failed?.detail, held].some((part) => part && said?.text.includes(part));
+  const other = said && !told ? said : null;
+  return (
+    <>
+      {other && <Note tone={other.tone}>{other.text}</Note>}
+      {held && (
+        <Note tone="bad" action={onAccept && <TextLink onClick={onAccept}>Accept anyway</TextLink>}>
+          Not sent. {held}
+        </Note>
+      )}
+      {failed && (
+        <div>
+          <Note tone="bad">{failureWords(failed, data)}</Note>
+          <p className="go-line-why go-detail">{failed.detail}</p>
+          {data.ok && <p className="go-detail">{failureNext(failed)}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
+type GoAreaProps = Omit<ComponentProps<typeof GoBar>, 'failure' | 'told'> & {
+  /** What the last press of Go said. */
+  said: Said | null;
+  /** Why the files were not accepted, null when they were. */
+  onAcceptFiles: (heldMark?: string) => Promise<string | null>;
+};
+
+/** Go with why it did not work, and the window that accepts the files it was held back for. */
+function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
+  const [asking, setAsking] = useState(false);
+  const { data, offline } = bar;
+  const off = offline || !data.canChange;
+  // nothing is held any more: the window goes, and does not come back by itself at the next Go that is held
+  if (asking && !data.held) setAsking(false);
+  const accept = async (heldMark?: string) => {
+    const why = await onAcceptFiles(heldMark);
+    if (!why) setAsking(false);
+    return why;
+  };
+  return (
+    <>
+      <GoBar
+        {...bar}
+        failure={<GoFailed data={data} said={said} onAccept={off ? undefined : () => setAsking(true)} />}
+        told={[failureOf(data)?.detail, data.held, said?.text].join('|')}
+      />
+      {asking && data.held && (
+        <FilesFineWindow
+          said={data.held}
+          files={data.heldFiles}
+          heldMark={data.heldMark}
+          onClose={() => setAsking(false)}
+          onAccept={accept}
+        />
       )}
     </>
   );
@@ -300,16 +365,16 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   };
   const reads = () => qc.getQueryState(releaseKeys.beforeGo(releaseKey))?.dataUpdateCount ?? 0;
   /** Says why a press did nothing: in the server's words, or that nothing came back and so nothing is known. */
-  const say = (error: unknown, readBefore: number) => {
+  const say = (error: unknown, readBefore: number, atGo = false) => {
     const words = refusal(error);
     if (words) {
-      setSaid({ tone: 'warn', text: words, untilTicked: words.startsWith('Not sent:') });
+      setSaid({ tone: 'warn', text: words, untilTicked: words.startsWith('Not sent:'), atGo });
       return;
     }
     const seen = cached();
     if (!seen || isSent(seen)) return;
     const text = reads() > readBefore ? `${NO_ANSWER} The list was read again.` : NO_ANSWER;
-    setSaid({ tone: 'warn', text, stood: standing(seen) });
+    setSaid({ tone: 'warn', text, stood: standing(seen), atGo });
   };
   /** Sends what a person pressed; a refusal is said in the server's words, and the list is read again. */
   const send = async (what: () => Promise<unknown>) => {
@@ -337,11 +402,29 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
     } catch (error) {
       const before = reads();
       await look();
-      // a push or a merge the server says has failed is said by the list itself
-      if (!(refusal(error) && cached()?.failed)) say(error, before);
+      say(error, before, true);
     } finally {
       pressed(cached());
       setBusy(false);
+    }
+  };
+  /** The window that asked says why it did not count, over the list as it is now. */
+  const acceptFiles = async (heldMark?: string) => {
+    setSaid(null);
+    press();
+    try {
+      await releaseApi.filesFine(releaseKey, heldMark);
+      setSaid({ tone: 'plain', text: 'Accepted. Press Go to send it.', atGo: true });
+      await look();
+      return null;
+    } catch (error) {
+      await look();
+      const why = refusal(error) ?? 'The board could not take that. Try again.';
+      // with nothing left to accept there is no window to say it in
+      if (!cached()?.held) setSaid({ tone: 'warn', text: why });
+      return why;
+    } finally {
+      pressed(cached());
     }
   };
   const notYet = async (text: string, requestKey: string) => {
@@ -360,9 +443,11 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       .seen(releaseKey, [url])
       .then(look)
       .catch(() => undefined);
+  // a sent or closed release has no Go to say it at
+  const inBar = !!said?.atGo && !isSent(data) && data.state !== 'closed';
   const list = (
     <>
-      <Told data={data} said={said} changed={changed} />
+      <Told data={data} said={inBar ? null : said} changed={changed && !said} />
       <h2 className="go-h2" id="before-go-head" tabIndex={-1}>
         {countLine(data)}
       </h2>
@@ -395,7 +480,7 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
   if (isSent(data)) bar = <Sent data={data} second={!!said?.second} />;
   else if (data.state !== 'closed')
     bar = (
-      <GoBar
+      <GoArea
         data={data}
         offline={offline}
         busy={busy}
@@ -403,6 +488,8 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
         onNotYet={notYet}
         holdNotYet={holdNotYet}
         onOpenTicket={onOpenTicket}
+        said={inBar ? said : null}
+        onAcceptFiles={acceptFiles}
       />
     );
   if (children) return children({ list, pictures, bar });

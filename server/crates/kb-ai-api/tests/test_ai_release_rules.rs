@@ -118,6 +118,9 @@ async fn test_the_lead_of_a_release_is_told_the_rules_and_keeps_thirty_lessons()
     let told = std::fs::read_to_string(&started[at + 1]).expect("the system prompt");
     assert!(told.contains("At the end of this release keep at most 3 lessons."), "{told}");
     assert!(told.contains("Every ticket built on it carries the mark"), "{told}");
+    // Go is how the release is joined: a question about that, written in a report, reaches nobody
+    assert!(told.contains("the person presses Go"), "{told}");
+    assert!(told.contains("status question"), "{told}");
     let kept = "SELECT COUNT(*) FROM ai_lesson WHERE state = ?";
     until(30, async || scalar(&b.f.server, kept, &[json!("dropped")]).await == 1).await;
     assert_eq!(scalar(&b.f.server, kept, &[json!("kept")]).await, 30);

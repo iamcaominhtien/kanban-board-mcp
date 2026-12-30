@@ -1760,9 +1760,9 @@
    [
     "evidence-and-handover",
     {
-     "sha256": "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
-     "chars": 3440,
-     "bytes": 3450
+     "sha256": "a5154d458c84b3ddf3c5cc5a85e0736ba2b0e75e6889643ae89306ce3a1fa1b5",
+     "chars": 3532,
+     "bytes": 3542
     }
    ],
    [
@@ -1888,17 +1888,17 @@
    [
     "role-qa",
     {
-     "sha256": "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
-     "chars": 2960,
-     "bytes": 2968
+     "sha256": "95e046a024be53c98fc78c0288292eea4bd9ad7b4ae144b824e497b599108e7d",
+     "chars": 3205,
+     "bytes": 3213
     }
    ],
    [
     "role-user-tester",
     {
-     "sha256": "25910a8e4226b09e6672dbf15751d224d714242899473993fad8b29d8c65c2c8",
-     "chars": 2292,
-     "bytes": 2293
+     "sha256": "c812450b14ece909450919a0a43a481909747e7b49ef633cd483b5c5259b6a06",
+     "chars": 2431,
+     "bytes": 2432
     }
    ],
    [
@@ -2324,8 +2324,8 @@
     ],
     [
      "skills/evidence-and-handover/SKILL.md",
-     "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
-     3450
+     "a5154d458c84b3ddf3c5cc5a85e0736ba2b0e75e6889643ae89306ce3a1fa1b5",
+     3542
     ],
     [
      "skills/keeping-memory/SKILL.md",
@@ -2419,8 +2419,8 @@
     ],
     [
      "skills/role-qa/SKILL.md",
-     "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
-     2968
+     "95e046a024be53c98fc78c0288292eea4bd9ad7b4ae144b824e497b599108e7d",
+     3213
     ],
     [
      "skills/role-reviewer/SKILL.md",
@@ -2444,8 +2444,8 @@
     ],
     [
      "skills/role-user-tester/SKILL.md",
-     "25910a8e4226b09e6672dbf15751d224d714242899473993fad8b29d8c65c2c8",
-     2293
+     "c812450b14ece909450919a0a43a481909747e7b49ef633cd483b5c5259b6a06",
+     2432
     ],
     [
      "skills/sketches/SKILL.md",
