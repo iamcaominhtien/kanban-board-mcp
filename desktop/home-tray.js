@@ -1,10 +1,11 @@
 // The tray (menu bar) icon of the app while Home is on. The system draws the menu.
 const path = require('node:path');
 
-/** Open board, Pause Home (or Resume Home), Home off, Quit. */
+/** Open board, Home settings, Pause Home (or Resume Home), Home off, Quit. */
 function trayTemplate({ paused, actions }) {
   return [
     { id: 'open-board', label: 'Open board', click: actions.openBoard },
+    { id: 'settings', label: 'Home settings', click: actions.settings },
     { id: 'pause', label: paused ? 'Resume Home' : 'Pause Home', click: paused ? actions.resume : actions.pause },
     { id: 'off', label: 'Home off', click: actions.off },
     { id: 'quit', label: 'Quit', click: actions.quit },

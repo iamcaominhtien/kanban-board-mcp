@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { createScreenBook } = require('../home-screen-book');
+
+const display = (id, x, label = '') => ({
+  id,
+  label,
+  bounds: { x, y: 0, width: 800, height: 600 },
+  size: { width: 800, height: 600 },
+  scaleFactor: 1,
+});
+
+function world(preferences, displays = [display(1, 0, 'Acme A'), display(2, 800, 'Acme B')]) {
+  const stored = structuredClone(preferences);
+  const writes = [];
+  const book = createScreenBook({
+    screen: { getAllDisplays: () => displays, getPrimaryDisplay: () => displays[0] },
+    read: () => stored,
+    save: (change) => (writes.push(change), Object.assign(stored, change), true),
+    now: () => 1000,
+  });
+  book.sync();
+  return { stored, writes, book, displays };
+}
+
+const BEFORE = {
+  version: 1,
+  start: 'side',
+  startProject: 'p-1',
+  project: 'p-2',
+  days: 30,
+  movement: 'calm',
+  backlog: false,
+  suggest: false,
+  own: { side: { '16:9': [] } },
+};
+
+test('what Home remembered before becomes the main screen, and holds on the others that were there', () => {
+  const { book } = world({ homeIntroduced: true, home: { displays: 'main' } });
+  assert.strictEqual(book.toAdopt(), true);
+  book.adopt(BEFORE);
+  assert.strictEqual(book.toAdopt(), false);
+  assert.deepStrictEqual(book.settings('s1'), {
+    version: 1,
+    start: 'side',
+    startProject: 'p-1',
+    project: 'p-2',
+    days: 30,
+    movement: 'calm',
+    own: { side: { '16:9': [] } },
+    backlog: false,
+    suggest: false,
+  });
+  const other = book.effectiveOf('s2');
+  assert.deepStrictEqual([other.layout, other.days, other.movement, other.project], ['picture', 30, 'calm', 'p-1']);
+  // taken over once: a later kb.home.v1 changes nothing
+  book.adopt({ ...BEFORE, days: 1 });
+  assert.strictEqual(book.settings('s1').days, 30);
+});
+
+test('a new owner has a new second screen, whatever the old switch for other displays said', () => {
+  const { book } = world({ homeIntroduced: true, home: { newOwner: true, displays: 'all' } });
+  assert.deepStrictEqual(
+    book.entries().map((e) => e.set_up),
+    [true, false],
+  );
+});
+
+test('a page writes only what it changed: a follower writes the shared setup and the rest stays', () => {
+  const { book } = world({ homeIntroduced: true, home: { displays: 'all' } });
+  book.adopt(null);
+  assert.strictEqual(book.effectiveOf('s2').same_as, 's1');
+  const page = book.settings('s2');
+  book.write('s2', { ...page, days: 14, askAi: false });
+  assert.strictEqual(book.settings('s1').days, 14);
+  assert.strictEqual(book.settings('s1').askAi, false);
+  assert.strictEqual(book.effectiveOf('s2').same_as, 's1');
+});
+
+test('an unchanged write stores nothing and does not set a new screen up', () => {
+  const { book, writes } = world({});
+  book.adopt(null);
+  const before = writes.length;
+  book.write('s2', book.settings('s2'));
+  assert.strictEqual(writes.length, before);
+  assert.strictEqual(book.entries()[1].set_up, false);
+});
+
+test('"All runs" pins no project, and "the last one shown" keeps the one of the header', () => {
+  const { book } = world({});
+  book.adopt(null);
+  book.act({ do: 'change', key: 's1', change: { project: 'all', last: 'p-9' } });
+  assert.strictEqual(book.settings('s1').project, null);
+  assert.strictEqual(book.settings('s1').startProject, undefined);
+  book.act({ do: 'change', key: 's1', change: { project: null } });
+  assert.strictEqual(book.settings('s1').project, 'p-9');
+});
+
+test('a connected screen cannot be forgotten, and the line of a new screen is remembered', () => {
+  const { book } = world({});
+  assert.strictEqual(book.act({ do: 'forget', key: 's2' }), false);
+  book.helloShown('s2');
+  assert.strictEqual(book.entries()[1].hello_shown, true);
+  assert.strictEqual(book.entries()[1].set_up, false);
+});

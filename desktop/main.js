@@ -43,6 +43,9 @@ const {
 } = require('./main-helpers');
 const { createHomeWindow } = require('./home-window');
 const { createDesktopHome } = require('./home');
+const { createScreenBook } = require('./home-screen-book');
+const { createNumbers } = require('./home-numbers');
+const { createHomeReader } = require('./home-read');
 const { createBridge } = require('./home-bridge');
 const { createLinuxSignals } = require('./home-signals');
 const { createHomeTray } = require('./home-tray');
@@ -72,6 +75,10 @@ let pendingOpen = null;
 // "Keep awake while AI runs" (View menu), kept in a small JSON in the user data folder
 let preferences = null;
 const preferencesFile = () => path.join(app.getPath('userData'), 'preferences.json');
+/** Draws each screen's number; made when first asked for. */
+let homeNumbers = null;
+/** Reads the board once for all pages behind the icons. */
+const homeReader = createHomeReader({ port: () => backendPort, secret: () => apiSecret });
 const preferencesNow = () => preferences || (preferences = readPreferences(preferencesFile()));
 const keepAwakeOn = () => preferencesNow().keepAwake !== false;
 // Home on the desktop (home.js), made once the app is ready: the screen and the tray need it
@@ -465,6 +472,8 @@ function handleMenuCommand(id, payload) {
       return void home.open();
     case 'home-desktop':
       return void switchHomeFromMenu();
+    case 'home-settings':
+      return void desktopHome?.openSettings();
     case 'open-logs':
       return void openFolder(logsDir());
     case 'open-data':
@@ -580,10 +589,25 @@ function homeDesktopChanged() {
   home.tell('home-desktop', view);
 }
 
+/** The app's window and the Home window read the screens again; the pages behind the icons are told by Home itself. */
+function homeScreensChanged() {
+  for (const win of [mainWindow, home.current()]) {
+    if (win && !win.isDestroyed()) win.webContents.send('home-screens', desktopHome.screens.view(win.webContents));
+  }
+}
+
 function makeDesktopHome() {
   return createDesktopHome({
     BrowserWindow,
     screen: electron.screen,
+    book: createScreenBook({ screen: electron.screen, read: preferencesNow, save: savePreference }),
+    numbers: () =>
+      (homeNumbers ??= createNumbers({
+        BrowserWindow,
+        windowOptions: () => homeWebPreferences,
+        indexFile: () => uiIndexFile,
+      })),
+    screensChanged: homeScreensChanged,
     layer: createKdeHomeLayer(),
     createBridge,
     createSignals: (set) => createLinuxSignals({ set, powerMonitor, env: withoutAppImageEnv(process.env) }),
@@ -639,6 +663,23 @@ ipcMain.handle('home-desktop-set', (event, change) => {
   return fromOwnWindow(event) ? desktopHome.set(change) : desktopHome.view();
 });
 ipcMain.handle('home-call-sound', (event) => Boolean(fromHome(event) && notifier?.questionSound()));
+
+// Home on the desktop: each screen's setup. Reads and writes are synchronous, as the browser's own store is.
+const onHomeScreens = (channel, answer, otherwise) =>
+  ipcMain.on(`home-screens-${channel}`, (event, given) => {
+    event.returnValue = desktopHome && fromHome(event) ? (answer(event.sender, given) ?? otherwise) : otherwise;
+  });
+onHomeScreens('settings', (sender) => desktopHome.screens.settings(sender), null);
+onHomeScreens('view', (sender) => desktopHome.screens.view(sender), null);
+onHomeScreens('adopt', (_sender, before) => desktopHome.screens.adopt(before), false);
+onHomeScreens('write', (sender, settings) => desktopHome.screens.write(sender, settings), false);
+onHomeScreens('act', (_sender, action) => desktopHome.screens.act(action ?? {}), false);
+onHomeScreens('answer', (sender, yes) => desktopHome.screens.answer(sender, yes === true), false);
+onHomeScreens('hello', (sender) => desktopHome.screens.helloShown(sender), false);
+onHomeScreens('asking', (sender, ids) => desktopHome.screens.ask(sender, ids), false);
+onHomeScreens('numbers', () => desktopHome.screens.showNumbers(), false);
+// the pages behind the icons read the board through the app, so that several screens do not each ask the server
+ipcMain.handle('home-read', (event, request) => (desktopHome?.owns(event.sender) ? homeReader.read(request ?? {}) : null));
 ipcMain.on('home-desktop-resume', (event) => {
   if (fromHome(event)) desktopHome?.resume();
 });
@@ -692,6 +733,7 @@ function ensureNotifier(port) {
     port,
     getWindow: () => mainWindow,
     onOpen: openFromNotification,
+    hideWords: () => Boolean(desktopHome?.screens.hidesWords()),
   });
 }
 

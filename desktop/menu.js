@@ -153,6 +153,8 @@ function buildMenuTemplate(ctx) {
             }),
           ]
         : []),
+      // the setup of the screens, on the page of Home behind the icons
+      ...(ctx.homeDesktop?.on ? [command('home-settings', 'Home settings', { needs: ['backend'] })] : []),
       command('ask-ai', 'Ask AI', { accelerator: 'CmdOrCtrl+J', needs: BACKEND }),
       // The computer stays awake while an AI runs (main.js holds a power save blocker); not a page command
       { id: 'keep-awake', label: 'Keep awake while AI runs', type: 'checkbox', checked: keepAwake, click: () => dispatch('keep-awake') },

@@ -1,0 +1,231 @@
+// The setups of the screens as the app keeps them, and what each page of Home reads and writes of them. The rules of
+// which screen is which are in `home-screens.js`; this holds the list in the preferences and speaks the pages' words.
+const screens = require('./home-screens');
+const { readHome } = require('./home-prefs');
+
+/** What is one for every screen, in the settings' own names. */
+const SHARED = ['backlog', 'suggest', 'askAi'];
+
+/** A project a screen starts with: not "the last one shown" and not "All runs". */
+const isProjectId = (value) => typeof value === 'string' && value !== screens.ALL_RUNS;
+
+const readShared = (stored) =>
+  Object.fromEntries(SHARED.filter((name) => typeof stored?.[name] === 'boolean').map((name) => [name, stored[name]]));
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A screen's setup as the settings of a page (`HomeSettings` of `ui/src/home/settings.ts`). */
+function settingsOf(setup, shared) {
+  const project = isProjectId(setup.project) ? setup.project : null;
+  return {
+    version: 1,
+    start: setup.layout,
+    ...(project && { startProject: project }),
+    project: setup.project === screens.ALL_RUNS ? null : (setup.last ?? project),
+    days: setup.days,
+    movement: setup.movement,
+    own: setup.own,
+    ...shared,
+  };
+}
+
+/** The change of a setup that a page's settings ask for, against what the page was given. */
+function setupChange(before, after) {
+  const change = {};
+  if (after.start && after.start !== before.start) change.layout = after.start;
+  // "Project at start": a project, or "the last one shown" in place of the one it had
+  if (after.startProject !== before.startProject) change.project = after.startProject ?? null;
+  if (after.project !== before.project) change.last = after.project;
+  if (after.days !== before.days) change.days = after.days;
+  if (after.movement !== before.movement) change.movement = after.movement;
+  if (after.own !== undefined && !same(after.own, before.own)) change.own = after.own;
+  return change;
+}
+
+/**
+ * @param {object} deps
+ * @param {object} deps.screen - Electron's `screen`
+ * @param {() => object} deps.read - the preferences
+ * @param {(change: object) => boolean | void} deps.save - `false` when the preferences could not be written
+ * @param {() => number} [deps.now]
+ */
+function createScreenBook({ screen, read, save, now = Date.now }) {
+  /** What was said of a screen without a name, until it is unplugged. */
+  const session = new Map();
+  let connected = [];
+
+  const home = () => read().home ?? {};
+  const entries = () => screens.readScreens(home().screens);
+  const shared = () => readShared(home().shared);
+  const store = (part) => save({ home: { ...home(), ...part } }) !== false;
+  const primaryId = () => screen.getPrimaryDisplay().id;
+
+  /** Reads which screens are there and which entry each one is; returns them. */
+  function sync() {
+    const displays = screen.getAllDisplays();
+    for (const id of session.keys()) {
+      if (!displays.some((d) => d.id === id)) session.delete(id);
+    }
+    const preferences = read();
+    // `newOwner`: Home was first turned on by a version that has this list, so nothing was chosen before it
+    const before = {
+      had: preferences.homeIntroduced === true && home().newOwner !== true,
+      displays: readHome(preferences).displays,
+    };
+    const found = screens.identify({
+      displays,
+      primaryId: primaryId(),
+      stored: entries(),
+      alone: home().alone ?? null,
+      session,
+      before,
+      now: now(),
+    });
+    connected = found.connected;
+    const next = { screens: found.entries, alone: found.alone };
+    // the time a screen was last seen is not worth a write of its own
+    const bare = (list) => (list ?? []).map(({ used, ...entry }) => entry);
+    if (!same(bare(next.screens), bare(home().screens)) || !same(next.alone, home().alone ?? null)) store(next);
+    return connected;
+  }
+
+  const keyOfDisplay = (id) => connected.find((c) => c.display.id === id)?.key ?? null;
+  const entryOf = (key, list = entries()) => list.find((e) => e.key === key);
+  const mainKey = () => keyOfDisplay(primaryId()) ?? entries()[0]?.key ?? null;
+  /** The setup a screen shows, its own or the one it follows. */
+  function effectiveOf(key, list = entries()) {
+    const entry = entryOf(key, list);
+    return entry ? screens.effective(entry, list) : null;
+  }
+
+  /** The settings a page of the screen `key` reads; `null` while there is no list. */
+  function settings(key) {
+    const setup = effectiveOf(key);
+    return setup && settingsOf(setup, shared());
+  }
+
+  /** Whether the settings of before this list have still to be taken over. */
+  const toAdopt = () => entries().length > 0 && home().adopted !== true;
+
+  /**
+   * Takes over what Home remembered before each screen had a setup (`kb.home.v1`): the main screen gets all of it,
+   * and every screen that was there keeps the period, the movement and the project that held for all of them.
+   */
+  function adopt(before) {
+    if (!toAdopt()) return true;
+    if (!before || typeof before !== 'object') return store({ adopted: true });
+    const main = mainKey();
+    const change = {
+      layout: before.start,
+      project: before.startProject ?? null,
+      last: before.project,
+      days: before.days,
+      movement: before.movement,
+      own: before.own ?? {},
+    };
+    let list = screens.update(entries(), main, change);
+    const forAll = { days: change.days, movement: change.movement, project: change.project, last: change.last };
+    for (const entry of list.filter((e) => e.key !== main && e.set_up && !e.same_as)) {
+      list = screens.update(list, entry.key, forAll);
+    }
+    return store({ screens: list, shared: readShared(before), adopted: true });
+  }
+
+  /** Stores what a page of the screen `key` changed in its settings; false when it could not be written. */
+  function write(key, after) {
+    const before = settings(key);
+    if (!before || !after || typeof after !== 'object') return false;
+    const part = {};
+    const change = setupChange(before, after);
+    if (Object.keys(change).length > 0) part.screens = screens.update(entries(), key, change);
+    const one = { ...shared(), ...readShared(after) };
+    if (!same(one, shared())) part.shared = one;
+    return Object.keys(part).length === 0 || store(part);
+  }
+
+  /** One row of one screen, a copy, a swap or "Forget this screen", from the part Screens of Settings. */
+  function act(action) {
+    const list = entries();
+    const { key, from, change, values } = action;
+    if (action.do === 'change') return store({ screens: screens.update(list, key, change) });
+    if (action.do === 'copy') return store({ screens: screens.copy(list, key, from) });
+    if (action.do === 'swap') return store({ screens: screens.swap(list, key, from) });
+    if (action.do === 'restore') return store({ screens: screens.readScreens(values) });
+    if (action.do === 'forget') {
+      if (connected.some((c) => c.key === key)) return false;
+      return store({ screens: screens.forget(list, key) });
+    }
+    return false;
+  }
+
+  /** "Yes" or "No" to "Is this Screen 2?" on the screen `key`. */
+  function answer(key, yes) {
+    const conn = connected.find((c) => c.key === key);
+    if (!conn?.ask) return false;
+    const asked = conn.ask;
+    let list = entries();
+    if (yes) {
+      // the entry that was made for this connection is not needed: the screen is the one asked about
+      if (!entryOf(key, list)?.set_up) list = screens.forget(list, key);
+      store({ screens: list });
+      session.set(conn.display.id, { key: asked, ask: null });
+    } else {
+      session.set(conn.display.id, { key, ask: null });
+    }
+    sync();
+    return true;
+  }
+
+  /** Marks that the line of a new screen was shown, so that it does not come again. */
+  function helloShown(key) {
+    const entry = entryOf(key);
+    if (entry && !entry.hello_shown) store({ screens: screens.update(entries(), key, { hello_shown: true }) });
+  }
+
+  /** What the part "Screens" of Settings draws, and what a page needs to know of its own screen. */
+  function view(key) {
+    const list = entries();
+    const primary = mainKey();
+    return {
+      key,
+      main: key === primary,
+      mirrored: screen.getAllDisplays().length > connected.length,
+      screens: list.map((entry) => {
+        const conn = connected.find((c) => c.key === entry.key);
+        const bounds = conn?.display.bounds;
+        return {
+          ...screens.effective(entry, list),
+          connected: Boolean(conn),
+          main: entry.key === primary,
+          ask: conn?.ask ?? null,
+          rect: bounds ?? {
+            x: entry.match.x,
+            y: entry.match.y,
+            width: entry.match.w,
+            height: entry.match.h,
+          },
+        };
+      }),
+      shared: shared(),
+    };
+  }
+
+  return {
+    sync,
+    connected: () => connected,
+    entries,
+    keyOfDisplay,
+    mainKey,
+    effectiveOf,
+    settings,
+    toAdopt,
+    adopt,
+    write,
+    act,
+    answer,
+    helloShown,
+    view,
+  };
+}
+
+module.exports = { createScreenBook, settingsOf, setupChange };
