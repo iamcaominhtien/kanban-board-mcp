@@ -10,6 +10,8 @@ import table from './colours.json';
 import { DRAWINGS } from './drawings';
 import { aboutIn, ITEMS, matching } from '../arrange/catalog';
 import { brush } from '../widgets/moreArt';
+import { Rest } from '../lock/Widgets';
+import type { HomeSnapshot } from '../types';
 import { Card } from '../Card';
 import type { CardView } from '../cards';
 import { PaintingContext } from './context';
@@ -162,6 +164,22 @@ describe('the marker at the tip of a ticket', () => {
     for (const d of Object.values(DRAWINGS)) {
       expect(marked('own', d)).toBe(marked('working', d));
     }
+  });
+});
+
+describe('the quiet night on the lock screen', () => {
+  const rings = (painting: PaintingId) => {
+    const snapshot = { reviews: [], doneToday: 3 } as unknown as HomeSnapshot;
+    const rest = createElement(Rest, { box: boxOf(1600, 1000), snapshot, now: 0 });
+    const { container, unmount } = render(createElement(PaintingContext.Provider, { value: painting }, rest));
+    const found = container.querySelectorAll('.t-cypress circle[stroke-dasharray="4 7"]').length;
+    unmount();
+    return found;
+  };
+
+  it('draws the stars of The Starry Night in that painting only', () => {
+    expect(rings('starry')).toBe(5);
+    for (const painting of Object.keys(DRAWINGS) as PaintingId[]) expect(rings(painting)).toBe(0);
   });
 });
 

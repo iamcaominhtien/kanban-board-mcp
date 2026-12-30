@@ -78,6 +78,23 @@ const STARS: readonly (readonly [number, number])[] = [
   [222, 90],
 ];
 
+/** The star of The Starry Night, one of those on "done today". */
+const star = (x: number, y: number) => (
+  <>
+    <circle
+      cx={x}
+      cy={y}
+      r="11"
+      fill="none"
+      stroke="var(--yellow)"
+      strokeWidth="5"
+      strokeLinecap="round"
+      strokeDasharray="4 7"
+    />
+    <circle cx={x} cy={y} r="5" fill="var(--orange)" />
+  </>
+);
+
 const DAY = 86_400_000;
 
 /** The calendar day after the day of `now`. */
@@ -133,19 +150,7 @@ export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot;
         <div className="wg-p">
           <Art size="2x1">
             {STARS.map(([x, y]) => (
-              <g key={`${x}-${y}`}>
-                <circle
-                  cx={x}
-                  cy={y}
-                  r="11"
-                  fill="none"
-                  stroke="var(--yellow)"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeDasharray="4 7"
-                />
-                <circle cx={x} cy={y} r="5" fill="var(--orange)" />
-              </g>
+              <g key={`${x}-${y}`}>{drawings ? drawings.small(x, y, 14) : star(x, y)}</g>
             ))}
           </Art>
           <span className="wg-n">{snapshot.doneToday ?? 0}</span>
