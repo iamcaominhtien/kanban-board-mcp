@@ -1,6 +1,7 @@
 /** A wish for Home in words: whether it can be asked here, the call, and the layout that came back. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { client } from '../../api/client';
+import { overlaps } from '../arrange/grid';
 import { gridOf, nameOf } from '../arrange/useArrange';
 import type { Box, Place } from '../layout';
 import { WIDGETS } from '../widgets';
@@ -48,12 +49,20 @@ function lineOf(error: unknown): WishLine {
 /** An empty Ticket is stored with no ticket at all, or with ''. */
 const sameTicket = (a: Place, b: Place) => (a.ticket || undefined) === (b.ticket || undefined);
 
-/** A Ticket Claude left as it was goes on picking its ticket itself. */
+/**
+ * A Ticket Claude left as it was goes on picking its ticket itself. One that had none to show was not told to Claude:
+ * it stays where nothing was put on it.
+ */
 function automatic(proposed: Place[], current: readonly Place[]): Place[] {
-  return proposed.map((place) => {
+  const placed = proposed.map((place) => {
     const was = current.find((p) => p.auto !== undefined && p.id === place.id && sameTicket(p, place));
     return was ? { ...place, ticket: undefined, auto: was.auto } : place;
   });
+  const waiting = current
+    .filter((p) => p.auto !== undefined && !p.ticket)
+    .filter((p) => !placed.some((other) => other.auto === p.auto || overlaps(other, p)))
+    .map(({ ticket: _, ...p }) => p);
+  return [...placed, ...waiting];
 }
 
 export interface WishOptions {

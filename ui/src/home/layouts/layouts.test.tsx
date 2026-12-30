@@ -607,3 +607,19 @@ describe('what the second round found', () => {
     expect(document.querySelector('[role="dialog"][aria-modal]')?.getAttribute('tabindex')).toBe('-1');
   });
 });
+
+describe('what the third round found', () => {
+  it('keeps the Ticket places that have no ticket yet when a wish is kept', async () => {
+    data = snapshot({ columns: columns([{ ...ticket('KAN-1', true), status: 'in-progress' }]) });
+    await open();
+    await chooseLayout('Side');
+    // Claude is told only of the Ticket that shows one, and answers with what it was told
+    api.post.mockImplementation((_: string, body: { current: object[] }) =>
+      Promise.resolve({ data: { note: 'As it was.', places: body.current } }),
+    );
+    await wish('the same');
+    await press('Keep');
+    const tickets = stored().own.side['16:10'].filter((p: { id: string }) => p.id === 'ticket');
+    expect(tickets.map((p: { auto?: number }) => p.auto)).toEqual([0, 1, 2]);
+  });
+});
