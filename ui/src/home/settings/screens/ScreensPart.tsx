@@ -56,11 +56,12 @@ const focusOnce = (button: HTMLButtonElement | null) => button?.focus();
 
 /**
  * The class of the map's fade: none at first, and another name each time `of` changes, which starts the fade again
- * without drawing the boxes anew (they keep the focus).
+ * without drawing the boxes anew (they keep the focus). While `quiet`, a change starts none: the numbers that come
+ * have a move of their own.
  */
-function useTurn(of: string): string {
+function useTurn(of: string, quiet: boolean): string {
   const [seen, setSeen] = useState({ of, turns: 0 });
-  if (seen.of !== of) setSeen({ of, turns: seen.turns + 1 });
+  if (seen.of !== of) setSeen({ of, turns: seen.turns + (quiet ? 0 : 1) });
   if (seen.turns === 0) return '';
   return seen.turns % 2 ? ' is-turn-a' : ' is-turn-b';
 }
@@ -70,7 +71,7 @@ function DeskMap({ view, chosen, numbers, focus, onChoose }: MapProps) {
   const { list, width, height } = placed(onMap(view.screens));
   // the order of the app's own numbers: the connected screens from left to right
   const order = numbers ? view.screens.filter((s) => s.connected).sort(leftToRight) : [];
-  const turn = useTurn([chosen, numbers, ...list.map((p) => `${p.screen.key} ${p.screen.connected}`)].join());
+  const turn = useTurn([chosen, numbers, ...list.map((p) => `${p.screen.key} ${p.screen.connected}`)].join(), numbers);
   return (
     <div className="desk-map">
       <div className={`desk-map-in${turn}`} style={{ width, height }}>
@@ -367,7 +368,7 @@ function SetupRows({ view, screen, projects, change }: SetupProps) {
 }
 
 function Line({ children }: { children: ReactNode }) {
-  return <output className="line">{children}</output>;
+  return <output className="line screens-line">{children}</output>;
 }
 
 /** The seconds left while the screens show their numbers. */

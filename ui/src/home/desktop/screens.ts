@@ -64,6 +64,9 @@ const asked = () => new URLSearchParams(window.location.search);
 /** Whether the page is one the app drew for the desktop: a screen's own, or the window opened for the settings. */
 export const desktopPage = (): boolean => bridge() !== undefined && (asked().has('screen') || asksSettings());
 
+/** Whether this page stands behind the desktop, on a screen of its own. */
+export const screenPage = (): boolean => bridge() !== undefined && asked().has('screen');
+
 /** Whether the app opened this window for its settings, which then have the part "Screens". */
 export const asksSettings = (): boolean => asked().has('settings');
 

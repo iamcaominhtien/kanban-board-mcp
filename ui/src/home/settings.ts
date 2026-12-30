@@ -4,6 +4,7 @@
  * so on), and the defaults are used. Where only some stored places cannot be read, the rest stays.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { screenPage } from './desktop/screens';
 import type { Place, Ratio, WidgetSize } from './layout';
 import type { LockPrefs } from './lock/prefs';
 import type { Period } from './types';
@@ -197,8 +198,21 @@ function screenStore(): Kept | null {
   };
 }
 
+/**
+ * The browser's store for a page of a screen while the app does not answer it, as when it closes the page: read, and
+ * never written, since the settings of a screen are the app's to keep.
+ */
+const unwritten: Kept = {
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem(key, value) {
+    if (key === SETTINGS_KEY) throw new Error('the app does not answer');
+    window.localStorage.setItem(key, value);
+  },
+  removeItem: (key) => window.localStorage.removeItem(key),
+};
+
 /** Where this page's settings are kept. */
-export const settingsStorage = (): Kept => screenStore() ?? window.localStorage;
+export const settingsStorage = (): Kept => screenStore() ?? (screenPage() ? unwritten : window.localStorage);
 
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
 export function loadSettings(storage: Kept = settingsStorage()): HomeSettings {

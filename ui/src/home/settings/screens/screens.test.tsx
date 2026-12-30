@@ -6,7 +6,7 @@ import type { ScreenSetup, ScreensView } from '../../desktop/screens';
 import type { DesktopView } from '../../desktop/view';
 import { lineView, useChoices } from './useScreenHome';
 import HomeApp from '../../HomeApp';
-import { BACKUP_KEY, loadSettings, SETTINGS_KEY } from '../../settings';
+import { BACKUP_KEY, loadSettings, SETTINGS_KEY, useHomeSettings } from '../../settings';
 import type { HomeSnapshot } from '../../types';
 import { alike, nameOf, onMap, placed } from './names';
 import { app, board, SETTINGS, setup, viewOf } from './testScreens';
@@ -60,6 +60,19 @@ describe('settings of a screen', () => {
     expect(loadSettings().days).toBe(30);
     expect(bridge.adopt).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(SETTINGS_KEY)).toBe(before);
+  });
+
+  it('writes nothing to the browser store on a screen’s page that the app no longer answers', () => {
+    const { bridge } = app(viewOf([setup('s1')]));
+    // as when the app closes the page: it is not heard any more
+    bridge.settings.mockReturnValue(null as never);
+    const hook = renderHook(() => useHomeSettings());
+    let stored = true;
+    act(() => {
+      stored = hook.result.current[1]({ days: 30 });
+    });
+    expect(stored).toBe(false);
+    expect(localStorage.getItem(SETTINGS_KEY)).toBeNull();
   });
 
   it('is the browser store where the app has no screens', () => {
@@ -208,6 +221,11 @@ describe('the part "Screens"', () => {
     expect(map().className).toBe('desk-map-in is-turn-b');
     expect(map()).toBe(first);
     expect(box.isConnected).toBe(true);
+    // the numbers come by themselves; the map fades again when they have gone
+    await press('Show numbers');
+    expect(map().className).toBe('desk-map-in is-turn-b');
+    await wait(3100);
+    expect(map().className).toBe('desk-map-in is-turn-a');
   });
 
   it('says in words why "Copy from…" and "Same as" are off', async () => {
