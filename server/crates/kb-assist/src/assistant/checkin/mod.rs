@@ -321,22 +321,19 @@ async fn asked_lately(session: &Session, run: &ai_run::Model, rows: &[board_chec
 }
 
 /// Whether the team said it waits for words and has done nothing since: asked, it would only say the same again. So it
-/// is when Board AI's last question was answered with "blocked", no later status says otherwise, no person has written,
-/// and no step or restart is newer than the minute in which the team was still answering.
+/// is when its newest answer is one to a question of Board AI and says "blocked", no person has written, and no step or
+/// restart is newer than the minute in which the team was still answering. A status nobody asked for is not such an
+/// answer: the ticket does not say the team waits then, so a look asks again.
 async fn said_it_waits(
     session: &Session,
     run: &ai_run::Model,
     known: &Known,
     rows: &[board_checkin::Model],
 ) -> Result<bool, DbErr> {
-    let answered = || rows.iter().filter(|r| r.state == state::ANSWERED);
-    let blocked = |row: &&board_checkin::Model| row.blocked == Some(true);
-    let (Some(latest), Some(asked)) = (answered().next(), answered().find(|r| !r.question.is_empty())) else {
+    let answered = rows.iter().find(|r| r.state == state::ANSWERED);
+    let Some(latest) = answered.filter(|r| !r.question.is_empty() && r.blocked == Some(true)) else {
         return Ok(false);
     };
-    if !blocked(&latest) || !blocked(&asked) {
-        return Ok(false);
-    }
     let Some(since) = at(latest.answered_at.as_deref()) else { return Ok(false) };
     let done_answering = (since + Duration::minutes(ANSWERING_MINUTES)).to_rfc3339();
     Ok(!moved_since(run, known, &done_answering) && !heard_since(session, run, since).await?)
