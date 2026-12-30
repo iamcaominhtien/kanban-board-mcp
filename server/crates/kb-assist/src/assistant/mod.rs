@@ -8,6 +8,7 @@
 
 pub mod chat;
 pub mod checkin;
+pub mod desk;
 pub mod docs;
 pub mod drafts;
 pub mod editor;

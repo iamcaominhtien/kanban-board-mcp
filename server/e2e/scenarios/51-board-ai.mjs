@@ -21,13 +21,13 @@ export default {
       return r.json();
     };
     const ids = {};
-    const health = () => p.getByRole('dialog', { name: 'Board health' });
+    const health = () => p.getByRole('dialog', { name: 'Board AI' });
     const openSettings = async () => {
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await health().getByTestId('health-settings').waitFor();
     };
 
-    await s.step('before the first round the panel says when it comes', async () => {
+    await s.step('the first look: three choices, nothing else, until somebody chose "Only tell me"', async () => {
       await ensureProject(s);
       ids.project = (await api('GET', '/projects')).find((x) => x.name === 'Alpha').id;
       // the board looks at a new project at once, and finds nothing while it is empty
@@ -36,7 +36,23 @@ export default {
         if (i === 300) throw new Error('no first look in 30 s');
         await p.waitForTimeout(100);
       }
-      await p.getByRole('button', { name: 'Board health' }).click();
+      await p.getByTestId('board-health-chip').click();
+      const d = health();
+      const first = d.getByTestId('first-look');
+      await first.getByText('Board AI can look after this board').waitFor();
+      await first.getByTestId('card-help').getByText('Suggested').waitFor();
+      await first.getByText(/Uses your Claude plan once a day/).waitFor();
+      if (await d.getByLabel('Ask Board AI').count()) throw new Error('the page is behind the first look');
+      await first.getByRole('button', { name: 'Choose: Only tell me' }).click();
+      await first.waitFor({ state: 'detached' });
+      const { schedule } = await api('GET', `/projects/${ids.project}/ai/assist/health`);
+      if (schedule.ai || schedule.ask_teams || schedule.may.comment !== 'leaves' || !schedule.chosen)
+        throw new Error('the choice: ' + JSON.stringify(schedule));
+      await d.getByTestId('desk-day').getByText('Board AI looks after this board now.').waitFor();
+      await d.getByTestId('teams-say').getByText('This project has no AI team, so there is nobody to ask.').waitFor();
+    });
+
+    await s.step('before the first round the page says when it comes', async () => {
       const d = health();
       await d.getByText(/Not checked yet · Board AI · Alpha/).waitFor();
       await d.getByText(/No round yet\. The first is (today|tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
@@ -51,7 +67,7 @@ export default {
       await api('PATCH', `/tickets/${urgent.id}/status`, { status: 'todo' });
       const yesterday = new Date(Date.now() - 36 * 3600 * 1000).toISOString().slice(0, 10);
       await api('POST', `/projects/${ids.project}/tickets`, { title: 'Send the report', due_date: yesterday });
-      await p.getByRole('button', { name: 'Board health' }).click();
+      await p.getByTestId('board-health-chip').click();
       await health().waitFor();
     });
 
@@ -74,7 +90,7 @@ export default {
       await d.getByLabel('Time').fill(ids.time);
       await d.getByRole('button', { name: 'Save' }).click();
       await d.getByRole('button', { name: `Full round: Weekdays at ${ids.time}` }).waitFor();
-      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByRole('button', { name: 'Settings', exact: true }).click();
       await d.getByTestId('health-settings').waitFor({ state: 'detached' });
       await d.getByText(/No round yet\. The first is today at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
     });
@@ -86,7 +102,7 @@ export default {
       await d.getByText(/Next look (tomorrow )?at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
       await d.getByTestId('insight-unassigned').getByText('Renew the certificate').waitFor();
       await d.getByTestId('insight-at_risk').getByText('Send the report').waitFor();
-      await d.getByRole('button', { name: 'Needs action 2' }).waitFor();
+      await d.getByTestId('found-count').getByText(/^2$/).waitFor();
       const rounds = await api('GET', `/projects/${ids.project}/board-ai/rounds`);
       const full = rounds.filter((r) => r.kind === 'full');
       s.note('rounds', rounds.map((r) => [r.kind, r.found, r.new, r.ai]));
@@ -143,7 +159,7 @@ export default {
       };
       s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_JSON: JSON.stringify(answer) });
 
-      // the header button counts what needs action, and a toast offers "Open Board health" too
+      // the header button counts what needs action, and a toast offers "Open Board AI" too
       await p.getByTestId('board-health-chip').click();
       const d = health();
       await openSettings();
@@ -151,7 +167,8 @@ export default {
       const stored = async () => (await api('GET', `/projects/${ids.project}/ai/assist/health`)).schedule.may;
       for (const [name, key] of [['Add a tag', 'tag'], ['Link two tickets', 'link'], ['Comment on what is missing', 'comment']]) {
         const group = may.getByRole('group', { name, exact: true });
-        await group.getByRole('radio', { name: 'Asks me', checked: true }).waitFor();
+        // "Only tell me" left the comments out
+        await group.getByRole('radio', { name: key === 'comment' ? 'Leaves it' : 'Asks me', checked: true }).waitFor();
         await group.getByRole('radio', { name: 'Does it' }).check();
         for (let i = 0; (await stored())?.[key] !== 'does'; i += 1) {
           if (i === 100) throw new Error(`"${name}" was not saved: ` + JSON.stringify(await stored()));
@@ -163,7 +180,7 @@ export default {
       await may.getByRole('group', { name: 'Set or move a date' }).getByRole('radio', { name: /Does it/, disabled: true }).waitFor();
       await d.getByRole('switch', { name: 'Let AI help with the round' }).click();
       await d.getByRole('switch', { name: 'Let AI help with the round', checked: true }).waitFor();
-      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByRole('button', { name: 'Settings', exact: true }).click();
       await d.getByTestId('health-settings').waitFor({ state: 'detached' });
     });
 
@@ -172,14 +189,18 @@ export default {
       await s.clock.forward(1);
       await checkNow();
       const done = health().getByTestId('done-for-you');
-      await done.getByText('In the last full round, and your yes since then.').waitFor();
+      await done.getByText(/^Since (yesterday|today) at \d\d:\d\d\.$/).waitFor();
+      await done.getByRole('link', { name: 'See all in the log' }).waitFor();
+      // from the heading of the page the arrow lands on the Yes of the first suggestion
+      await health().getByRole('heading', { name: 'Board AI' }).focus();
+      await p.keyboard.press('ArrowDown');
+      const onYes = await p.evaluate(() => document.activeElement?.getAttribute('data-key'));
+      if (onYes !== 'y') throw new Error('the arrow did not reach a Yes: ' + onYes);
       await done.getByTestId('done-tag').getByText('Added the tag “import”').waitFor();
       await done.getByTestId('done-link').getByText(`Linked to ${ids.shared}`).waitFor();
       await done.getByTestId('done-comment').getByText(ids.urgent).waitFor();
       const asks = health().getByTestId('needs-yes');
       await asks.getByTestId('suggestion-priority').waitFor();
-      // what the round before asked stays a question: the choice made since does not carry it out
-      await asks.getByTestId('suggestion-comment').waitFor();
       const tagged = await ticket(ids.untagged);
       if (JSON.stringify(tagged.tags) !== '["import"]') throw new Error('tags: ' + JSON.stringify(tagged.tags));
       s.note('actions', (await actions()).map((a) => [a.kind, a.state, a.by]));
@@ -187,7 +208,9 @@ export default {
 
     await s.step('Undo takes the tag back, and another round does not add it again', async () => {
       const row = health().getByTestId('done-for-you').getByTestId('done-tag');
-      await row.getByRole('button', { name: `Undo: Added the tag “import”, ${ids.untagged}` }).click();
+      // U answers the row that has the focus
+      await row.getByRole('button', { name: `Undo: Added the tag “import”, ${ids.untagged}` }).focus();
+      await p.keyboard.press('u');
       await row.getByText(/^Put back: /).waitFor();
       if ((await ticket(ids.untagged)).tags.length) throw new Error('the tag is still there');
       await api('POST', `/projects/${ids.project}/tickets`, { title: 'Something new to look at' });
@@ -264,7 +287,7 @@ export default {
           [ids.notes]: { answer: NEEDS, blocked: true },
         }),
       });
-      await p.getByRole('button', { name: /^Board health/ }).click();
+      await p.getByTestId('board-health-chip').click();
       await openSettings();
       // the rounds that follow need no AI
       await health().getByRole('switch', { name: 'Let AI help with the round' }).click();
@@ -273,7 +296,7 @@ export default {
       await teams.getByText('After 25 minutes, one question. Each is one more turn for the team.').waitFor();
       await teams.getByText('Uses your Claude plan').waitFor();
       await teamSwitch(false).waitFor();
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await teamStarts('Frontend team', ids.filters);
       await s.clock.forward(26 / 60);
       await checkNow();
@@ -288,11 +311,11 @@ export default {
     });
 
     await s.step('once it is on, a team is asked after 25 quiet minutes, once, and no run is started for it', async () => {
-      await p.getByRole('button', { name: /^Board health/ }).click();
+      await p.getByTestId('board-health-chip').click();
       await openSettings();
       await teamSwitch(false).click();
       await teamSwitch(true).waitFor();
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await teamStarts('Docs team', ids.notes);
       // the first team is quiet for long enough already, the second one has only just started
       await checkNow();
@@ -358,7 +381,7 @@ export default {
 
     await s.step('closing a suggestion gives the focus back, and a paused project says that it is paused', async () => {
       await closeTicket(s);
-      await p.getByRole('button', { name: /^Board health/ }).click();
+      await p.getByTestId('board-health-chip').click();
       const d = health();
       const why = d.getByTestId('needs-yes').getByRole('button', { name: /^Why: / }).first();
       await why.click();
@@ -366,10 +389,18 @@ export default {
       await p.keyboard.press('Escape');
       await d.getByTestId('needs-yes').waitFor();
       if (!(await why.evaluate((e) => e === document.activeElement))) throw new Error('the focus did not come back to Why?');
+      // N says no to the row that has the focus
+      const asked = d.getByTestId('needs-yes').locator('[data-row="ask"]');
+      const before = await asked.count();
+      await p.keyboard.press('n');
+      for (let i = 0; (await asked.count()) !== before - 1; i += 1) {
+        if (i === 100) throw new Error('N did not answer the suggestion');
+        await p.waitForTimeout(100);
+      }
       await d.getByRole('button', { name: 'Close' }).click();
       await d.waitFor({ state: 'detached' });
       await api('POST', `/projects/${ids.project}/ai/pause-all`, {});
-      await p.getByRole('button', { name: /^Board health/ }).click();
+      await p.getByTestId('board-health-chip').click();
       await health().getByText('This project is paused. I look, and I change nothing by myself until it goes on.').waitFor();
     });
 
@@ -424,6 +455,45 @@ export default {
       await entry.getByText('Around it').waitFor();
       const kept = await log.getByRole('textbox', { name: 'Ticket' }).inputValue();
       if (kept !== ids.shared) throw new Error('the filter is gone: ' + JSON.stringify([kept, ids.shared, p.url()]));
+    });
+
+    await s.step('the morning note has a line of Board AI and leads to its page', async () => {
+      const notes = async () =>
+        (await api('GET', '/notifications')).items.filter((n) => n.kind === 'morning_note' && n.data.board);
+      // the server's day has moved on since the choice; the note of a day is written by the loop
+      await s.clock.forward(24);
+      await until('the morning note', async () => (await notes()).length > 0);
+      await p.goto(`${base}/?proj=${ids.project}`);
+      await p.waitForFunction(() => !document.querySelector('#kb-splash, [inert]'));
+      await p.getByRole('button', { name: /^Notifications/ }).first().click();
+      const centre = p.getByRole('dialog', { name: 'Notifications' });
+      await centre.getByRole('tab', { name: /^Updates/ }).click();
+      await centre.getByText(/your yes\.|I tidied|late\.|stuck/).first().click();
+      await health().waitFor();
+    });
+
+    await s.step('Settings › Board assistant has the same choices, and "Not here" greys what is below', async () => {
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Settings', exact: true }).click();
+      await p.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Board assistant', exact: true }).click();
+      const block = p.getByTestId('board-ai-settings');
+      await block.getByRole('radio', { name: 'Not here' }).check();
+      await block.getByRole('radio', { name: 'Not here', checked: true }).waitFor();
+      await block.getByRole('switch', { name: 'Ask teams that are quiet', disabled: true }).waitFor();
+      // the page of a board that is off: nothing is asked, and it says who chose that
+      await p.getByRole('button', { name: 'Back to board' }).click();
+      await p.getByTestId('board-health-chip').click();
+      await health().getByTestId('chose-off').getByText(/chose “Not here”/).waitFor();
+      await health().getByTestId('needs-yes').waitFor({ state: 'detached' });
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Settings', exact: true }).click();
+      await p.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Board assistant', exact: true }).click();
+      await block.getByRole('radio', { name: 'Only tell me' }).check();
+      await block.getByRole('radio', { name: 'Only tell me', checked: true }).waitFor();
+      // the radio shows what was pressed before the server has it
+      await until('the board is on again', async () => (await api('GET', `/projects/${ids.project}/ai/assist/health`)).schedule.on !== false);
     });
 
     await boardAskSteps(s, { ids, api, base });

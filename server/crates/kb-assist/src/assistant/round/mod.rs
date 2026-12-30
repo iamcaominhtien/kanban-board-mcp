@@ -488,7 +488,8 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
     drop(session);
     let (facts, cfg, findings) = find_now(facts, cfg).await?;
     let found = i32::try_from(findings.len()).unwrap_or(i32::MAX);
-    let mut skip = ai::unready(project_id, &cfg, paused).await?;
+    // "Not here": a person's press still counts, and asks and changes nothing
+    let mut skip = if cfg.on { ai::unready(project_id, &cfg, paused).await? } else { Some(Skip::Off) };
     let session = database::session();
     // with AI off nothing speaks for what the AI added before
     let keep_ai = skip != Some(Skip::Off);
@@ -533,8 +534,10 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
     }
     // only a full round changes or suggests anything (issue #536)
     let actions = answer.as_ref().map(|said| said.actions.as_slice()).unwrap_or_default();
-    Box::pin(super::tidy::round(project_id, id, actions, paused)).await?;
-    ask_teams(project_id).await;
+    if cfg.on {
+        Box::pin(super::tidy::round(project_id, id, actions, paused)).await?;
+        ask_teams(project_id).await;
+    }
     write_digest(project_id, &facts, ended.found, answer.as_ref()).await?;
     Ok(ended)
 }
@@ -684,7 +687,7 @@ async fn due_look(project_id: &str, cfg: &Config) -> Result<Option<String>, DbEr
 }
 
 /// Whether the board makes rounds by itself for this project: not paused, and board health on.
-async fn by_itself(session: &Session, project_id: &str, cfg: &Config) -> Result<bool, DbErr> {
+pub(super) async fn by_itself(session: &Session, project_id: &str, cfg: &Config) -> Result<bool, DbErr> {
     Ok(cfg.on
         && !get_settings(session, project_id).await?.paused_all
         && svc_settings::feature_on(session, "health").await?)
@@ -733,7 +736,8 @@ pub async fn tick() -> Result<(), DbErr> {
             tracing::error!(target: "kanban.ai.round", "The round of project {project_id} failed: {err}");
         }
     }
-    Ok(())
+    // after the rounds, so that a note that waits for one has its numbers
+    super::desk::note::sweep().await
 }
 
 async fn tick_project(project_id: &str) -> Result<(), DbErr> {

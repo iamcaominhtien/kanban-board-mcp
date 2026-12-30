@@ -332,6 +332,7 @@ export function rowActions(row: NotificationRow): NotificationRow['actions'] {
 export function openActionOf(row: NotificationRow): string | null {
   // a row whose target is gone never opens anything; it only offers Dismiss
   if (row.gone) return null;
+  if (row.kind === 'morning_note' && row.data?.board) return 'open';
   for (const id of OPEN_ORDER) if (row.actions.some((a) => a.id === id)) return id;
   if (row.ticketId) return 'open_ticket';
   return row.kind === 'day_card' ? 'open' : null;

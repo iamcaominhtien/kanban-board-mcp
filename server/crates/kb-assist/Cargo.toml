@@ -44,3 +44,4 @@ testkit = { workspace = true }
 # the same sqlx as testkit: tests add rows to the server's SQLite file where no ported route can
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
 tempfile = "3"
+futures = { workspace = true }

@@ -162,7 +162,7 @@ describe('the Log tab', () => {
     const open = within(card());
     expect(open.getByText('Nobody waits for it.')).toBeTruthy();
     expect(card().querySelector('.lg-change')?.textContent).toBe('Priority: Critical → Low');
-    expect(open.getByText('By itself. You allow changes of priority in the settings of Board health.')).toBeTruthy();
+    expect(open.getByText('By itself. You allow changes of priority in the settings of Board AI.')).toBeTruthy();
     expect(open.getByText('AI found it, and the board checked it.')).toBeTruthy();
     const names = Array.from(card().querySelectorAll('dt'), (dt) => dt.textContent);
     expect(names).toEqual(['Why', 'What changed', 'Who decided', 'How', 'Ticket']);

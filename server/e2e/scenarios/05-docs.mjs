@@ -165,8 +165,8 @@ export default {
       await p.locator('[data-testid="docs-view"][data-docs-tone="night"]').waitFor({ state: 'detached' });
       await p.keyboard.press('Escape');
     });
-    await s.step('the Docs header is the one drawn (no Board health) with Ask AI and the bell; the page bar spans the outline', async () => {
-      if (await p.getByRole('button', { name: /Board health/ }).count()) throw new Error('Board health belongs to the board');
+    await s.step('the Docs header is the one drawn (no Board AI chip) with Ask AI and the bell; the page bar spans the outline', async () => {
+      if (await p.getByRole('button', { name: /^Board AI( · \d+)?$/ }).count()) throw new Error('Board AI belongs to the board');
       const m = await p.evaluate(() => ({
         bar: document.querySelector('[data-testid="page-bar"]').getBoundingClientRect().right,
         view: document.querySelector('[data-testid="docs-view"]').getBoundingClientRect().right,

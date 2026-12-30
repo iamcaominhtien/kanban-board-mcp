@@ -8,8 +8,10 @@ import type {
   BoardAction,
   BoardActionKind,
   BoardActions,
+  BoardMode,
   Checkin,
   CheckinLine,
+  Desk,
   ChatDetail,
   ChatMessage,
   Chat,
@@ -27,6 +29,7 @@ export const assistKeys = {
   message: (id: string) => ['assist', 'message', id] as const,
   draft: (id: string) => ['assist', 'draft', id] as const,
   health: (projectId: string) => ['assist', 'health', projectId] as const,
+  desk: (projectId: string, since: string) => ['assist', 'desk', projectId, since] as const,
   chips: (projectId: string) => ['assist', 'chips', projectId] as const,
   actions: (projectId: string) => ['assist', 'actions', projectId] as const,
   checkin: (ticketId: string) => ['assist', 'checkin', ticketId] as const,
@@ -102,6 +105,18 @@ export function useHealth(projectId: string | null | undefined, enabled = true) 
       // a round that is being made ends with an event; this is for a page that missed it
       return q.state.data?.rounds?.some((r) => r.kind === 'full' && !r.endedAt) ? 2000 : 60000;
     },
+  });
+}
+
+/** The desk of Board AI. `since`: where "Done for you" starts; while it is not known nothing is read. */
+export function useDesk(projectId: string | null | undefined, since: string | null) {
+  return useQuery({
+    queryKey: assistKeys.desk(projectId ?? '', since ?? ''),
+    queryFn: async () =>
+      (await client.get<Desk>(`/projects/${projectId}/board-ai`, { params: { since: since ?? undefined } })).data,
+    enabled: !!projectId && !!since,
+    placeholderData: (before) => before,
+    refetchInterval: 60000,
   });
 }
 
@@ -231,6 +246,13 @@ export const assistApi = {
     return (await client.post<{ action: BoardAction; learned: BoardActionKind | null }>(url, { confirmed })).data;
   },
   runHealth: async (projectId: string) => (await client.post(`/projects/${projectId}/ai/assist/health/run`)).data,
+  /** Notes that the person looks at the desk and returns when they did before. */
+  visit: async (projectId: string) =>
+    (await client.post<{ since: string | null }>(`/projects/${projectId}/board-ai/visit`)).data,
+  /** One of the three choices. `first`: from the first look, where the choice of somebody else stands. */
+  choose: async (projectId: string, mode: BoardMode, first: boolean) => {
+    await client.post(`/projects/${projectId}/board-ai/choose`, { mode, first });
+  },
   healthSeen: async (projectId: string) => {
     await client.post(`/projects/${projectId}/ai/assist/health/seen`);
   },

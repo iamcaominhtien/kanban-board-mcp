@@ -11,7 +11,7 @@
   --bh-edge: #eadfbc;
   --bh-field: #7a7258;
   --bh-on: #2f55b0;
-  width: min(960px, 94vw);
+  width: min(1280px, 96vw);
   max-height: 90vh;
   display: flex;
   flex-direction: column;
@@ -1077,4 +1077,103 @@
   .bh-evidence.is-pairs:not(:has(> :only-child)) {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* the page of Board AI: the lines of today, the first look and the field that asks */
+.bh-day-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 17px;
+}
+.bh-day-first {
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.bh-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bh-choices > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.bh-choices ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.bh-choices button {
+  margin-top: auto;
+}
+.bh-letter {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: #d6e3f7;
+  font-weight: 800;
+}
+.bh-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  color: #1e2a22;
+}
+.bh-ask-line {
+  display: flex;
+  gap: 8px;
+}
+.bh-ask-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #7a7258;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+}
+
+a.bh-small {
+  text-decoration: none;
+}
+
+/* the same settings on the page Settings › AI */
+.bh-embed {
+  --bh-ink: #0e1a3a;
+  --bh-muted: #45506b;
+  --bh-paper: #fffbee;
+  --bh-edge: #eadfbc;
+  --bh-field: #7a7258;
+  --bh-on: #2f55b0;
+}
+.bh-below {
+  display: contents;
+}
+.bh-below:disabled {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  opacity: 0.55;
+}
+.bh-news {
+  padding: 8px 20px 0;
+}
+/* a card that is put away stays away, whatever it is laid out as */
+.bh-panel [hidden] {
+  display: none;
 }

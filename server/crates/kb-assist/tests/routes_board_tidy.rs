@@ -155,6 +155,13 @@ async fn a_team_is_started_and_stopped_only_with_confirmed() {
         "created_at": kb_base::time::now_iso(),
     });
     f.insert("board_action", &row).await;
+    // after "Not here" no team starts, asked once more or not
+    let choose = format!("/projects/{pid}/board-ai/choose");
+    c.post(&choose, json!({"mode": "off"})).await.assert_status(200);
+    let off = c.post(&format!("/board-ai/actions/{id}/yes"), json!({"confirmed": true})).await;
+    off.assert_status(409);
+    assert_eq!(off.detail(), "Board AI is off on this board. Turn it on again before a team starts.");
+    c.post(&choose, json!({"mode": "help"})).await.assert_status(200);
     let refused = c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await;
     refused.assert_status(409);
     assert_eq!(refused.detail(), "A team starts only after you were asked once more. Send \"confirmed\".");
