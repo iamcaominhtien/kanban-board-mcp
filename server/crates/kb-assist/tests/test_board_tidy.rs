@@ -4,12 +4,14 @@
 mod common;
 
 use chrono::{Duration, Utc};
-use kb_assist::assistant::round;
 use kb_assist::assistant::tidy::may::{self, Act, Held, Kind, Refused, Release};
 use kb_assist::assistant::tidy::{self, Failed, view};
+use kb_assist::assistant::{health, round};
 use kb_base::{activity, ctx};
 use kb_db::database;
-use kb_db::entities::{ai_audit, ai_project_settings, ai_run, board_action, member, release, release_ticket, ticket};
+use kb_db::entities::{
+    ai_audit, ai_insight, ai_project_settings, ai_run, board_action, member, release, release_ticket, ticket,
+};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
@@ -1653,4 +1655,107 @@ async fn what_board_ai_or_a_yes_changed_keeps_the_other_suggestions() {
     plant(&b.pid, "due_date", &id, json!({"field": "due_date", "old": null, "new": date(30)})).await;
     yes(&first).await.expect("yes");
     assert_eq!(shown(&b.pid).await, [("due_date".into(), "Planted.".into())]);
+}
+
+#[tokio::test]
+async fn an_ais_comment_about_criteria_goes_once_they_are_written() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = common::ticket(&b.pid, "Import data", "todo").await.id;
+    let row = plant(&b.pid, "comment", &id, json!({"comment": "This ticket has no criteria. Can you add them?"})).await;
+    assert_eq!(told(&b.pid).await, ["Planted."]);
+    let session = database::session();
+    kb_board::tickets::criteria::add_acceptance_criterion(&session, &id, "A CSV file loads", None).await.expect("add");
+    session.commit().await.expect("commit");
+    outdated(&b.pid, &row, &id).await;
+}
+
+#[tokio::test]
+async fn an_old_row_that_no_longer_holds_does_not_keep_its_replacement_away() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = plain(&b.pid, &b.person, "Import data").await;
+    ahead(7);
+    let actions = json!([action("priority", &id, "high")]);
+    full_round(&b.pid, actions.clone()).await;
+    let old = row_of(&b.pid, "priority", &id).await;
+    by_hand(BY, &id, "title", json!("Import all data")).await;
+    // nobody opened the page in between: the round itself sees that the old one is out
+    full_round(&b.pid, actions).await;
+    let states: Vec<String> =
+        rows(&b.pid).await.into_iter().filter(|r| r.kind == "priority").map(|r| r.state).collect();
+    assert_eq!(states, ["gone", "suggested"]);
+    assert_eq!(tidy::row(&old.id).await.expect("the row").state, "gone");
+}
+
+#[tokio::test]
+async fn a_dismissed_finding_takes_no_part_in_what_a_rules_priority_should_be() {
+    let _guard = init().await;
+    let b = board().await;
+    let first = late(&b).await;
+    let waits = plain(&b.pid, &b.person, "Publish the report").await;
+    change(&waits, |t| {
+        t.priority = Set("critical".into());
+        t.blocked_by = Set(json!([first]).to_string());
+    })
+    .await;
+    full_round(&b.pid, json!([])).await;
+    let session = database::session();
+    let findings = ai_insight::Entity::find().all(&session).await.expect("findings");
+    let found = findings.iter().find(|f| f.kind == "priority" && f.ticket_id.as_deref() == Some(waits.as_str()));
+    health::set_state(&session, &found.expect("the finding").id, "dismiss", 0).await.expect("dismiss");
+    session.commit().await.expect("commit");
+    // without that finding the rules say High, not Critical: the old row goes and the new one stays
+    full_round(&b.pid, json!([])).await;
+    assert!(shown(&b.pid).await.iter().any(|(kind, _)| kind == "priority"), "the new one vanished");
+    let waiting: Vec<Value> = rows(&b.pid)
+        .await
+        .into_iter()
+        .filter(|r| r.kind == "priority" && r.ticket_id == first && r.state == "suggested")
+        .map(|r| tidy::change_of(&r)["new"].clone())
+        .collect();
+    assert_eq!(waiting, [json!("high")]);
+}
+
+#[tokio::test]
+async fn the_chats_list_of_changes_reads_a_waiting_one_as_the_page_does() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = late(&b).await;
+    full_round(&b.pid, json!([])).await;
+    by_hand(BY, &id, "due_date", json!(date(1))).await;
+    assert_eq!(listed(&b.pid).await, [("suggested".to_string(), "It is due tomorrow.".to_string())]);
+    by_hand(BY, &id, "due_date", json!(date(30))).await;
+    assert_eq!(listed(&b.pid).await[0].0, "gone");
+    assert_eq!(row_of(&b.pid, "priority", &id).await.state, "suggested", "reading it marks nothing");
+}
+
+#[tokio::test]
+async fn a_no_to_an_outdated_one_refuses_nothing() {
+    let _guard = init().await;
+    let b = board().await;
+    let id = late(&b).await;
+    full_round(&b.pid, json!([])).await;
+    let row = row_of(&b.pid, "priority", &id).await;
+    by_hand(BY, &id, "due_date", json!(date(30))).await;
+    let Failed::Taken(body) = as_person(BY, tidy::no(&row.id, BY)).await.expect_err("outdated") else {
+        panic!("a 409")
+    };
+    assert_eq!(body["state"], "gone");
+}
+
+/// What the chat's list of changes says: the state and the sentence of each.
+async fn listed(project_id: &str) -> Vec<(String, String)> {
+    use kb_assist::assistant::facts;
+    let query = facts::Query {
+        action: facts::Action::Actions,
+        ticket: None,
+        since: None,
+        until: None,
+        all_projects: false,
+        limit: None,
+    };
+    let out = facts::answer(&database::session(), project_id, BY, "no run", query).await.expect("actions");
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_string();
+    out["actions"].as_array().expect("a list").iter().map(|row| (text(row, "state"), text(row, "why"))).collect()
 }

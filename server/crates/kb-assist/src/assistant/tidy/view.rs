@@ -164,21 +164,7 @@ async fn since_last_round(session: &Session, project_id: &str) -> Result<impl Fn
 /// When the database fails.
 pub async fn list(session: &Session, project_id: &str, wanted: Option<&str>) -> Result<(usize, Vec<Value>), DbErr> {
     let board = Board::load(session, project_id).await?;
-    let waiting = board_action::Entity::find()
-        .filter(board_action::Column::ProjectId.eq(project_id))
-        .filter(board_action::Column::State.eq(state::SUGGESTED))
-        .filter(board_action::Column::DecidedAt.is_null())
-        .all(session)
-        .await?;
-    let mut today = HashMap::new();
-    for (row, read) in holds::judge(session, &board, project_id, waiting).await? {
-        match read {
-            Some(read) => {
-                today.insert(read.id.clone(), read);
-            }
-            None => super::set_state(&row, state::GONE, None).await?,
-        }
-    }
+    let today = holds::sweep(session, &board, project_id).await?;
     let mut query = board_action::Entity::find().filter(board_action::Column::ProjectId.eq(project_id));
     if let Some(wanted) = wanted {
         query = query.filter(board_action::Column::State.eq(wanted));

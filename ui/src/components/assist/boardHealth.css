@@ -15,6 +15,10 @@
   max-height: 90vh;
   display: flex;
   flex-direction: column;
+  /* the box of a native dialog */
+  margin: 0;
+  border: 0;
+  height: auto;
   padding: 0;
   color: #1e2a22;
 }

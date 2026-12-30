@@ -284,6 +284,8 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
     let session = database::session();
     let board = Board::load(&session, project_id).await?;
     let facts = rules::load(&session, project_id).await?;
+    // one that no longer holds must not hold its replacement back, or take a place
+    holds::sweep(&session, &board, project_id).await?;
     let findings = ai_insight::Entity::find()
         .filter(ai_insight::Column::ProjectId.eq(project_id))
         .filter(ai_insight::Column::State.eq("open"))
@@ -568,6 +570,22 @@ pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr>
     Ok(ours.filter(|_| takes_back).map_or_else(|| board.has_run(&row.ticket_id), |run| board.goes_on(run)))
 }
 
+/// The claimed row with the words of today, which the person who answers it has read.
+///
+/// # Errors
+///
+/// 409 when it no longer holds, after marking it `gone`.
+async fn as_it_reads(board: &Board, claimed: board_action::Model) -> Result<board_action::Model, Failed> {
+    let session = database::session();
+    let judged = holds::judge(&session, board, &claimed.project_id, vec![claimed.clone()]).await?;
+    session.commit().await?;
+    if let Some(read) = judged.into_iter().find_map(|(_, today)| today) {
+        return Ok(read);
+    }
+    gone(&claimed).await?;
+    Err(answered(&row(&claimed.id).await?))
+}
+
 /// Yes: makes the suggested change as the person who asks. `always`: then set its kind to "Does it".
 ///
 /// # Errors
@@ -576,14 +594,7 @@ pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr>
 pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model, Failed> {
     let claimed = claim(id, by).await?;
     let board = Board::load(&database::session(), &claimed.project_id).await?;
-    let session = database::session();
-    let judged = holds::judge(&session, &board, &claimed.project_id, vec![claimed.clone()]).await?;
-    session.commit().await?;
-    // with the words of today
-    let Some(claimed) = judged.into_iter().find_map(|(_, today)| today) else {
-        gone(&claimed).await?;
-        return Err(answered(&row(id).await?));
-    };
+    let claimed = as_it_reads(&board, claimed).await?;
     let Some(kind) = Kind::of(&claimed.kind) else { return Err(answered(&claimed)) };
     let change = change_of(&claimed);
     if let Err(Refused::Never(why)) = plan::verdict(&board, kind, &claimed.ticket_id, &change, false) {
@@ -642,6 +653,10 @@ async fn always_does(row: &board_action::Model, kind: Kind) -> Result<(), DbErr>
 /// 409 when somebody answered first.
 pub async fn no(id: &str, by: &str) -> Result<board_action::Model, Failed> {
     let claimed = claim(id, by).await?;
+    let board = Board::load(&database::session(), &claimed.project_id).await?;
+    // a No to what is no longer so would keep its kind away for nothing
+    let claimed = as_it_reads(&board, claimed).await?;
+    keep_words(&claimed).await?;
     set_state(&claimed, state::REFUSED, None).await?;
     let refused = row(id).await?;
     note(&refused, "refused", None).await?;
