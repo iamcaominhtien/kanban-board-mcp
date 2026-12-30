@@ -13,6 +13,11 @@ water-lilies*, magpie*, sunflowers* and their previews)
   The paintings they follow, Claude Monet's Impression, Sunrise (1872), Water Lilies (1906) and
   The Magpie (1868-69), and Vincent van Gogh's Sunflowers (1888), are in the public domain.
 
+Woman in the Garden of Home (ui/src/home/assets/paintings/garden* and its preview)
+  Cut from a photograph of Claude Monet's painting Jeanne-Marguerite Lecadre in the Garden (1866-67), which
+  is in the public domain; the file is from WikiArt
+  (https://uploads5.wikiart.org/images/claude-monet/jeanne-marguerite-lecadre-in-the-garden.jpg).
+
 The fonts of Home (ui/src/home/assets/fonts/)
   Plus Jakarta Sans, JetBrains Mono, Bricolage Grotesque, Fraunces, Archivo Narrow and Patrick Hand,
   each under the SIL Open Font License, Version 1.1. The copyright lines and the licence of each family

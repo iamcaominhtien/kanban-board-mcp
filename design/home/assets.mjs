@@ -287,6 +287,6 @@ export async function checkAssets() {
     console.error('Restore what is named from git; the characters can also be rendered again (design/home/characters/README.md).');
     return 1;
   }
-  console.log(`${roles.length * Object.keys(FRAMES).length} character pairs, ${Object.keys(PAINTINGS).length} paintings; ${total} of ${LIMIT} bytes.`);
+  console.log(`${roles.length * Object.keys(FRAMES).length} character pairs, paintings in ${Object.keys(PAINTINGS).length} ratios; ${total} of ${LIMIT} bytes.`);
   return 0;
 }
