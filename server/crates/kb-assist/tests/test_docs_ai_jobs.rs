@@ -142,7 +142,15 @@ async fn a_running_job_is_stopped_and_its_cli_is_gone() {
     assert_eq!(error["code"], "cancelled");
     // the turn's CLI was stopped with it, and its run says so
     common::until("the turn's CLI to go", 10.0, || !common::alive(pid_of_cli)).await;
-    let run = ai_run::Entity::find_by_id(run.id.as_str()).one(&s).await.expect("query").expect("the run");
+    // a task of its own writes the run after it has stopped the CLI, so the row may still say running
+    let end = Instant::now() + Duration::from_secs(10);
+    let run = loop {
+        let found = ai_run::Entity::find_by_id(run.id.as_str()).one(&s).await.expect("query").expect("the run");
+        if found.state != "running" || Instant::now() >= end {
+            break found;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
     assert_eq!(run.state, "cancelled");
     common::fake(&[]);
 }
