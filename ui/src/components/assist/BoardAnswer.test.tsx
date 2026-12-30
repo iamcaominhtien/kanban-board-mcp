@@ -143,6 +143,35 @@ describe('"Ask the team" under an answer', () => {
   });
 });
 
+// what the AI writes differs; what the page adds to it is by what the answer read
+describe('the answers of design/detail/states.json', () => {
+  const today = { from: 'today' as const, since: '2026-03-10T08:00:00Z', until: null, counted: false };
+  it.each([
+    ['keys', 'The teams ended 1 run.', [log()], /^From the log, /],
+    ['first', 'Move the date of KAN-120.', [today], /^From the look /],
+    ['first_again', 'KAN-162 is done with. Now:', [today], /^From the look /],
+    ['chain', 'Three tickets wait, one behind the other.', [today], /^From the look /],
+    ['circle', 'Three tickets wait for each other in a circle.', [today], /^From the look /],
+    ['no_first', 'Nothing needs you now.', [today], /^From the look /],
+    ['not_stuck', 'Nothing is stuck.', [today], /^From the look /],
+    ['nothing', 'No run and no change since yesterday 18:00.', [log({ since: null })], null],
+    ['nobody', 'Nobody works on KAN-176.', [], null],
+    ['unknown', 'The board does not know that.', [], null],
+    ['not_there', 'There is no KAN-999 on this board.', [], null],
+  ])('%s: the words of the answer, and the line under it', (_state, text, sources, line) => {
+    show(message(text, { sources }));
+    expect(screen.getByText(text)).toBeTruthy();
+    const said = screen.queryByText(/^From the /);
+    expect(said === null ? null : line?.test(said.textContent ?? '')).toBe(line === null ? null : true);
+  });
+
+  it('vietnamese: the line is in the language of the question', () => {
+    const msg = message('Các team đã chạy xong 1 lượt.', { sources: [log()] });
+    render(<BoardAnswer msg={msg} chat={chat} question="Tối qua các team làm được gì?" />);
+    expect(screen.getByText(/^Từ nhật ký, /)).toBeTruthy();
+  });
+});
+
 describe('why the chat cannot be asked', () => {
   let held: Held | null = null;
   const openAiTab = vi.fn();

@@ -155,7 +155,11 @@ export function AnswerBlock({
   } else if (msg.state === 'thinking' || msg.state === 'queued') {
     const slow = elapsed >= SLOW_AFTER_S && !keepWaiting;
     body = (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="answer-thinking">
+      <div
+        className={onBoard ? 'as-wait' : undefined}
+        style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        data-testid="answer-thinking"
+      >
         <div style={{ fontWeight: 700, fontSize: 13 }}>Thinking…</div>
         <Steps
           steps={

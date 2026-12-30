@@ -116,7 +116,7 @@ export function BoardAnswer({
   return (
     <div className="as-board">
       {/* a passage selected here can be replied to (quoteReplies.tsx) */}
-      <div className="as-quotable" ref={textRef} tabIndex={-1}>
+      <div key={open ? 'all' : 'cut'} className="as-quotable" ref={textRef} tabIndex={-1}>
         <MarkdownRenderer untrusted docs={{ projectId: chat.projectId, onOpenTicket: openTicket, ticketsAsText: true }}>
           {clipped && !open ? clipped.text : msg.text}
         </MarkdownRenderer>

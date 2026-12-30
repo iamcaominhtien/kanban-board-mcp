@@ -72,6 +72,56 @@
   font-size: 14px;
   font-weight: 700;
 }
+/* The moves of design/detail/states.json: what comes in fades, the wait also rises; none for less motion */
+@keyframes as-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes as-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes as-unfold {
+  from {
+    max-height: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: 120px;
+  }
+}
+.as-board,
+.as-board .as-quotable,
+.as-asked,
+.as-ask-failed {
+  animation: as-fade 180ms ease-out;
+}
+.as-wait {
+  animation: as-rise 240ms ease-out;
+}
+.as-held {
+  overflow: hidden;
+  animation: as-unfold 240ms ease-out;
+}
+.as-board .is-ticket-text {
+  transition: color 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-board,
+  .as-board .as-quotable,
+  .as-asked,
+  .as-ask-failed,
+  .as-wait,
+  .as-held {
+    animation: none;
+  }
+  .as-board .is-ticket-text {
+    transition: none;
+  }
+}
 @media (max-width: 820px) {
   .as-board .is-ticket-text {
     display: inline-flex;
