@@ -1,0 +1,146 @@
+{
+ "name": "team-drives-itself",
+ "zone": "Asia/Ho_Chi_Minh",
+ "voice": "vi-VN-HoaiMyNeural",
+ "tempo": 1.06,
+ "bpm": 76,
+ "music": 0.6,
+ "max_mb": 8,
+ "intro": {
+  "title": "Một đội AI tự lo việc",
+  "subtitle": "Trên bảng Kanban: từ một câu nói đến nhánh phát hành, quay từ một lần chạy thật",
+  "chips": ["Mục tiêu", "Kế hoạch", "Kiểm thử", "Go"],
+  "caption": "Một lần chạy thật: từ một câu nói đến nhánh phát hành",
+  "say": "Đây là một lần chạy thật trên bảng Kanban: một đội AI đi từ một câu nói đến nhánh phát hành."
+ },
+ "scenes": [
+  {
+   "cap": "Chuẩn bị một lần: chọn thư mục dự án và lập một đội AI",
+   "say": "Chuẩn bị một lần: chọn thư mục dự án cho bảng, rồi lập một đội AI.",
+   "shots": [
+    {"from": 25, "to": 30, "in": 2.0, "cam": {"box": [195, 70, 910, 300], "scale": 1.3}},
+    {"from": 66, "to": 69, "in": 1.8, "cam": {"box": [195, 70, 910, 300], "scale": 1.3}},
+    {"from": 87.5, "to": 98, "in": 3.8}
+   ]
+  },
+  {
+   "cap": "Ứng dụng mẫu là một danh sách đọc sách. Mục tiêu viết bằng một câu",
+   "say": "Ứng dụng mẫu là một danh sách đọc sách. Bạn viết mục tiêu bằng một câu: tìm sách nhanh theo thể loại, hoặc chỉ sách chưa đọc. Rồi nhờ PM hỏi lại.",
+   "shots": [
+    {"from": 313, "to": 316.5, "in": 2.0},
+    {"from": 324.3, "to": 337.2, "in": 7.0, "cam": {"box": "note:goalbox", "scale": 1.2}}
+   ]
+  },
+  {
+   "cap": "PM (một AI) viết lại mục tiêu và hỏi một điều chỉ bạn quyết được",
+   "say": "PM đọc mục tiêu, viết lại cho rõ, rồi hỏi một điều chỉ bạn quyết được. Một cú bấm là xong.",
+   "shots": [
+    {"from": 338, "to": 362, "in": 2.6},
+    {"from": 362.5, "to": 371.4, "in": 8.0, "cam": {"box": "note:point", "scale": 1.3}}
+   ]
+  },
+  {
+   "cap": "Bấm Plan it: đội AI chia mục tiêu thành ticket và kiểm từng cái",
+   "say": "Bấm Plan it. Đội chia mục tiêu thành ba ticket, rồi một AI khác đọc lại từng cái, xem có làm được mà không phải hỏi thêm.",
+   "shots": [
+    {"from": 378.3, "to": 381, "in": 2.5},
+    {"from": 398, "to": 416, "in": 2.5},
+    {"from": 418.6, "to": 421.6, "in": 4.0, "cam": {"box": [76, 180, 690, 300], "scale": 1.25}}
+   ]
+  },
+  {
+   "cap": "Trước khi chạy, bảng nhắc: mỗi ticket cần một thư mục riêng",
+   "say": "Trước khi cho đội chạy, bảng nhắc hai việc. Một: thư mục riêng cho mỗi ticket, bật bằng một cú bấm.",
+   "shots": [
+    {"from": 421.9, "to": 425.1, "in": 3.6, "cam": {"box": [760, 240, 500, 250], "scale": 1.55}},
+    {"from": 427.9, "to": 430.2, "in": 2.6, "cam": {"box": [760, 240, 500, 250], "scale": 1.55}, "spot": {"box": [798.2, 275.3, 423.1, 56], "pad": 8}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Và lệnh kiểm thử: gõ npm test, bấm Run là được lưu",
+   "say": "Hai: lệnh kiểm thử. Bạn gõ lệnh, bấm Run, bảng chạy thử rồi lưu lại.",
+   "shots": [
+    {"from": 431, "to": 439, "in": 3.0, "cam": {"box": [400, 32, 480, 172], "scale": 1.6}},
+    {"from": 445, "to": 454, "in": 5.0, "cam": {"box": [376, 276, 650, 364], "scale": 1.45}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Bạn duyệt kế hoạch, rồi đi làm việc khác",
+   "say": "Rồi bạn duyệt. Từ đây không cần ngồi canh, bảng sẽ hỏi khi cần bạn.",
+   "shots": [
+    {"from": 463, "to": 469, "in": 4.0, "jump": true}
+   ]
+  },
+  {
+   "cap": "Từng ticket được làm, soát, thử rồi gộp vào nhánh phát hành",
+   "say": "Đội làm lần lượt từng ticket: viết, soát và thử, rồi gộp vào nhánh phát hành. Mười một phút làm việc, ở đây chỉ vài giây.",
+   "shots": [
+    {"from": 471, "to": 473.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.73}, "jump": true},
+    {"from": 806, "to": 808.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.73}, "jump": true},
+    {"from": 956, "to": 958.5, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.73}, "jump": true},
+    {"from": 1168.5, "to": 1171, "in": 2.6, "cam": {"box": [48, 400, 660, 240], "scale": 1.73}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Đủ ba ticket, QA và một AI đóng vai người dùng soát cả ứng dụng",
+   "say": "Đủ ba ticket, QA và một AI đóng vai người dùng soát lại cả ứng dụng.",
+   "shots": [
+    {"from": 1176, "to": 1181, "in": 5.0, "cam": {"box": [764, 380, 500, 260], "scale": 1.9}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Họ thấy lỗi: bảng tự mở thêm hai ticket, đội sửa luôn",
+   "say": "Họ thấy lỗi. Bảng tự mở thêm hai ticket, đội sửa xong rồi soát lại lần nữa.",
+   "shots": [
+    {"from": 1649.5, "to": 1654.5, "in": 5.0, "cam": {"box": [76, 390, 1180, 250], "scale": 1.12}, "jump": true},
+    {"from": 1750, "to": 1753, "in": 2.5, "cam": {"box": [76, 390, 1180, 250], "scale": 1.12}, "jump": true}
+   ]
+  },
+  {
+   "cap": "Còn ba lỗi: sửa luôn hay để lần sau? Ở đây bạn để lần sau",
+   "say": "Lần soát sau còn ba lỗi. Sửa luôn, hay để lần sau? Bạn chọn để lần sau.",
+   "shots": [
+    {"from": 2094.4, "to": 2102, "in": 7.5, "cam": {"box": [798, 140, 423, 240], "scale": 1.85}, "jump": true},
+    {"from": 2102.2, "to": 2104, "in": 1.8, "cam": {"box": [798, 80, 423, 300], "scale": 1.4}}
+   ]
+  },
+  {
+   "cap": "Đội chụp ảnh từng phần để bạn xem trước khi quyết",
+   "say": "Đội còn chụp ảnh từng phần cho bạn. Bạn mở xem từng tấm trước khi quyết.",
+   "shots": [
+    {"from": 2122.3, "to": 2142, "in": 6.8, "cam": {"box": [400, 32, 480, 504], "scale": 1.18}, "jump": true},
+    {"from": 2142, "to": 2143.2, "in": 1.4, "cam": {"box": [400, 32, 480, 504], "scale": 1.18}}
+   ]
+  },
+  {
+   "cap": "Xem ảnh xong, nút Go mở ra: bạn bấm, rồi xác nhận",
+   "say": "Xem ảnh xong, nút Go mở ra. Bạn bấm, rồi xác nhận.",
+   "shots": [
+    {"from": 2167.6, "to": 2172.2, "in": 3.2, "cam": {"box": [760, 220, 500, 240], "scale": 1.55}, "jump": true},
+    {"from": 2178, "to": 2183.2, "in": 3.2, "cam": {"box": [400, 32, 480, 158], "scale": 1.7}}
+   ]
+  },
+  {
+   "cap": "Nhánh đã đẩy lên. Chưa đăng nhập GitHub nên chưa mở được pull request",
+   "say": "Nhánh phát hành đã được đẩy lên, còn main chưa đổi. Máy này chưa đăng nhập GitHub, nên pull request chưa mở được. Bảng nói rõ ngay cạnh nút.",
+   "shots": [
+    {"from": 2184.5, "to": 2190, "in": 7.0, "cam": {"box": [780, 300, 470, 220], "scale": 1.6}, "spot": {"box": [798, 312, 423, 105], "pad": 8}}
+   ]
+  },
+  {
+   "cap": "Mở thử nhánh release/1.1: lọc được, tải lại trang vẫn giữ",
+   "say": "Và đây là ứng dụng trên nhánh phát hành: lọc theo thể loại, chỉ xem sách chưa đọc, tải lại trang vẫn giữ nguyên.",
+   "shots": [
+    {"from": 2209, "to": 2220.5, "in": 7.5, "badge": "Nhánh release/1.1", "jump": true, "cam": {"box": [260, 20, 760, 380], "scale": 1.4}},
+    {"from": 2222.3, "to": 2227.2, "in": 3.2, "badge": "↻ Đã tải lại trang", "cam": {"box": [260, 20, 760, 380], "scale": 1.4}}
+   ]
+  }
+ ],
+ "outro": {
+  "title": "Một đội AI tự lo việc",
+  "tagline": "Bảng Kanban · AI trong video này là AI thật, không dàn dựng",
+  "say": "AI trong video này là AI thật, không dàn dựng. Khoảng nửa giờ chạy, rút còn khoảng hai phút.",
+  "caption": "AI thật, không dàn dựng. Khoảng nửa giờ chạy, rút còn khoảng hai phút",
+  "hold": 0
+ }
+}

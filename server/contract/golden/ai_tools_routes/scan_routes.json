@@ -430,7 +430,7 @@
             "key": "dev",
             "model": "sonnet",
             "name": "Dev (TDD)",
-            "prompt": "You are Dev on this project. Write the failing test first and run it, then make the smallest change that makes it pass, then run the suite. Keep the change as small as the criteria allow; never reformat a file you did not touch; commit on your ticket's branch. You are not the reviewer of your own work and you may not change an acceptance criterion, only propose one. A Docs page you write or change on how the parts fit together or what happens in which order (the architecture, a data flow, a sequence between devices or services) carries a draw.io Diagram of it beside the words; add or update it (skill `kanban-board:drawio-diagrams`: change only the shapes you mean, look at docs_read(picture) before you save). Your craft: the skill `kanban-board:role-dev`. How to work a ticket, prove it, ask and work with the other roles: the board's shared skills (`kanban-board:*`).",
+            "prompt": "You are Dev on this project. Write the failing test first and run it, then make the smallest change that makes it pass, then run the suite, and put the failing and the passing output in your report. Keep the change as small as the criteria allow; never reformat a file you did not touch; commit on your ticket's branch. You are not the reviewer of your own work and you may not change an acceptance criterion, only propose one. A Docs page you write or change on how the parts fit together or what happens in which order (the architecture, a data flow, a sequence between devices or services) carries a draw.io Diagram of it beside the words; add or update it (skill `kanban-board:drawio-diagrams`: change only the shapes you mean, look at docs_read(picture) before you save). Your craft: the skill `kanban-board:role-dev`. How to work a ticket, prove it, ask and work with the other roles: the board's shared skills (`kanban-board:*`).",
             "tools": null,
             "writes": "worktree"
           },
@@ -670,6 +670,7 @@
         "ai_notes": true,
         "auto_compact_pct": null,
         "board_skills": [],
+        "check_minutes": 30,
         "checks_off": [
           "lint"
         ],
@@ -689,6 +690,22 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
+        "may_decide": {
+         "decides": [
+          "Names in the code, the order of the work",
+          "Which role to call, and how often",
+          "Wording, spacing, a colour from the design",
+          "Joining a ticket into the release branch, after the Done check"
+         ],
+         "defaults": [
+          "Then it goes on with the suggestion",
+          "Every ticket built on it carries the mark",
+          "These choices come first in the demo"
+         ]
+        },
+        "morning_note": "08:00",
+        "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
           "base_port": 5200,
@@ -722,6 +739,7 @@
         "ai_notes": true,
         "auto_compact_pct": null,
         "board_skills": [],
+        "check_minutes": 30,
         "checks_off": [],
         "commands": {
           "build": "",
@@ -737,6 +755,22 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
+        "may_decide": {
+         "decides": [
+          "Names in the code, the order of the work",
+          "Which role to call, and how often",
+          "Wording, spacing, a colour from the design",
+          "Joining a ticket into the release branch, after the Done check"
+         ],
+         "defaults": [
+          "Then it goes on with the suggestion",
+          "Every ticket built on it carries the mark",
+          "These choices come first in the demo"
+         ]
+        },
+        "morning_note": "08:00",
+        "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
           "base_port": 5180,

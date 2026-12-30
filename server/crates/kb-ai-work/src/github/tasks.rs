@@ -197,7 +197,7 @@ pub async fn act(project_id: &str, changes: &[Value]) -> Result<(), Error> {
         let ticket_id = change.get("ticket_id").and_then(Value::as_str).unwrap_or("");
         let tries = {
             let session = kb_db::session();
-            let since = time::iso(&(chrono::Utc::now() - chrono::Duration::days(1)));
+            let since = time::iso(&(kb_base::time::now() - chrono::Duration::days(1)));
             ai_run::Entity::find()
                 .filter(ai_run::Column::TicketId.eq(ticket_id))
                 .filter(ai_run::Column::Trigger.is_in(["ci_red", "review_comments"]))
@@ -208,6 +208,14 @@ pub async fn act(project_id: &str, changes: &[Value]) -> Result<(), Error> {
         };
         if tries >= AUTO_PER_DAY {
             // the Dev went round this pull request enough today: the signal waits for a person
+            continue;
+        }
+        if kb_board::tickets::releases::no_handover(&kb_db::session(), ticket_id).await?.is_some() {
+            // its code goes on with a release: a pull request it had before starts nothing
+            continue;
+        }
+        if crate::releases::keeps_from_pushing(ticket_id).await {
+            // the run would push another ticket's code
             continue;
         }
         let kind = change.get("kind").and_then(Value::as_str).unwrap_or("");

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useStartAnyway } from '../release/useStartAnyway';
 import { aiApi, isActive, useAiMutation, useAiRun, useLoadSteps } from '../../../api/ai';
 import { extractError } from '../../../api/extractError';
 import type { AiRunFull, RunStep } from '../../../types/ai';
 import { useToast } from '../../Toast';
-import { QuestionCard } from '../QuestionCard';
+import { TicketQuestions, useTicketCards } from '../questions/TicketQuestions';
+import { WordsWait } from '../code/WordsWait';
 import { RunMessageBox, RunMessages, RunReportCard } from '../RunView';
 import { RunChip } from './RunHistoryTable';
 import { LineIcon } from '../../ui/LineIcon';
@@ -449,11 +451,17 @@ export function RunPanel({ runId }: { runId: string }) {
   const toast = useToast();
   const cancel = useAiMutation(() => aiApi.cancel(runId));
   const retry = useAiMutation(() => aiApi.retry(runId));
+  const restarter = useStartAnyway(
+    q.data?.ticketId ? { id: q.data.ticketId } : null,
+    () => retry.mutateAsync(undefined),
+    (problem) => toast.error("Couldn't start a new run", problem.text),
+  );
   // `opened` is what a click changed; every other row follows `allOpen` ("Expand all")
   const [opened, setOpened] = useState<Record<number, boolean>>({});
   const [allOpen, setAllOpen] = useState(false);
   const live = !!run && isActive(run.state);
   const now = useNow(1000, run?.state === 'running');
+  const { waiting } = useTicketCards(run?.projectId, run?.ticketId, runId);
   if (q.isError) return <div className="ai-muted">The run could not be loaded.</div>;
   // a tall placeholder: a short one shrinks the page while another run loads and the browser scrolls it to the top
   if (!run)
@@ -706,7 +714,7 @@ export function RunPanel({ runId }: { runId: string }) {
           <span style={{ fontSize: '15px', color: '#1E2A22', fontWeight: 700 }}>
             {run.mode === 'ask' ? 'Answer' : 'Run'} #{run.number}
           </span>
-          <RunChip state={run.state} />
+          <RunChip state={run.state} waits={waiting} />
           <span style={{ flex: 1 }} />
           {live && (
             <button
@@ -726,9 +734,9 @@ export function RunPanel({ runId }: { runId: string }) {
             <button
               type="button"
               className="st-btn st-btn-sm"
-              disabled={retry.isPending}
+              disabled={restarter.busy}
               data-testid="run-retry"
-              onClick={() => void act(() => retry.mutateAsync(undefined), "Couldn't start a new run")}
+              onClick={() => void restarter.start()}
             >
               <Svg size={12} stroke="currentColor">
                 <path d="M20 11A8 8 0 1 0 18.3 16.2" />
@@ -737,6 +745,7 @@ export function RunPanel({ runId }: { runId: string }) {
               {run.state === 'failed' || run.state === 'timed_out' ? 'Retry' : 'Run again'}
             </button>
           )}
+          {restarter.window}
         </div>
         {started ? (
           <div
@@ -820,7 +829,10 @@ export function RunPanel({ runId }: { runId: string }) {
             {run.endedReason}
           </Notice>
         )}
-        {run.state === 'needs_input' && run.question && !run.answer && <QuestionCard run={{ ...run }} />}
+        {run.state === 'needs_input' && run.question && !run.answer && (
+          <WordsWait ticketId={run.ticketId} runId={run.id} />
+        )}
+        <TicketQuestions projectId={run.projectId} ticketId={run.ticketId} runId={run.id} />
         <RunReportCard run={run} />
         {!plainHint && (
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>

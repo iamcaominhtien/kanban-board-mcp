@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset};
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::{ai_run, ai_run_agent, ai_run_message, ai_team, ticket};
@@ -141,7 +141,7 @@ impl Default for FlowOpts {
 /// The nodes and edges of the Map for a range and a scope (the whole project, one team, or one ticket with its
 /// sub-tickets). `range_key` `all` is the whole life of the scope.
 pub async fn flow_map(session: &Session, project_id: &str, opts: &FlowOpts) -> Result<Value, DbErr> {
-    flow_map_at(session, project_id, opts, Utc::now().fixed_offset()).await
+    flow_map_at(session, project_id, opts, kb_base::time::now().fixed_offset()).await
 }
 
 /// `flow_map` at the moment `now` (what `datetime.now(UTC)` gave).

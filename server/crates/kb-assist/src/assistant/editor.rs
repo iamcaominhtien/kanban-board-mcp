@@ -566,7 +566,7 @@ pub async fn accept(draft_id: &str, by: &str, items: Option<Vec<String>>) -> Res
                 for item in wanted {
                     let item = pytext::strip(&item).to_string();
                     if !item.is_empty()
-                        && tickets::add_acceptance_criterion(&session, ticket_id, &item).await?.is_some()
+                        && tickets::add_acceptance_criterion(&session, ticket_id, &item, None).await?.is_some()
                     {
                         created.push(item);
                     }

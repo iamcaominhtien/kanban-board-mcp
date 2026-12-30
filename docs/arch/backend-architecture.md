@@ -185,7 +185,7 @@ publishes an `invalidate`.
   run's token (`bridge`).
 - **The tool list.** What an agent reads about a tool (name, description, input and output schema, annotations) and the
   server's `instructions` are served from `contract/mcp-tools.json` and `mcp-tools-ideas.json`, which the crate embeds,
-  and not built from the code. `registry` pairs each name in the snapshot with a function in `tools/` (13 tools; the 5
+  and not built from the code. `registry` pairs each name in the snapshot with a function in `tools/` (14 tools; the 5
   Idea Space tools only when `KANBAN_MCP_IDEA_TOOLS` is on), and a test fails when the snapshot and the table disagree.
   Changing a tool's description is a change to the snapshot.
 - **A call.** `validation` checks the arguments against the tool's input schema and words a refusal as the SDK did; the

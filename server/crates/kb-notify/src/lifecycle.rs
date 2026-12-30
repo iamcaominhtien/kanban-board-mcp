@@ -35,9 +35,9 @@ const ON_PUBLISH_KEY: usize = 0x4e4f_5449;
 /// during quiet hours (it waits for them to end), not for a snoozed, closed, cleared or unreachable row, and never
 /// for an AI recipient. Returns how many reminders were sent.
 pub async fn remind_unanswered(now: Option<DateTime<Utc>>) -> Result<i64> {
-    let now = now.unwrap_or_else(utcnow);
     let mut sent = 0;
     let session = kb_db::session();
+    let now = now.unwrap_or_else(utcnow); // after the session, as in `daycard::prune`
     let rows = notification::Entity::find()
         .filter(notification::Column::Needs.eq(true))
         .filter(notification::Column::DoneAt.is_null())
@@ -106,8 +106,8 @@ pub async fn remind_unanswered(now: Option<DateTime<Utc>>) -> Result<i64> {
 /// the panel, the count, a toast and the desktop notifier all see it come back (design C, "brings it back in 1
 /// hour"). Returns the newest event id, or `None` when nothing woke.
 pub async fn wake_snoozed(now: Option<DateTime<Utc>>) -> Result<Option<i32>> {
-    let now = now.unwrap_or_else(utcnow);
     let session = kb_db::session();
+    let now = now.unwrap_or_else(utcnow); // after the session, as in `daycard::prune`
     let rows = notification::Entity::find()
         .filter(notification::Column::SnoozedUntil.is_not_null())
         .filter(notification::Column::SnoozedUntil.lte(iso(&now)))
@@ -180,12 +180,15 @@ struct Schedule {
 }
 
 fn due(last: Option<Instant>, now: Instant, every_s: f64) -> bool {
-    last.is_none_or(|l| now.duration_since(l).as_secs_f64() >= every_s)
+    let every = kb_base::time::nap(Duration::from_secs_f64(every_s));
+    last.is_none_or(|l| now.duration_since(l) >= every)
 }
 
 async fn round(state: &mut Schedule, dirty: &Event) -> Result<()> {
     // many changes at once are one check: wait for a change, but look at the clock every second
-    let _ = tokio::time::timeout(Duration::from_secs(1), dirty.wait()).await;
+    // with the pause below, a round a second while a test clock is set
+    let wait = if kb_base::time::clock_is_set() { 750 } else { 1000 };
+    let _ = tokio::time::timeout(Duration::from_millis(wait), dirty.wait()).await;
     let t = Instant::now();
     let mut pause = 0.25; // many changes at once are one check
     if dirty.is_set() || due(state.last_full, t, RECONCILE_EVERY_S) {
@@ -206,6 +209,9 @@ async fn round(state: &mut Schedule, dirty: &Event) -> Result<()> {
         state.last_hour = Some(t);
         write_day_cards(None, None).await?;
         prune(None).await?;
+    }
+    if kb_base::time::clock_is_set() {
+        pause = f64::min(pause, 0.25);
     }
     tokio::time::sleep(Duration::from_secs_f64(pause)).await;
     Ok(())

@@ -13,6 +13,7 @@ use kb_ai_run::{compact, health as svc_health, resources as svc_resources, runs 
 use kb_ai_run::{teams as svc_teams, touches as svc_touches};
 use kb_ai_work::activity as svc_activity_roles;
 use kb_ai_work::flow::{self as svc_flow, FlowOpts};
+use kb_ai_work::releases::AI_PAUSED;
 use kb_ai_work::timeline::{self as svc_timeline, TimelineOpts};
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson, pytext, time as kbtime};
@@ -446,6 +447,16 @@ async fn patch_ai_settings(
     if !matches!(text_in(&data, "lessons_mode"), None | Some("auto" | "review")) {
         return Err(ApiError::unprocessable("Lessons are kept auto or after review."));
     }
+    let ops = data.get("ops").and_then(Value::as_object);
+    // the values of `ai/alone`, and what decides whether a ticket's checks pass, so that it joins a release by itself
+    const DECIDES_A_JOIN: [&str; 4] = ["commands", "checks_off", "worktrees", "env_path"];
+    let theirs = super::ai_alone::PROJECT_VALUES.iter().chain(&DECIDES_A_JOIN);
+    if ops.is_some_and(|ops| theirs.into_iter().any(|key| ops.contains_key(*key))) {
+        super::ai_alone::may_change(&session, &project_id).await?;
+    }
+    if let Some(why) = ops.and_then(svc_ops::refused) {
+        return Err(ApiError::unprocessable(why));
+    }
     for (key, value) in &data {
         if key == "deny_list" || key == "ops" {
             continue;
@@ -506,7 +517,7 @@ async fn post_pause_all(Path(project_id): Path<String>, Body(body): Body<PauseAl
     if body.cancel_running {
         for r in active_runs(&session, None, None).await? {
             if r.project_id == project_id && matches!(r.state.as_str(), "starting" | "running" | "queued") {
-                match svc_runs::cancel(&r.id, &by(), Some(&reason), None, false).await {
+                match svc_runs::cancel(&r.id, &by(), Some(&reason), Some(AI_PAUSED), false).await {
                     Ok(_) => {}
                     Err(err) if err.is_run_error() => {}
                     Err(err) => return Err(run_value(err, 500)),
@@ -867,7 +878,8 @@ async fn post_compact(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<Strin
 /// Answer the lead's question; the run resumes its conversation.
 async fn post_answer(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
-    run_of(&session, &run_id).await?;
+    let run = run_of(&session, &run_id).await?;
+    super::ai_questions::may_answer_in(&session, &run.project_id).await?;
     let run = svc_runs::answer(&run_id, &by(), &body.text).await.map_err(|e| run_value(e, 409))?;
     invalidate().await;
     run_dict(run)
@@ -876,7 +888,11 @@ async fn post_answer(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> 
 /// Tell the run something: live when its lead runs, else its next turn.
 async fn post_message(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
-    run_of(&session, &run_id).await?;
+    let run = run_of(&session, &run_id).await?;
+    // to a run that waits, the message is the answer
+    if run.state == "needs_input" {
+        super::ai_questions::may_answer_in(&session, &run.project_id).await?;
+    }
     let out = svc_runs::send_message(&run_id, &body.text, &by(), None, true).await.map_err(|e| run_value(e, 422))?;
     Ok(Json(out))
 }

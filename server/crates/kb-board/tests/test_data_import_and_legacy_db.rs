@@ -395,3 +395,86 @@ async fn the_other_servers_export_can_be_imported() {
         assert_eq!(files_in(&s.uploads_dir()), vec!["peer.png"]);
     }
 }
+
+/// A backup brings another board's rows, its schedules too: a clock that a test moved for its own data is refused from
+/// the import on.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn an_import_ends_the_moved_clock() {
+    if !skip_unless_available("an_import_ends_the_moved_clock") {
+        return;
+    }
+    let s = Server::start_with(testkit::Options { clock: true, ..Default::default() }).await;
+    let c = s.client();
+    // the day a ticket made now is stamped with, in a new project
+    let made = async |key: &str| {
+        let pid = id(&project(&c, key, key).await);
+        let ticket = c.post(&format!("/projects/{pid}/tickets"), json!({"title": "t"})).await.json();
+        ticket["created_at"].as_str().unwrap()[..10].to_string()
+    };
+    let today = || chrono::Utc::now().format("%Y-%m-%d").to_string();
+    project(&c, "Backed up", "BAK").await;
+    let backup = c.get("/data/export").await;
+    s.clock().forward(48);
+    assert_ne!(made("MOV").await, today());
+    let r = import(&c, "kanban-export.zip", backup.body.to_vec()).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(made("REA").await, today(), "{}", s.output());
+}
+
+/// A backup taken while a release ran must not start anything by being restored.
+#[tokio::test]
+async fn an_imported_backup_has_nothing_under_way() {
+    if !skip_unless_available("an_imported_backup_has_nothing_under_way") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let pid = id(&project(&c, "Bakery", "BAK").await);
+    let made = c.post("/releases", json!({"project_id": pid, "title": "Orders", "version": "1.0"})).await;
+    made.assert_status(201);
+    let key = made.json()["key"].as_str().unwrap().to_string();
+    let second = c.post("/releases", json!({"project_id": pid, "title": "Bills", "version": "1.1"})).await;
+    second.assert_status(201);
+    let ready = second.json()["key"].as_str().unwrap().to_string();
+
+    let exported = async || {
+        let answer = c.get("/data/export").await;
+        answer.assert_status(200);
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("kanban.db");
+        let bytes = unzip(&answer.body).into_iter().find(|(name, _)| name == "kanban.db").unwrap().1;
+        std::fs::write(&db, bytes).unwrap();
+        (dir, db)
+    };
+    let open = async |db: &Path| SqliteConnectOptions::new().filename(db).disable_statement_logging().connect().await;
+    let (dir, db) = exported().await;
+    let mut conn = open(&db).await.unwrap();
+    for sql in [
+        format!("UPDATE \"release\" SET state = 'running' WHERE ticket_id = '{key}'"),
+        // a ready release tries the app by itself (an AI run), so it rests too
+        format!("UPDATE \"release\" SET state = 'ready' WHERE ticket_id = '{ready}'"),
+        format!(
+            "INSERT INTO ai_question (id, project_id, asker, level, text, options, reversible, state, asked_at, \
+             default_at) VALUES ('q1', '{pid}', '{{}}', 'stops', 'Which?', '[]', 1, 'open', \
+             '2026-01-01T10:00:00+00:00', '2026-01-01T10:10:00+00:00')"
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut conn).await.unwrap();
+    }
+    conn.close().await.unwrap();
+    let zip = zip_of(&[("kanban.db", &std::fs::read(&db).unwrap())]);
+    drop(dir);
+
+    import(&c, "backup.zip", zip).await.assert_status(200);
+    let releases = c.get(&format!("/releases?project_id={pid}")).await.json();
+    for release in releases.as_array().unwrap() {
+        assert_eq!(release["state"], "paused", "{releases:#}");
+    }
+    let (_dir, db) = exported().await;
+    let mut conn = open(&db).await.unwrap();
+    let row = sqlx::query("SELECT default_at > '2026-02-01' AS later FROM ai_question WHERE id = 'q1'");
+    let later: bool = row.fetch_one(&mut conn).await.unwrap().get("later");
+    assert!(later, "the suggestion waits, so the owner sees the question first");
+    conn.close().await.unwrap();
+}

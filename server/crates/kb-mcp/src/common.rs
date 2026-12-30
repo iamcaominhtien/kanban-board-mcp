@@ -19,7 +19,7 @@ use kb_board::schemas::TicketRead;
 use kb_board::tickets as svc_tickets;
 use kb_db::Session;
 use kb_db::entities::{ai_team, ai_worktree, ticket};
-use kb_db::sea_orm::{DbErr, EntityTrait};
+use kb_db::sea_orm::{DbErr, EntityName, EntityTrait};
 use serde_json::{Map, Value, json};
 
 use crate::hooks::{self, GuardedCall, RunContext};
@@ -71,6 +71,7 @@ impl From<svc_tickets::Error> for ToolError {
     fn from(err: svc_tickets::Error) -> Self {
         match err {
             svc_tickets::Error::Value(message) => ToolError::Value(message),
+            svc_tickets::Error::Conflict(message) | svc_tickets::Error::Forbidden(message) => ToolError::Value(message),
             svc_tickets::Error::NoResult(message) | svc_tickets::Error::Other(message) => ToolError::Other(message),
             svc_tickets::Error::Db(err) => err.into(),
         }
@@ -560,8 +561,11 @@ where
     ctx::reset(seen);
     ctx::reset(token);
     let result = result?;
+    let written = written.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if written.contains(ticket::Entity.table_name()) {
+        crate::outside::wrote_ticket(&result).await;
+    }
     if !result.is_null() {
-        let written = written.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let topics = if written.is_empty() { None } else { topics_for(written.iter().map(String::as_str)) };
         match topics {
             None => events::publish(events::INVALIDATE, &[]).await,

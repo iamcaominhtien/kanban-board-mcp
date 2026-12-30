@@ -35,6 +35,7 @@ use super::{
     DEFAULT_NEGOTIATED_VERSION, INVALID_PARAMS, INVALID_REQUEST, PARSE_ERROR, SUPPORTED_PROTOCOL_VERSIONS, json_errors,
 };
 use crate::common::RequestAuthorization;
+use crate::outside::{CLIENT_HEADER, ClientIdentity, NAME_HEADER};
 use crate::pydantic::format_errors;
 
 const CONTENT_TYPE_JSON: &str = "application/json";
@@ -88,6 +89,15 @@ fn error_response(status: StatusCode, message: &str, code: i64, allow: Option<&'
 /// A header as Starlette reads it: the first one of that name, its bytes as latin-1.
 fn header_text(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(name).map(|value| value.as_bytes().iter().map(|b| *b as char).collect())
+}
+
+/// A header a client wrote in its own words (a name in any language): UTF-8 when it is that, else latin-1.
+fn client_header(headers: &HeaderMap, name: &str) -> Option<String> {
+    let value = headers.get(name)?;
+    Some(
+        std::str::from_utf8(value.as_bytes())
+            .map_or_else(|_| header_text(headers, name).unwrap_or_default(), str::to_string),
+    )
 }
 
 /// `TransportSecurityMiddleware.validate_request` with the settings FastMCP gives a server on `127.0.0.1`.
@@ -153,7 +163,7 @@ fn message_event(message: &Value) -> Bytes {
 
 /// The keep-alive comment `sse_starlette` sends every 15 seconds while a stream is open.
 fn ping_event() -> Bytes {
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.6f+00:00"); // real time: a keep-alive, as a log line
     Bytes::from(format!(": ping - {now}\r\n\r\n"))
 }
 
@@ -262,8 +272,11 @@ async fn post(headers: HeaderMap, request: Request) -> Response {
     // task of its own with the request's context (the actor the app set) plus its `Authorization` header, which is
     // how a board-started run says who it is.
     let authorization = RequestAuthorization(header_text(&headers, "authorization"));
+    let client =
+        ClientIdentity { id: client_header(&headers, CLIENT_HEADER), name: client_header(&headers, NAME_HEADER) };
     let work = ctx::spawn(async move {
         let _authorization = ctx::set(authorization);
+        let _client = ctx::set(client);
         super::handle_request(&id, &method, params.as_ref()).await
     });
     let events = stream::unfold(Some(AbortOnDrop(work)), |state| async {

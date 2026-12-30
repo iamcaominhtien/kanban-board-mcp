@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiRunFull } from '../../types/ai';
+import type { Question } from '../../types/questions';
 import { ToastProvider } from '../Toast';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
@@ -10,6 +11,7 @@ vi.mock('../../api/client', () => ({ client: http }));
 
 import { RunView } from './RunView';
 import { AiBoardContext } from './aiUi';
+import { option, question } from './questions/fixtures';
 
 const run = (over: Partial<AiRunFull> = {}): AiRunFull =>
   ({
@@ -45,11 +47,13 @@ const run = (over: Partial<AiRunFull> = {}): AiRunFull =>
     ...over,
   }) as unknown as AiRunFull;
 
-function setup(current: AiRunFull, older: AiRunFull[] = []) {
+function setup(current: AiRunFull, older: AiRunFull[] = [], questions: Question[] = [], folder: unknown = {}) {
   http.get.mockImplementation((url: string) => {
+    if (url === '/tickets/KAN-1/checks/folder') return Promise.resolve({ data: folder });
     if (url === '/tickets/KAN-1/ai/runs') return Promise.resolve({ data: [current, ...older] });
     if (url === `/ai/runs/${current.id}`) return Promise.resolve({ data: current });
     if (url.endsWith('/messages')) return Promise.resolve({ data: [] });
+    if (url === '/projects/p1/questions') return Promise.resolve({ data: questions });
     return Promise.resolve({ data: [] });
   });
   http.post.mockResolvedValue({ data: {} });
@@ -94,6 +98,19 @@ describe('the run on a ticket', () => {
     await waitFor(() => expect(http.post).toHaveBeenCalledWith('/ai/runs/r2/message', { text: 'use the new API' }));
   });
 
+  it('says above the question that words sent to the run wait for the checks, only while they do', async () => {
+    const asks = run({ state: 'needs_input', live: false, question: { text: 'Which port?', options: [] } as never });
+    setup(asks, [], [], { wordsWait: ['r2'] });
+    expect((await screen.findByTestId('words-wait')).textContent).toBe(
+      'Words sent to this run wait until the checks in this folder have ended. There is no need to send them again.',
+    );
+    cleanup();
+    setup(asks, [], [], { wordsWait: ['r1'] });
+    await screen.findByTestId('run-view');
+    await waitFor(() => expect(http.get).toHaveBeenCalledWith('/tickets/KAN-1/checks/folder'));
+    expect(screen.queryByTestId('words-wait')).toBeNull();
+  });
+
   it('has no message box once the run ended, and offers Run again', async () => {
     setup(run({ state: 'finished', endedAt: '2026-11-05T10:30:00Z', live: false }));
     await screen.findByTestId('run-view');
@@ -115,11 +132,29 @@ describe('the run on a ticket', () => {
         live: false,
         question: { text: 'Which database?', options: ['Postgres', 'SQLite'], to: 'An' },
       }),
+      [],
+      [
+        question({
+          ticketId: 'KAN-1',
+          runId: 'r2',
+          text: 'Which database?',
+          options: [option('pg', 'Postgres'), option('lite', 'SQLite')],
+        }),
+      ],
     );
     expect(await screen.findByText('Which database?')).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('question-option')[1]);
-    fireEvent.click(screen.getByTestId('ai-answer-send'));
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/ai/runs/r2/answer', { text: 'SQLite' }));
+    expect(screen.getByText('Waits for your answer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'SQLite' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'lite' }));
+  });
+
+  it('says how many answers it waits for, and nothing of the kind while it only needs input', async () => {
+    const asked = (id: string) => question({ id, ticketId: 'KAN-1', runId: 'r2', text: `${id}?` });
+    setup(run({ state: 'needs_input', live: false }), [], [asked('q1'), asked('q2')]);
+    expect(await screen.findByText('Waits for 2 answers')).toBeTruthy();
+    cleanup();
+    setup(run({ state: 'needs_input', live: false }), [], []);
+    expect(await screen.findByText('Needs input')).toBeTruthy();
   });
 
   it('shows the report: summary, branch, pull request and what is still open', async () => {

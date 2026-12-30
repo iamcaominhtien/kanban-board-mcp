@@ -346,7 +346,7 @@ pub async fn tick_project(project_id: &str) -> Result<Vec<Value>, Error> {
             let last = kb_ai::store::parse_iso(Some(checked)).ok_or_else(|| {
                 Error::Other(format!("Invalid isoformat string: {}", pyjson::py_repr(&json!(checked))))
             })?;
-            if chrono::Utc::now() - last.with_timezone(&chrono::Utc) < every {
+            if kb_base::time::now() - last.with_timezone(&chrono::Utc) < every {
                 continue;
             }
         }
@@ -516,7 +516,7 @@ async fn poll_loop(every: Duration) {
         if let Err(err) = round().await {
             tracing::error!("GitHub poll failed: {err}");
         }
-        tokio::time::sleep(every).await;
+        tokio::time::sleep(kb_base::time::nap(every)).await;
     }
 }
 

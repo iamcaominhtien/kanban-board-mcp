@@ -6,6 +6,10 @@ import type { CSSProperties, ReactNode } from 'react';
  * Decorative by default (aria-hidden); give an icon-only button its own aria-label.
  */
 const PATHS = {
+  /** An AI from outside: a program in a terminal */
+  terminal: <path d="M5 7l5 5-5 5M12 17h7" />,
+  /** The AI mark on an avatar */
+  asterisk: <path d="M12 4v16M5 8l14 8M19 8L5 16" />,
   /** ✦ AI, Ask AI, AI features */
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   /** ✕ × close, dismiss, remove */
@@ -82,6 +86,8 @@ const PATHS = {
       <path d="M6 8.5v7M18 11.5c0 4-6 3-12 4.5" />
     </>
   ),
+  /** a release */
+  flag: <path d="M6 21V4M6 4.5h11l-2.5 4L17 12.5H6" />,
   /** ✋ a person stepped in, hand over */
   hand: (
     <path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10V5.5a1.5 1.5 0 0 1 3 0V13c0 4-2.5 7-6.5 7-3 0-4.5-1.5-6-4l-1.6-2.7a1.5 1.5 0 0 1 2.6-1.5L8 13" />

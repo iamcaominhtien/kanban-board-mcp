@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 kb-base = { workspace = true }
+kb-board = { workspace = true }
 kb-db = { workspace = true }
 kb-ai = { workspace = true }
 kb-ai-know = { workspace = true }

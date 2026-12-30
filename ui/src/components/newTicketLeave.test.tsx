@@ -48,6 +48,15 @@ describe('leaving the New Ticket form', () => {
     expect((form.title as HTMLInputElement).value).toBe('Fix login');
   });
 
+  it('closes on Escape from a tick box, which is no field', async () => {
+    const form = open();
+    const box = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox' }));
+    box.focus();
+    form.escape(box);
+    expect(await form.closed()).toBe(true);
+    box.remove();
+  });
+
   it('creates nothing when Keep writing is clicked', () => {
     const form = open();
     fireEvent.change(form.title, { target: { value: 'Fix login' } });

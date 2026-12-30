@@ -92,6 +92,23 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* The number of runs sits on the corner of "Pause all AI" and takes no room: it comes and goes with every run, and in
+   the row it would wrap the top bar of a narrow window and push the page down under the pointer. */
+.ai-pause-all {
+  position: relative;
+}
+.ai-pause-count {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid #fff;
+  background: #fbeeea;
+  color: #8a2c1a;
+  font-size: 10px;
+  pointer-events: none;
+}
 .ai-btn {
   display: inline-flex;
   align-items: center;

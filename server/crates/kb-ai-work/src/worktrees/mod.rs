@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
+use kb_base::ctx::BoxFuture;
 use kb_base::{pypath, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{ai_worktree, ticket};
@@ -32,11 +33,18 @@ use unicode_normalization::UnicodeNormalization;
 use crate::proc::{self, Captured, ProcError, Spec};
 
 mod handover;
+mod leftovers;
 mod outputs;
 
 pub use handover::{
-    Handover, after_run, clear_deferred, guess_route, merge, on_review, on_status, route_for, set_handover, tidy_later,
+    Handover, after_run, clear_deferred, guess_route, merge, not_handed_over, on_review, on_status, route_for,
+    set_handover, tidy_later,
 };
+pub(crate) use handover::{last_run, review_pushes};
+pub(crate) use leftovers::{
+    BOARD_NOTE, Fine, clear, held_in, in_commits, in_history, looked_at, not_committed, not_said_fine, to_decide,
+};
+pub(crate) use outputs::{Asked, RUN_ENDED, commit_leftovers, note_board_commit, set_aside};
 pub use outputs::{
     MoveOutcome, commit_now, is_output, log_tidy, move_outputs, note_for, note_text, outputs_in, tidy_after_run,
 };
@@ -285,10 +293,124 @@ fn setting_text(cfg: &Map<String, Value>, key: &str) -> Option<String> {
 /// or the folder is not a git repository (the run then uses the shared folder, as before).
 ///
 /// Errors: `Error::Worktree` / `Error::NeedsYou`: it could not be made or prepared (a board fault).
-pub async fn ensure(
+///
+/// A ticket of an approved release starts from the branch of that release, and the release ticket has the folder of the
+/// release (issue #494). A release that was not approved has none: a run on it only reads.
+pub fn ensure<'a>(
+    session: &'a Session,
+    ticket: &'a ticket::Model,
+    fallback_folder: Option<&'a str>,
+) -> BoxFuture<'a, Result<Option<ai_worktree::Model>, Error>> {
+    Box::pin(ensure_inner(session, ticket, fallback_folder))
+}
+
+async fn ensure_inner(
     session: &Session,
     ticket: &ticket::Model,
     fallback_folder: Option<&str>,
+) -> Result<Option<ai_worktree::Model>, Error> {
+    let start = crate::releases::start_of(session, ticket).await?;
+    if matches!(start, Start::Planning) {
+        return Ok(None);
+    }
+    make(session, ticket, fallback_folder, &start, Prepare::Now).await
+}
+
+/// Where the folder of a ticket starts from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// A branch of its own from the project's base branch, as every ticket without a release.
+    Own,
+    /// A release that was not approved yet: no folder.
+    Planning,
+    /// A branch of its own from the branch of its release.
+    InRelease {
+        /// The repository of the release.
+        repo: String,
+        /// The branch of the release.
+        branch: String,
+    },
+    /// The folder of a release itself.
+    Release {
+        /// The repository.
+        repo: String,
+        /// The version, which names the folder.
+        version: String,
+        /// The branch of the release.
+        branch: String,
+        /// The branch it starts from.
+        base: String,
+    },
+}
+
+/// When the project's prepare command runs in a new folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Prepare {
+    /// At once.
+    Now,
+    /// Before the first run there.
+    Later,
+}
+
+/// The folder of a release: `<repo>.worktrees/release-<version>`.
+pub(crate) fn release_path(repo: &str, version: &str) -> String {
+    path_for(repo, &format!("release-{version}"))
+}
+
+/// The base branch the project's settings name for new work, if they do.
+pub(crate) fn base_setting(settings: &kb_db::entities::ai_project_settings::Model) -> Option<String> {
+    let all = kb_ai::ops::get(Some(settings));
+    all.get("worktrees").and_then(Value::as_object).and_then(|cfg| setting_text(cfg, "base_branch"))
+}
+
+/// The repository the project's settings name for the folders, if they do.
+pub(crate) fn repo_setting(settings: &kb_db::entities::ai_project_settings::Model) -> Option<String> {
+    let all = kb_ai::ops::get(Some(settings));
+    all.get("worktrees").and_then(Value::as_object).and_then(|cfg| setting_text(cfg, "repo"))
+}
+
+/// Makes the folder `path` for `branch`, which starts from `base` when it does not exist yet. Returns whether the folder
+/// was there already.
+async fn add_folder(repo: &str, start: &Start, path: &str, branch: &str, base: &str) -> Result<bool, Error> {
+    if let Some(parent) = Path::new(path).parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| Error::Other(e.to_string()))?;
+    }
+    let ref_name = format!("refs/heads/{branch}");
+    let exists = git_try(repo, &["rev-parse", "--verify", "--quiet", &ref_name]).await?.returncode == 0;
+    let reused = Path::new(path).is_dir() && Path::new(path).join(".git").exists();
+    if matches!(start, Start::Release { .. }) && !reused {
+        // git still lists the folder when somebody deleted it by hand
+        git_try(repo, &["worktree", "prune"]).await?;
+    }
+    if reused {
+        // left from an earlier session of the board: use it as it is
+    } else if exists {
+        git(repo, &["worktree", "add", path, branch]).await?;
+    } else if !matches!(start, Start::Own) {
+        git(repo, &["worktree", "add", "--no-track", "-b", branch, path, base]).await?;
+    } else {
+        git(repo, &["worktree", "add", "-b", branch, path, base]).await?;
+    }
+    Ok(reused)
+}
+
+/// The first port the project's settings give to its folders.
+fn first_port(cfg: &Map<String, Value>) -> Result<i32, Error> {
+    match cfg.get("base_port").filter(|v| kb_base::pyjson::truthy(v)) {
+        Some(v) => kb_ai::store::py_int(v)
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| Error::Other(format!("invalid literal for int(): {}", kb_base::pyjson::py_repr(v)))),
+        None => Ok(5180),
+    }
+}
+
+/// The folder of `ticket` that starts as `start` says, made when it does not exist yet.
+pub(crate) async fn make(
+    session: &Session,
+    ticket: &ticket::Model,
+    fallback_folder: Option<&str>,
+    start: &Start,
+    prepare_when: Prepare,
 ) -> Result<Option<ai_worktree::Model>, Error> {
     let settings = kb_ai::store::get_settings(session, &ticket.project_id).await?;
     let all = kb_ai::ops::get(Some(&settings));
@@ -296,14 +418,25 @@ pub async fn ensure(
     if !cfg.get("on").is_some_and(kb_base::pyjson::truthy) {
         return Ok(None);
     }
-    let wanted = setting_text(&cfg, "repo").or_else(|| fallback_folder.filter(|f| !f.is_empty()).map(str::to_string));
+    let wanted = match start {
+        Start::InRelease { repo, .. } | Start::Release { repo, .. } => Some(repo.clone()),
+        _ => setting_text(&cfg, "repo").or_else(|| fallback_folder.filter(|f| !f.is_empty()).map(str::to_string)),
+    };
     let Some(repo) = repo_root(Some(&pypath::expanduser(wanted.as_deref().unwrap_or("")))).await else {
         return Ok(None);
     };
     let mut row = ai_worktree::Entity::find_by_id(ticket.id.as_str()).one(session).await?;
     // the row as it was read: what is written back is what differs from it
     let read = row.clone();
-    if let Some(existing) = row.clone() {
+    let prepare = pytext::strip(&setting_text(&cfg, "prepare").unwrap_or_default()).to_string();
+    // the folder of a release is made when it is approved and prepared before the first run there
+    let unprepared = |row: &ai_worktree::Model| {
+        matches!(start, Start::Release { .. })
+            && !prepare.is_empty()
+            && prepare_when == Prepare::Now
+            && row.prepared_at.as_deref().is_none_or(str::is_empty)
+    };
+    if let Some(existing) = row.clone().filter(|row| !unprepared(row)) {
         if matches!(existing.state.as_str(), "active" | "conflict" | "kept") && Path::new(&existing.path).is_dir() {
             let read = existing.clone();
             let mut existing = existing;
@@ -317,28 +450,22 @@ pub async fn ensure(
              first commit there (for example git commit --allow-empty -m \"Start\"), then retry the run."
         )));
     }
-    let path = path_for(&repo, &ticket.id);
-    let branch = match &row {
-        Some(r) => r.branch.clone(),
-        None => format!("ai/{}-{}", ticket.id, slug_default(&ticket.title)),
+    let path = match start {
+        Start::Release { version, .. } => release_path(&repo, version),
+        _ => path_for(&repo, &ticket.id),
     };
-    let base = match setting_text(&cfg, "base_branch") {
-        Some(base) => base,
-        None => pytext::strip(&git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?.stdout).to_string(),
+    let branch = match (start, &row) {
+        (Start::Release { branch, .. }, _) => branch.clone(),
+        (_, Some(r)) => r.branch.clone(),
+        (_, None) => format!("ai/{}-{}", ticket.id, slug_default(&ticket.title)),
     };
-    if let Some(parent) = Path::new(&path).parent() {
-        std::fs::create_dir_all(parent).map_err(|e| Error::Other(e.to_string()))?;
-    }
-    let ref_name = format!("refs/heads/{branch}");
-    let exists = git_try(&repo, &["rev-parse", "--verify", "--quiet", &ref_name]).await?.returncode == 0;
-    let reused = Path::new(&path).is_dir() && Path::new(&path).join(".git").exists();
-    if reused {
-        // left from an earlier session of the board: use it as it is
-    } else if exists {
-        git(&repo, &["worktree", "add", &path, &branch]).await?;
-    } else {
-        git(&repo, &["worktree", "add", "-b", &branch, &path, &base]).await?;
-    }
+    let base = match (start, setting_text(&cfg, "base_branch")) {
+        (Start::Release { base, .. }, _) => base.clone(),
+        (Start::InRelease { branch, .. }, _) => branch.clone(),
+        (_, Some(base)) => base,
+        (_, None) => pytext::strip(&git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?.stdout).to_string(),
+    };
+    let reused = add_folder(&repo, start, &path, &branch, &base).await?;
     if !reused {
         if let Some(r) = row.as_mut() {
             // a new folder (the ticket's earlier worktree was merged or removed): it is prepared again
@@ -348,15 +475,7 @@ pub async fn ensure(
     }
     let port = match row.as_ref().and_then(|r| r.port).filter(|p| *p != 0) {
         Some(port) => port,
-        None => {
-            let base_port = match cfg.get("base_port").filter(|v| kb_base::pyjson::truthy(v)) {
-                Some(v) => kb_ai::store::py_int(v).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| {
-                    Error::Other(format!("invalid literal for int(): {}", kb_base::pyjson::py_repr(v)))
-                })?,
-                None => 5180,
-            };
-            free_port(session, base_port).await?
-        }
+        None => free_port(session, first_port(&cfg)?).await?,
     };
     let mut saved = match row {
         Some(r) => r,
@@ -381,9 +500,8 @@ pub async fn ensure(
     saved.state = "active".to_string();
     saved.last_used_at = Some(now());
     let mut saved = commit_row(session, &read, saved).await?;
-    let prepare = pytext::strip(&setting_text(&cfg, "prepare").unwrap_or_default()).to_string();
-    if !prepare.is_empty() && saved.prepared_at.as_deref().is_none_or(str::is_empty) {
-        let started = chrono::Utc::now();
+    if prepare_when == Prepare::Now && !prepare.is_empty() && saved.prepared_at.as_deref().is_none_or(str::is_empty) {
+        let started = chrono::Utc::now(); // real time: how long preparing took
         let mut env = crate::project_env::with_path(None, Some(&crate::project_env::extra(Some(&settings))));
         env.insert("PORT".to_string(), port.to_string());
         let spec = Spec { cwd: Some(&path), whole_env: Some(env), shell: true, ..Spec::default() };
@@ -406,7 +524,8 @@ pub async fn ensure(
         }
         let read = saved.clone();
         saved.prepared_at = Some(now());
-        saved.prepare_s = Some(i32::try_from((chrono::Utc::now() - started).num_seconds()).unwrap_or(i32::MAX));
+        let took = chrono::Utc::now() - started; // real time: how long preparing took
+        saved.prepare_s = Some(i32::try_from(took.num_seconds()).unwrap_or(i32::MAX));
         saved = commit_row(session, &read, saved).await?;
     }
     Ok(Some(saved))
@@ -632,6 +751,12 @@ pub async fn remove(session: &Session, ticket_id: &str, force: bool) -> Result<a
     let Some(read) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
         return fail("This ticket has no worktree.");
     };
+    // no check starts while the folder is being removed
+    let turn = crate::checks::turn_of(ticket_id);
+    let _one = turn.lock().await;
+    if crate::checks::holds_folder(session, ticket_id).await? {
+        return fail(crate::checks::BUSY_FOLDER);
+    }
     let mut row = read.clone();
     let live = status(&row).await?;
     if !live.uncommitted.is_empty() && !force {

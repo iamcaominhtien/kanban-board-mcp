@@ -28,6 +28,10 @@ impl seams::Runs for FakeRuns {
         self.calls.lock().expect("lock").push((ticket_id.into(), text.into(), by.into(), trigger.into()));
         Ok(self.answer.lock().expect("lock").clone())
     }
+
+    async fn cancel_for_ticket(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 struct Seam(Arc<FakeRuns>);
@@ -425,4 +429,32 @@ async fn the_poll_loop_starts_once_polls_the_pull_requests_and_stops() {
     assert_eq!(common::fake_gh_calls().len(), after, "the loop is gone");
     // stopping again does nothing
     github::stop().await;
+}
+
+#[tokio::test]
+async fn no_run_that_pushes_is_started_on_a_branch_with_another_tickets_code() {
+    let _g = common::init().await;
+    let f = fixture(json!({})).await;
+    let other = common::ticket(&f.pid, "Other work", "in_progress").await.id;
+    // somebody merged the branch of the other ticket into the branch of the pull request
+    let repo = std::path::Path::new(&f.repo);
+    let commit = |file: &str| {
+        std::fs::write(repo.join(file), "x").expect("file");
+        common::git(repo, &["add", "-A"]);
+        common::git(repo, &["commit", "-qm", file]);
+    };
+    common::git(repo, &["init", "-q", "-b", "main"]);
+    commit("readme");
+    common::git(repo, &["checkout", "-qb", &format!("ai/{other}-other-work")]);
+    commit("other");
+    common::git(repo, &["checkout", "-qb", &format!("ai/{}-fix-add", f.tid), "main"]);
+    common::git(repo, &["merge", "-q", "--no-edit", &format!("ai/{other}-other-work")]);
+    let seam = Seam::new(json!({"run_id": "none"}));
+    github::act(&f.pid, &[json!({"kind": "review_comments", "ticket_id": f.tid, "count": 1})]).await.expect("act");
+    assert_eq!(seam.0.calls.lock().expect("lock").len(), 0);
+    let session = database::session();
+    let ticket = kb_db::entities::ticket::Entity::find_by_id(f.tid.as_str()).one(&session).await.expect("read");
+    let log = ticket.expect("the ticket").work_log;
+    assert!(log.contains("No run was started for its pull request"), "{log}");
+    assert!(log.contains(&format!("also holds code of {other}")), "{log}");
 }

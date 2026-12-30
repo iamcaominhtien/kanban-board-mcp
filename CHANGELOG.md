@@ -8,6 +8,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.13.0] - 2026-12-30
+
+### Upgrading from 5.12
+
+- The database is updated when 5.13.0 first starts. Back it up first if you may want to go back.
+- No AI run starts because of the update. Work starts by itself only in a release that you approve.
+- A run of the mode **Ask** only reads now: it writes no file and runs no command.
+- From now on, a question that stops an AI's work, can be undone and has a suggested answer is answered with the suggestion after 10 minutes, also at night. The answer can be changed; the wait is set in Settings.
+- The ready-made AI roles get their new guides. A project's own team pack keeps its text.
+- A backup that you import brings a release that was running, or ready for **Go**, back paused.
+- A project viewer can no longer change the check commands, the switched-off checks or where the AIs work.
+
+### Added
+
+- **Releases.** A new ticket type, Release, holds the tickets of one version and has its own branch, `release/<version>`. A finished ticket joins that branch once its checks pass, so the next ticket builds on its code. Nothing goes into your main branch before you press **Go**.
+- **A ticket takes no other ticket's code along.** When somebody merged one ticket's branch into another's, the board does not merge it, push it, let it join a release or give the release its **Go** until that code is in your main branch, and it says whose code is in there.
+- **A goal before the work.** Write one goal and a few short lines, or **Ask the PM** to write them and to ask only what it cannot decide. **Plan it** makes the tickets; each one is checked before it starts, and you approve the plan once.
+- **A team that goes on by itself.** After **Approve** the board starts the next ticket, sends unfinished work back with what is missing, sets a ticket aside after three tries and asks you. It keeps 25% of the 5-hour and 10% of the weekly usage of your AI account for you. Pause, Stop and Go on are on the release page.
+- **The last look, and Go.** When every ticket is in, the team tries the whole app, writes the release notes and takes a picture for each ticket. You look, then press **Go**, or **Not yet** with what is wrong.
+- **Checks the board runs itself.** "Run the checks" on a ticket runs the project's test, lint and build commands on the commit that is there and keeps what came out. A criterion keeps the way to check it and what the check showed.
+- **Questions with one click.** An AI's question is a card with its choices, on the ticket, in the chat and under "Needs you", and an answer can be taken back for 10 seconds.
+- **An AI from outside can ask you.** An AI connected over MCP gets a name on the board and can ask a person with the new tool `ask_person`.
+- **Settings → AI → What AI may do without you**, one morning note about what the team did, and a mark on a ticket where a choice was made for you.
+- The guides the AI team reads ask for a ticket anyone can build from.
+
+### Fixed
+
+- **The board commits only what a run meant to leave.** It used to commit everything in the ticket's folder, a browser profile or a `.env` included. Now a new file goes in by itself only when it is plainly source or docs; a browser profile or a cache is moved beside the folder before a release, and other files go back to the team by name. A branch whose commits add a file with a secret, a browser profile or installed dependencies is not merged or pushed, and says which files.
+- **First-release snags.** The last pass no longer leaves a question about joining the release in its report: Go is the answer. A typed command that works is saved when you run it, if none is saved for it yet. Approve offers to turn on a folder per ticket where it asked for it. A new team's roles start on no dearer model than the one you picked for its lead. A Go that does not work says why, and what to do, beside the button. A finished ticket no longer looks blocked.
+- **Held files can be called fine.** Where a file holds a ticket’s branch back (by its name or by what it is), "Accept anyway" on the ticket’s row lets a person who has seen it say it is fine. It counts for those files as they are, and stands in the ticket’s Activity and work log with their name. A release that already holds such a commit offers the same "Accept anyway" beside Go. With more files than the line names, the accept window lists every one. An accept counts for exactly the list the window showed: if a file changed or was added meanwhile, nothing is accepted and the window shows the new list. The work log and Activity name the first 20 files, how many more there are, and a mark of the whole list. An accept that cannot be written to the work log does not count.
+- **The release page says what happened.** A bug the last pass finds is titled by what goes wrong and where. “Asked you” counts the PM’s questions and the one about two runs that found bugs. A release whose last pass is still at work shows “Last look”, not “Ready”, and one that ended on a question waits for your answer. A bug you left for the next release stays left when a later pass words it anew. The checks line names only the checks that ran, the planning page no longer names a role the team may not have, and a Go from a repository whose `origin` is a folder says that no pull request can be opened from there.
+- **A clash with your main branch is tried once.** While a release and your main branch change the same lines, the board no longer merges them again on every look, which could leave the release’s folder in the middle of a merge for a moment. It tries again when one of the two has moved, or when you ask for another ticket.
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed

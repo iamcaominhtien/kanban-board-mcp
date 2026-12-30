@@ -610,13 +610,13 @@ export default {
     await s.step('tablet: choosing highlights to send is the drawer’s list with 22 px boxes and a 44 px Send (Reader7 107)', async () => {
       // the page has no AI team in this run: the members list is answered with one for this step
       const members = /\/projects\/[^/]+\/members$/;
-      await p.route(members, async (r) => {
+      await p.route(members, s.guard(async (r) => {
         if (r.request().method() !== 'GET') return r.continue();
         const res = await r.fetch();
         const j = await res.json();
         j.push({ id: 'ai-e2e', name: 'Docs team', kind: 'ai', role: 'member' });
         await r.fulfill({ response: res, json: j });
-      });
+      }));
       try {
         // the members list is read again when the page is opened again
         await openPage();

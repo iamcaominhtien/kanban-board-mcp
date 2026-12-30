@@ -1280,7 +1280,7 @@
   },
   {
    "name": "ticket_items",
-   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | record_run (item_id, role 'executor'|'tester', status 'pass'|'fail' [, proof, author, files]) | delete (item_id).",
+   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text [, check]) | update (item_id [, text, check]; clears result and tick) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id) | record_result (item_id, status [, note, commit]; pass ticks, fail unticks): commit, check, then record; record all again after a later change.\n    - finding (from a review): add (text [, must_fix]) | list | update (item_id, state; only a person declines a must-fix one).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | record_run (item_id, role 'executor'|'tester', status 'pass'|'fail' [, proof, author, files]) | delete (item_id).\n    - goal, the goal page of a release that is still a draft (only for a release ticket): read | write (goal, said, points). Fields a person wrote are kept.",
    "inputSchema": {
     "properties": {
      "ticket_id": {
@@ -1295,7 +1295,9 @@
        "criterion",
        "sub_task",
        "test_case",
-       "attachment"
+       "attachment",
+       "finding",
+       "goal"
       ],
       "type": "string"
      },
@@ -1308,7 +1310,11 @@
          "delete",
          "toggle",
          "restore",
-         "record_run"
+         "record_run",
+         "record_result",
+         "list",
+         "read",
+         "write"
         ],
         "type": "string"
        },
@@ -1317,7 +1323,7 @@
        }
       ],
       "default": null,
-      "description": "add, update, delete, toggle, restore, or record_run (test_case). Omitted: add, or update with item_id."
+      "description": "add, update, delete, toggle, restore, record_run (test_case), record_result (criterion), list (finding), read or write (goal). Omitted: add, or update with item_id."
      },
      "item_id": {
       "anyOf": [
@@ -1329,7 +1335,7 @@
        }
       ],
       "default": null,
-      "description": "Id of the existing sub-item: comment / work log entry / criterion / sub-task id (UUID) or test case id or code 'TC-2', all listed in get_ticket."
+      "description": "Id of the existing sub-item: comment / work log entry / criterion / sub-task / finding id (UUID) or test case id or code 'TC-2', listed in get_ticket (findings: action 'list')."
      },
      "text": {
       "anyOf": [
@@ -1341,7 +1347,7 @@
        }
       ],
       "default": null,
-      "description": "comment: Markdown, max 50,000 chars; ![a](x.png)/[b](x.xlsx) by working-folder (or absolute) path attach (also work_log); @Name mentions a member (it notifies; it does not start an AI). criterion: one checkable condition, max 1,000 chars (e.g. 'Login fails with a clear message on a wrong password'). sub_task: one small step, max 500 chars."
+      "description": "comment: Markdown, max 50,000 chars; ![a](x.png)/[b](x.xlsx) by working-folder (or absolute) path attach (also work_log); @Name mentions a member (it notifies; it does not start an AI). criterion: one checkable condition, max 1,000 chars (e.g. 'Login fails with a clear message on a wrong password'). sub_task: one small step, max 500 chars. finding: max 2,000 chars."
      },
      "author": {
       "anyOf": [
@@ -1377,7 +1383,7 @@
        }
       ],
       "default": null,
-      "description": "work_log: Markdown, max 20,000 chars. On update it replaces the old note."
+      "description": "work_log: Markdown, max 20,000 chars. On update it replaces the old note. record_result: what was seen, cut at 2,000 chars."
      },
      "log_kind": {
       "anyOf": [
@@ -1462,7 +1468,7 @@
        }
       ],
       "default": null,
-      "description": "test_case: pending (default, not run), running (starts its timer), pass or fail. Set pass/fail after running it."
+      "description": "test_case: pending (default, not run), running (starts its timer), pass or fail. Set pass/fail after running it. record_result: pass or fail."
      },
      "description": {
       "anyOf": [
@@ -1595,6 +1601,100 @@
       ],
       "default": null,
       "description": "test_case record_run: absolute paths of evidence files, added to the case's notes_files and linked in the proof"
+     },
+     "check": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "criterion: how to check it, max 500 chars; '' removes it."
+     },
+     "commit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "record_result: the commit checked, 7-40 hex."
+     },
+     "must_fix": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "finding add: default true."
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "open",
+         "fixed",
+         "declined"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "finding update."
+     },
+     "goal": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "goal write: any of goal, for_whom, example (texts) and done_when, not_this_time, reject_if, must_not_break (lists of lines)"
+     },
+     "said": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "goal write: the goal said back in your own words"
+     },
+     "points": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "goal write: what you cannot decide, each {text, options: [{label, cost, suggested, line}]} with 2 to 6 options; `line` goes into done_when when that option is picked. Replaces the open points; answered ones stay."
      },
      "items": {
       "anyOf": [
@@ -2858,7 +2958,31 @@
        }
       ],
       "default": null,
-      "description": "ask: up to 6 choices, strings or {label, description, recommended}."
+      "description": "ask: up to 6, strings or {label, cost, suggested}."
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: stops (default) or can_wait: go on with the suggested option."
+     },
+     "reversible": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: can be undone, so the suggestion may be taken after a wait."
      },
      "to": {
       "anyOf": [
@@ -2913,6 +3037,105 @@
     "required": [
      "action"
     ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "ask_person",
+   "description": "Ask a person a question that the board shows on a ticket, and read the answer later. For an AI that is not a run the board started\n    (a run uses ai_run(action='ask')). ask returns {id, state} at once; check returns {id, state, answer}, waiting up to\n    wait_seconds. While the state is 'open', check again later or go on with other work: never stop only to wait. A defaulted answer can still be changed by\n    the person later, as a comment on the ticket.",
+   "inputSchema": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "ask",
+       "check"
+      ],
+      "default": "ask",
+      "description": "ask: put the question on the board. check: read its state and answer."
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: the question, in the person's words."
+     },
+     "ticket_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: the ticket it is about, e.g. 'IAM-3'. Without it the question goes to the project of your last ticket."
+     },
+     "options": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: up to 6 of {key, label, cost, suggested}; cost says what choosing it brings."
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: stops (you cannot go on, the default) or can_wait."
+     },
+     "reversible": {
+      "type": "boolean",
+      "default": false,
+      "description": "ask: true lets the board take your suggestion when nobody answers in time (state defaulted)."
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "check: the id that ask returned."
+     },
+     "wait_seconds": {
+      "type": "integer",
+      "default": 0,
+      "description": "check: how long to wait for an answer, at most 50."
+     }
+    },
     "type": "object",
     "additionalProperties": false
    },

@@ -113,7 +113,7 @@ pub(super) async fn create_index_if_missing<C: ConnectionTrait>(
     }
     let types = Types::of(conn);
     let columns: Vec<String> = columns.iter().map(|c| types.spell(c)).collect();
-    exec(conn, &format!("CREATE INDEX {name} ON {table} ({})", columns.join(", "))).await
+    exec(conn, &format!("CREATE INDEX {name} ON {} ({})", types.spell(table), columns.join(", "))).await
 }
 
 /// `batch_alter_table(table)` with `add_column` for each column the table lacks: `(name, definition)` pairs, the
@@ -168,9 +168,9 @@ impl Types {
         format!("{}{name}{}", self.quote, self.quote)
     }
 
-    /// A column name as Alembic wrote it: quoted when it is a reserved word.
+    /// A column or table name as Alembic wrote it: quoted when it is a reserved word.
     pub fn spell(&self, name: &str) -> String {
-        if matches!(name, "trigger" | "key") { self.q(name) } else { name.to_string() }
+        if matches!(name, "trigger" | "key" | "release") { self.q(name) } else { name.to_string() }
     }
 
     /// A column added with a default: MySQL wants `NOT NULL` before `DEFAULT`, as Alembic wrote it there.
@@ -187,6 +187,8 @@ pub(super) enum Kind {
     /// `LongText`.
     T,
     Int,
+    /// A 64-bit number.
+    BigInt,
     Float,
     Bool,
     /// The integer primary key of a table the database numbers.
@@ -213,6 +215,7 @@ pub(super) async fn create_table_if_missing<C: ConnectionTrait>(
             Kind::S => types.s,
             Kind::T => types.t,
             Kind::Int => "INTEGER",
+            Kind::BigInt => "BIGINT",
             Kind::Float => "FLOAT",
             Kind::Bool => types.b,
             Kind::Serial => types.serial,
@@ -224,9 +227,10 @@ pub(super) async fn create_table_if_missing<C: ConnectionTrait>(
     exec(
         conn,
         &format!(
-            "CREATE TABLE {name} (
+            "CREATE TABLE {} (
 	{}
 )",
+            spell(name),
             lines.join(
                 ", 
 	"

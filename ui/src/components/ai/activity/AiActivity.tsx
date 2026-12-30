@@ -10,6 +10,7 @@ import { LoadError, useNow } from '../aiUi';
 import { TimelineTab } from '../../aiteam/TimelineTab';
 import { TicketHandover } from '../code/TicketHandover';
 import { PullStatus } from '../code/PullStatus';
+import { TicketChecks } from '../code/TicketChecks';
 import type { AiRun } from '../../../types/ai';
 import type { Ticket } from '../../../types';
 
@@ -17,7 +18,7 @@ import type { Ticket } from '../../../types';
  * The ticket's AI activity, in the canvas design's look (design/source/AiTicketWork, AiResources, AiOperations H and
  * AiTimelineCases), read from the board: the strips that stop work (AI paused, the account signed out), the newest
  * run, its restart or memory-stop notice and Resources, the hand-over of its code (the worktree, what is left
- * uncommitted, the route, Merge, a conflict) and the pull request the board watches, then the ticket's Timeline under
+ * uncommitted, the route, Merge, a conflict), the pull request the board watches and the checks it runs, then the ticket's Timeline under
  * "Open in Flow". Each block shows nothing when the board has nothing for it.
  */
 export function AiActivity({
@@ -50,6 +51,7 @@ export function AiActivity({
       <Resources ticketId={ticketId} />
       <TicketHandover ticket={ticket} />
       <PullStatus ticketId={ticketId} />
+      <TicketChecks ticketId={ticketId} />
       {/* the button belongs to the Timeline under it: close to it, apart from the Resources card above */}
       {shown && projectId && (
         <div data-testid="ticket-timeline" style={{ marginTop: 10 }}>

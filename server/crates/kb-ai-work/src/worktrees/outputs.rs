@@ -3,14 +3,17 @@
 //! land in the product's branch; left loose they keep the worktree from being cleaned. They go to the ticket's
 //! Workspace instead (issue #269). Only untracked files count: a changed tracked file is always code.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use kb_base::pytext;
-use kb_db::entities::{ai_run, ai_worktree};
-use kb_db::sea_orm::EntityTrait;
+use kb_base::{pytext, time};
+use kb_db::entities::{ai_run, ai_worktree, board_commit};
+use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
 
+use super::leftovers;
 use super::{Error, after_status, fail, git, git_try, porcelain};
+use crate::freshness::LEFTOVERS;
 
 const OUTPUT_DIRS: [&str; 18] = [
     "qa",
@@ -144,6 +147,18 @@ impl MoveOutcome {
     }
 }
 
+/// `parent/name`, with a number behind it when that folder is there: the same second can come twice (a clock set back),
+/// and files moved into the first one would replace those of the same name.
+pub(super) fn free_folder(parent: &Path, name: &str) -> PathBuf {
+    let mut folder = parent.join(name);
+    let mut n = 1;
+    while folder.exists() {
+        n += 1;
+        folder = parent.join(format!("{name}-{n}"));
+    }
+    folder
+}
+
 fn move_file(src: &Path, target: &Path) -> std::io::Result<()> {
     // `shutil.move`: a rename, or a copy and a delete across file systems
     if std::fs::rename(src, target).is_ok() {
@@ -163,6 +178,10 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {
             return Ok(MoveOutcome::NoWorktree);
         };
+        // a command of a check may be writing these files
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         let found = outputs_in(&porcelain(&row.path).await?);
         if found.is_empty() {
             return Ok(MoveOutcome::Nothing);
@@ -178,17 +197,25 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (row, (root, found))
     };
     let (root, found) = root;
-    let dest: PathBuf = root.join("from-worktree").join(chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string());
-    let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
-    let dest_move = dest.clone();
-    let moved = tokio::task::spawn_blocking(move || {
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
+    let dest = free_folder(&root.join("from-worktree"), &name);
+    let (moved, dest) = move_all(&row.path, found, dest).await?;
+    Ok(MoveOutcome::Moved { moved, to: dest.to_string_lossy().into_owned() })
+}
+
+/// Moves these files of the folder `dir` into `dest` with their paths kept, and removes the folders that are empty then.
+/// Returns those that were moved, and `dest`.
+async fn move_all(dir: &str, found: Vec<String>, dest: PathBuf) -> Result<(Vec<String>, PathBuf), Error> {
+    let dir = PathBuf::from(dir);
+    tokio::task::spawn_blocking(move || {
+        let base = std::fs::canonicalize(&dir).unwrap_or(dir);
         let mut moved = Vec::new();
         for rel in found {
             let src = std::fs::canonicalize(base.join(&rel)).unwrap_or_else(|_| base.join(&rel));
             if !src.is_file() || !src.starts_with(&base) || src == base {
                 continue;
             }
-            let target = dest_move.join(&rel);
+            let target = dest.join(&rel);
             if let Some(parent) = target.parent() {
                 if std::fs::create_dir_all(parent).is_err() {
                     continue;
@@ -207,11 +234,39 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
                 parent = p.parent().map(Path::to_path_buf);
             }
         }
-        moved
+        (moved, dest)
     })
     .await
-    .map_err(|e| Error::Other(e.to_string()))?;
-    Ok(MoveOutcome::Moved { moved, to: dest.to_string_lossy().into_owned() })
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Takes the outputs out of the worktree before its ticket joins a release: into the Workspace, or, when that is off,
+/// into the folder `<worktree>-outputs` beside it, which the board never cleans. The work log says where they are.
+pub(crate) async fn set_aside(row: &ai_worktree::Model) -> Result<(), Error> {
+    let result = move_outputs(&row.ticket_id).await?;
+    let MoveOutcome::WorkspaceOff { left } = result else {
+        return log_tidy(&row.ticket_id, &result, None).await;
+    };
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
+    let dest = free_folder(Path::new(&format!("{}-outputs", row.path)), &name);
+    let (moved, dest) = move_all(&row.path, left, dest).await?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = moved.iter().take(20).map(|name| format!("- `{name}`")).collect();
+    let more = if moved.len() > 20 { format!("\n- … and {} more", moved.len() - 20) } else { String::new() };
+    let note = format!(
+        "Moved {} output file{} the run left in the worktree to `{}` (Workspace is off):\n{}{more}\n\nThey are not \
+         committed; the worktree holds only code.",
+        moved.len(),
+        if moved.len() == 1 { "" } else { "s" },
+        dest.display(),
+        names.join("\n"),
+    );
+    let session = kb_db::session();
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", &note);
+    kb_board::tickets::add_work_log(&session, &row.ticket_id, note).await.map_err(|e| Error::Other(e.to_string()))?;
+    Ok(())
 }
 
 /// The work-log note that tells the team (and the PM) where a run's outputs are now.
@@ -308,6 +363,9 @@ pub async fn log_tidy(ticket_id: &str, result: &MoveOutcome, by: Option<&str>) -
 pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
     let row = {
         let session = kb_db::session();
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?
     };
     let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {
@@ -317,35 +375,126 @@ pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
     if before.is_empty() {
         return Ok(json!({"committed": false, "moved": [], "left": []}));
     }
-    let committed =
-        commit_leftovers(&row, &format!("{ticket_id}: changes left in the worktree, committed by {by}")).await?;
-    let left = outputs_in(&porcelain(&row.path).await?);
+    let committed = commit_leftovers(
+        &row,
+        &format!("{ticket_id}: changes left in the worktree, committed by {by}"),
+        None,
+        Asked::ByAPerson,
+    )
+    .await?;
+    let mut left = outputs_in(&porcelain(&row.path).await?);
+    for (path, why) in leftovers::held_in(&row.path).await? {
+        if !leftovers::never_by_hand(why) {
+            continue;
+        }
+        if !left.contains(&path) {
+            left.push(path);
+        }
+    }
     Ok(json!({"committed": committed, "left": left}))
 }
 
+/// Who wants what is left in a worktree committed: it says which new files go in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// The board by itself: only what is plainly work.
+    ByTheBoard,
+    /// A person pressed Commit: everything but secrets, browser profiles, dependencies and build results.
+    ByAPerson,
+}
+
 /// Commit what the AI left uncommitted on its branch (a hand-over never drops work). True when it committed. Its
-/// outputs (screenshots, logs, reports) go to the Workspace first: they are not code.
-pub(crate) async fn commit_leftovers(row: &ai_worktree::Model, message: &str) -> Result<bool, Error> {
+/// outputs (screenshots, logs, reports) go to the Workspace first: they are not code. The commit is noted in
+/// `board_commit`; `ended_run` is the run that ended with it, when the hand-over of that run's end makes it.
+pub(crate) async fn commit_leftovers(
+    row: &ai_worktree::Model,
+    message: &str,
+    ended_run: Option<&str>,
+    asked: Asked,
+) -> Result<bool, Error> {
+    let before = head(&row.path).await?;
+    let committed = commit_left(row, message, asked).await?;
+    let after = head(&row.path).await?;
+    if committed && after != before {
+        note_board_commit(&row.ticket_id, &after, LEFTOVERS, ended_run).await?;
+    }
+    Ok(committed)
+}
+
+/// The id of the commit the folder is on (empty before the first one).
+async fn head(path: &str) -> Result<String, Error> {
+    let out = git_try(path, &["rev-parse", "--verify", "-q", "HEAD"]).await?;
+    Ok(pytext::strip(&out.stdout).to_string())
+}
+
+/// Notes a commit the board made on the ticket's branch: `kind` is one of `crate::freshness`, `ended_run` the run that
+/// ended with it.
+pub(crate) async fn note_board_commit(
+    ticket_id: &str,
+    sha: &str,
+    kind: &str,
+    ended_run: Option<&str>,
+) -> Result<(), Error> {
+    let session = kb_db::session();
+    board_commit::Model {
+        id: time::uuid4(),
+        ticket_id: ticket_id.to_string(),
+        sha: sha.to_string(),
+        kind: kind.to_string(),
+        at: time::now_iso(),
+        run_id: ended_run.map(str::to_string),
+    }
+    .into_active_model()
+    .insert(&session)
+    .await?;
+    session.commit().await?;
+    Ok(())
+}
+
+async fn commit_left(row: &ai_worktree::Model, message: &str, asked: Asked) -> Result<bool, Error> {
     let result = move_outputs(&row.ticket_id).await?;
     log_tidy(&row.ticket_id, &result, None).await?;
-    if !result.left().is_empty() {
-        // the Workspace is off: an output is still not code, so it is left out of the commit
-        git(&row.path, &["add", "-A"]).await?;
-        let mut reset = vec!["reset", "-q", "--"];
-        reset.extend(result.left().iter().map(String::as_str));
-        git_try(&row.path, &reset).await?;
-        let st = git_try(&row.path, &["diff", "--cached", "--quiet"]).await?;
-        if st.returncode == 0 {
-            return Ok(false);
-        }
-        git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
-        return Ok(true);
-    }
     let st = git_try(&row.path, &["status", "--porcelain"]).await?;
     if pytext::strip(&st.stdout).is_empty() {
         return Ok(false);
     }
-    git(&row.path, &["add", "-A"]).await?;
+    // a file git follows goes as it is; of the new ones only those that are plainly work
+    git(&row.path, &["add", "-u"]).await?;
+    let mut held = leftovers::held_in(&row.path).await?;
+    if asked == Asked::ByAPerson {
+        held.retain(|(_, why)| leftovers::never_by_hand(*why));
+    }
+    let mut kept: HashSet<String> = held.iter().map(|(path, _)| path.clone()).collect();
+    // the Workspace is off: an output is still not code
+    kept.extend(result.left().iter().cloned());
+    let (out, work): (Vec<String>, Vec<String>) =
+        leftovers::new_in(&row.path).await?.into_iter().partition(|path| kept.contains(path));
+    leftovers::with_paths(&row.path, &["add", "-f"], &work).await?;
+    leftovers::unstage(&row.path, &out).await?;
+    // nobody reads the answer of a commit the board made by itself: the work log says what stayed out
+    let undecided = leftovers::to_decide(held);
+    if asked == Asked::ByTheBoard && !undecided.is_empty() {
+        let note = format!("{}: {}", leftovers::BOARD_NOTE, leftovers::not_committed(&undecided));
+        leftovers::tell(&row.ticket_id, &note).await?;
+    }
+    if git_try(&row.path, &["diff", "--cached", "--quiet"]).await?.returncode == 0 {
+        return Ok(false);
+    }
     git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_that_comes_twice_gets_its_own_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        for wanted in ["t", "t-2", "t-3"] {
+            let folder = free_folder(parent.path(), "t");
+            assert_eq!(folder, parent.path().join(wanted));
+            std::fs::create_dir(folder).unwrap();
+        }
+    }
 }

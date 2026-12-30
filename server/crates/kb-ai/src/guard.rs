@@ -23,6 +23,42 @@ use crate::context::RunContext;
 use crate::runner_link::token_urlsafe;
 use crate::store::{get_profile, get_settings, now_iso};
 
+/// What a run in mode `ask` is told when it tries to change something.
+pub const ONLY_READS: &str = "This run only reads";
+
+/// The tools that change nothing, whatever their action.
+const READING_TOOLS: [&str; 9] = [
+    "get_projects",
+    "list_tickets",
+    "get_ticket",
+    "docs_read",
+    "board_wait",
+    "list_idea_tickets",
+    "get_idea_ticket",
+    "list_idea_assumptions",
+    "get_idea_activity_trail",
+];
+
+/// Whether `action` of `tool` changes nothing. Anything that is not known to be a read counts as a write.
+pub fn is_read(tool: &str, action: &str) -> bool {
+    READING_TOOLS.contains(&tool)
+        || (tool == "ticket_items" && (action.ends_with(".list") || action.ends_with(".read")))
+}
+
+/// Whether a call that reads writes no file either: `docs_read` also exports pages and pictures to a path the caller
+/// gives. (A picture without that right is drawn into the temp folder only, which the picture itself sees to.)
+fn writes_no_file(tool: &str, given: &Map<String, Value>) -> bool {
+    if tool != "docs_read" {
+        return true;
+    }
+    let to_path = given.get("path").and_then(Value::as_str).is_some_and(|path| !path.is_empty());
+    match given.get("action").and_then(Value::as_str) {
+        Some("export" | "sketch") => false,
+        Some("diagram" | "canvas") => !to_path,
+        _ => true,
+    }
+}
+
 /// The run the current task acts for (`_ctx`); `None` is "nobody", which `suspend` sets.
 #[derive(Clone)]
 struct Current(Option<RunContext>);
@@ -47,9 +83,14 @@ pub enum Error {
     Db(#[from] DbErr),
 }
 
+/// Returns the SHA-256 of `bytes` as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// How a run token is stored.
 pub fn token_hash(token: &str) -> String {
-    format!("{:x}", Sha256::digest(token.as_bytes()))
+    sha256_hex(token.as_bytes())
 }
 
 /// A fresh run token (the board keeps only its hash).
@@ -332,9 +373,14 @@ where
     let Some(context) = resolved else {
         return call(given).await.map_err(GuardedError::Call);
     };
+    if context.only_reads() && !(is_read(tool, action) && writes_no_file(tool, &given)) {
+        return Err(GuardedError::Guard(AiActionError(ONLY_READS.to_string()).into()));
+    }
     // Omitted optional arguments arrive as None and mean "unchanged": they never count as a change
     let mut given: Map<String, Value> = given.into_iter().filter(|(_, v)| !v.is_null()).collect();
-    let fp = (!context.run_id.is_empty() && WRITE_TOOLS.contains(&tool)).then(|| fingerprint(tool, action, &given));
+    // the goal of a release is read for what the owner changed meanwhile, so that read is never answered from memory
+    let writes = WRITE_TOOLS.contains(&tool) && action != "goal.read";
+    let fp = (!context.run_id.is_empty() && writes).then(|| fingerprint(tool, action, &given));
     if let Some(fp) = &fp {
         if let Some(earlier) = repeat_of(&context.run_id, fp, monotonic()).filter(|v| !v.is_null()) {
             return Ok(match earlier {

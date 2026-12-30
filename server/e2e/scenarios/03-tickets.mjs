@@ -184,15 +184,15 @@ export default {
     });
     await s.step('add acceptance criteria and tick one', async () => {
       await dlg().getByRole('button', { name: 'Add criterion' }).click();
-      await p.getByPlaceholder('New criterion…').fill('Release notes are written');
+      await dlg().getByRole('textbox', { name: 'What must be true' }).fill('Release notes are written');
       await p.keyboard.press('Enter');
       await dlg().getByText('Release notes are written').waitFor();
-      await p.getByPlaceholder('New criterion…').fill('Version is tagged');
+      await dlg().getByRole('textbox', { name: 'What must be true' }).fill('Version is tagged');
       await p.keyboard.press('Enter');
       await dlg().getByText('Version is tagged').waitFor();
       await p.keyboard.press('Escape');
-      await dlg().getByRole('button', { name: 'Mark complete' }).first().click();
-      await dlg().getByRole('button', { name: 'Mark incomplete' }).first().waitFor();
+      await dlg().getByRole('checkbox', { name: 'Release notes are written' }).click();
+      await dlg().getByRole('checkbox', { name: 'Release notes are written' }).and(p.locator(':checked')).waitFor();
     });
     await s.step('add sub-tasks and tick one', async () => {
       await dlg().getByRole('button', { name: 'Add sub-task' }).click();
@@ -327,12 +327,12 @@ export default {
       // the server takes the first create; its answer never reaches the page
       let lost = false;
       const creates = /\/projects\/[^/]+\/tickets$/;
-      const drop = async (route) => {
+      const drop = s.guard(async (route) => {
         if (lost || route.request().method() !== 'POST') return route.continue();
         lost = true;
         await route.fetch();
         return route.abort('connectionfailed');
-      };
+      });
       await p.route(creates, drop);
       await p.getByRole('button', { name: 'New Ticket' }).click();
       await p.getByPlaceholder('Ticket title…').fill('Answer lost');

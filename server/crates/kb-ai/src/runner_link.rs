@@ -133,6 +133,12 @@ fn spawn(board_url: Option<&str>) -> std::io::Result<Child> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(log))
         .stderr(std::process::Stdio::from(log_err));
+    // the runner is given the database and the folder above, so it cannot tell whether they are the person's own: a
+    // clock this process refused must not reach it
+    #[cfg(debug_assertions)] // a release build has no test clock, nor its name
+    if !kb_base::time::clock_is_set() {
+        command.env_remove("KANBAN_TEST_CLOCK");
+    }
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let child = command.spawn()?;

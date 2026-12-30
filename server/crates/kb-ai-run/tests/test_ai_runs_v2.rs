@@ -17,6 +17,7 @@ mod common;
 
 use common::runs_env::{Env, assign, last_run, steps_of, wait};
 use kb_ai::guard;
+use kb_ai_run::questions::{Ask, choices_of};
 use kb_ai_run::runs;
 use kb_db::database;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
@@ -238,7 +239,8 @@ async fn test_the_lead_can_ask_through_the_tool_and_message_another_ticket() {
     .await;
     let ctx = guard::context_for_token(&token).await.expect("the run's context");
     let options = [json!("Red"), json!({"label": "Blue", "recommended": true})];
-    let out = runs::record_question(&ctx, "Which colour?", Some(&options)).await.expect("asked");
+    let ask = Ask { text: "Which colour?".into(), options: choices_of(&options), ..Ask::default() };
+    let out = runs::record_question(&ctx, ask).await.expect("asked");
     assert!(out["posted"] == true && out["next"].as_str().expect("next").contains("Stop now"));
     let session = database::session();
     let stored = ai_run::Entity::find_by_id(run.id.as_str()).one(&session).await.expect("query").expect("the run");
@@ -297,7 +299,15 @@ async fn a_cli_that_crashes_fails_the_run_and_says_what_it_printed() {
     assert_eq!(run["exit_code"], 139);
     assert_eq!(run["ended_reason"], "Claude Code exited with code 139: Segmentation fault (core dumped)");
     assert!(run["pid"].is_null() && run["live"] == false);
-    let comments = list(&ticket_row(&tid).await.comments);
+    // the comment is written after the run has ended
+    let mut comments = list(&ticket_row(&tid).await.comments);
+    for _ in 0..100 {
+        if !comments.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        comments = list(&ticket_row(&tid).await.comments);
+    }
     let text = comments.last().expect("a comment")["text"].as_str().expect("text").to_string();
     assert!(text.starts_with("Run #1 failed: Claude Code exited with code 139"), "{text}");
     assert!(text.contains("Partial work is kept; Retry starts a new run."));
@@ -352,6 +362,37 @@ async fn two_tickets_of_a_team_with_one_slot_run_one_after_the_other() {
 }
 
 #[tokio::test]
+async fn a_run_stopped_while_starting_is_told_the_answer_it_was_started_with() {
+    let _guard = common::init().await;
+    let env =
+        Env::start(&[("FAKE_CLAUDE_MODE", "v2"), ("FAKE_CLAUDE_V2_WAIT_MESSAGE", "1"), ("FAKE_CLAUDE_WAIT", "30")])
+            .await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    assign(&tid, team["id"].as_str().expect("id")).await;
+    let run = wait(&tid, &["running"], 20.0).await;
+    let run_id = run["id"].as_str().expect("id").to_string();
+    env.crash();
+    // the board stopped between starting the run with an answer and the CLI hearing it
+    let session = database::session();
+    let row = ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await.expect("query").expect("the run");
+    let mut row = kb_db::edit(row);
+    row.state = Set("starting".to_string());
+    row.answer = Set(Some("SQLite".to_string()));
+    row.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
+    drop(session);
+    env.setenv(&[("FAKE_CLAUDE_MODE", "v2")]);
+    runs::recover_on_startup().await.expect("recover");
+    let session = database::session();
+    let row = ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await.expect("query").expect("the run");
+    drop(session);
+    assert!(row.instruction.ends_with("The answer to your question: SQLite"), "{}", row.instruction);
+    env.stop().await;
+}
+
+#[tokio::test]
 async fn a_restart_of_the_board_puts_a_run_in_flight_back_in_the_queue_with_its_conversation() {
     let _guard = common::init().await;
     let env =
@@ -380,4 +421,23 @@ async fn a_restart_of_the_board_puts_a_run_in_flight_back_in_the_queue_with_its_
     assert_eq!(done["id"], json!(run_id));
     assert_eq!(done["number"], 1);
     env.stop().await;
+}
+
+#[tokio::test]
+async fn two_servers_that_read_the_same_queue_take_a_run_once() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    let session = database::session();
+    let new =
+        runs::NewRun { ticket_id: Some(&tid), member_id: team["id"].as_str().expect("id"), ..runs::NewRun::default() };
+    // both servers read it while it was queued
+    let read = runs::create_run(&session, new).await.expect("run");
+    let (taken, token) = runs::claim(&session, &read).await.expect("claim").expect("the first one takes it");
+    assert!(taken.state == "starting" && taken.started_at.is_some() && taken.token_hash.is_some());
+    assert!(!token.is_empty());
+    assert!(runs::claim(&session, &read).await.expect("claim").is_none(), "it was taken already");
+    let now = ai_run::Entity::find_by_id(read.id.as_str()).one(&session).await.expect("query").expect("the run");
+    assert_eq!(now.token_hash, taken.token_hash, "the token of the first one still counts");
 }

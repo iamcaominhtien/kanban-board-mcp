@@ -315,7 +315,7 @@ export function SubTicketsSection({
   const eligible = allTickets.filter((t) => {
     if (t.id === currentTicketId) return false;
     if (childIds.has(t.id)) return false;
-    if (t.type === 'story') return false;
+    if (t.type === 'story' || t.type === 'release') return false;
     if (t.parentId != null) return false;
     return currentDepth + 1 + heightOf(t.id) <= maxDepth;
   });

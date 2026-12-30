@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release page: every state (A10b)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, note, offline, failed, skeleton, releaseChip, releaseNav, avatar, chip, home, beforeList, goBar, chosen, pictures, earlyPictures, tenLine, esc, icon, at } = P;
+const RIGHT = 'You can read this project, not change it.';
+const GOAL = 'People keep their filters when they reload, share a link, or come back tomorrow.';
+const LONG = 'Whoever sets a filter on a board finds exactly the same filter again after a reload, in a link that a colleague opens, on another computer and after a restart of the board, for every project they have, without saving anything by hand, without a name to invent and without a list of saved views to keep tidy, and also when the person signs out and comes back on a phone.';
+
+// ---- the road, in the head as the board has it: sorted by state, and the count above it is what is read out
+const PAUSED_WHY = 'The release is paused';
+const STONE = { out: ['Moved out', () => '–'], in: ['In', () => icon('check', 13)], work: ['At work', () => '<span class="stone-dot"></span>'], aside: ['Set aside', () => icon('pause', 11)], todo: ['Waiting', () => ''] };
+const stone = (s) => `<span class="stone stone-${s}" role="img" aria-label="${STONE[s][0]}">${STONE[s][1]()}</span>`;
+const road = (count, stones) => `<div class="road-box" data-el="road" data-v="Road to the release"><div class="road-line"><h2 class="home-h3">The road to 5.12</h2><span data-v="Release, count" data-f="release_ticket.state">${esc(count)}</span></div><ul class="road${stones.length > 20 ? ' is-long' : ''}" aria-hidden="true">${stones.map((s, i) => `<li>${i === stones.indexOf('work') ? `<span class="road-lead">${avatar('frontend', { sm: true })}</span>` : ''}${stone(s)}</li>`).join('')}<li class="flag">${icon('flag', 28)}</li></ul></div>`;
+
+// ---- the head of the page
+const headBtns = (o = {}) => btn('Add ticket', { icon: 'plus', to: o.why || !o.to ? '' : 'release.ask.add', why: o.why }) + btn('Close', { to: o.why || !o.to ? '' : 'release.ask.close', why: o.why });
+const rpHead = (o = {}) => `<header class="rp-head" data-v="Head of the release page"><div class="rp-head-words">${releaseNav('release')}<div class="rp-sub"><span data-v="Release, second line" data-f="release.version, release.branch">Release 5.12, branch <span class="mono">release/5.12</span></span><span data-el="state">${releaseChip(o.state ?? 'running', { el: '' })}</span></div><h1 class="rp-title" data-f="ticket.title"${o.focus ? ' tabindex="-1" data-focus' : ''}>Filters that stay</h1><p class="rp-goal${o.clamp ? ' is-clamped' : ''}" data-el="goal" data-v="Goal, sentence on the release page" data-f="release.goal">${esc(o.goal ?? GOAL)}</p>${o.goalLink ?? ''}${o.acts ? `<div class="row" data-el="head-acts">${o.acts}</div>` : ''}</div>${road(o.count ?? RUN_COUNT, o.stones ?? STONES(7, 3, 1))}</header>`;
+
+// ---- the tickets
+const STATE_WORDS = { in: 'In', work: 'At work, try 1 of 3', aside: 'Set aside, needs you', todo: 'Waiting', out: 'Moved out' };
+const row = (t) => `<li class="rp-row" data-v="Ticket on the release page"${t.lang ? ` lang="${t.lang}"` : ''}>${stone(t.s)}<span class="mono muted" data-v="Ticket, key" data-f="ticket.id">${t.key}</span><span class="rp-ticket">${link(t.title, { plain: true, f: 'ticket.title', to: 'release.ticket.in' })}</span><span class="rp-state" data-v="State of a ticket in the list" data-f="release_ticket.state">${esc(t.say ?? STATE_WORDS[t.s])}</span></li>`;
+const group = (name, count, tickets, o = {}) => `<section class="group" data-el="${o.el ?? ''}" data-v="Group of a story">${o.to ? `<button type="button" class="group-head"${at({ v: 'Head of a folded group', to: o.to })}><span>${esc(name)}</span><span>${esc(count)}</span></button>` : `<h3 class="group-head"${o.lang ? ` lang="${o.lang}"` : ''}><span>${esc(name)}</span><span>${esc(count)}</span></h3>`}${tickets.length ? `<ul class="rp-rows">${tickets.map(row).join('')}</ul>` : ''}</section>`;
+const t = (n, title, s = 'in', say) => ({ key: `KAN-${200 + n}`, title, s, say });
+const STAY = [t(1, 'Remember the last filter', 'in', 'In, shown to you Monday'), t(2, 'Remember it for each project'), t(3, 'Filter by two people'), t(4, 'Clear one filter with one click', 'in', 'In, you accepted it')];
+const SHARE = [t(5, 'Short words in the address'), t(6, 'Copy the link from the bar'), t(7, 'A link opens the same filters', 'work', 'Review, round 1'), t(8, 'Old links still open', 'work', 'Security, 4 of 6')];
+const SAFE = [t(9, 'Filter by a deleted tag says so'), t(10, 'Same speed with 400 tickets', 'work', 'QA, 4 of 6'), t(11, 'Say when a filter hides a new ticket', 'aside')];
+const GROUPS = () => `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '2 of 4', SHARE)}${group('Nothing gets lost or slower', '1 of 3', SAFE)}`;
+const RUN_COUNT = '7 of 11 in, 3 at work, 1 set aside';
+const STONES = (done, work, aside, todo = 0) => [...Array(done).fill('in'), ...Array(work).fill('work'), ...Array(aside).fill('aside'), ...Array(todo).fill('todo')];
+
+/** A ticket of a closed release: what had not joined is not in it. */
+const shut = (x) => (x.s === 'in' ? x : { ...x, s: 'out', say: 'Not in it' });
+const joined = (x) => ({ ...x, s: 'in', say: undefined });
+/** Forty tickets: a finished group of 24, the three groups of 5.12 and five that wait. */
+const manyOf = (first, stay = group('Stay after a reload', '4 of 4, shown when opened', [], { el: 'group-2', to: 'releasepage.page.many_open_stay' })) => `${first}${stay}${group('Share with a link', '2 of 4', SHARE)}${group('Nothing gets lost or slower', '1 of 3', SAFE)}${group('Cleaning up', '0 of 5', Array.from({ length: 5 }, (_, i) => t(12 + i, `Step ${i + 1} of removing the old store`, 'todo')))}`;
+
+// ---- the right column
+const moving = group('Moving the old filters', '24 of 24, shown when opened', [], { el: 'group-1', to: 'releasepage.page.many_open' });
+const CHOICES = [{ text: 'The address uses short words, not codes', on: 'KAN-205, and KAN-206, 207 and 208 build on it' }, { text: 'A filter is kept for 90 days', on: 'KAN-201' }];
+const SHOTS = [{ name: 'the board after a reload', el: 'shot-1' }, { name: 'the same link at a colleague’s' }, { name: '“1 filter no longer exists”' }];
+const marks = (list) => Object.fromEntries(list.map((n) => [n, { s: 'ok' }]));
+/** Why “Every ticket is in” is open: what the road's count says after “in”. */
+const ticketsOpen = (count = '7 of 11 in, 3 at work, 1 set aside') => count.split(' in, ')[1] ?? '4 not in';
+const offBar = (o = {}) => goBar({ why: 'The list is not ticked yet', notYet: 'go.notyet.field', ...o });
+const openBar = () => goBar({ to: 'go.send.confirm', notYet: 'go.notyet.field', line: 'It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.' });
+const acts = (o = {}) => {
+  const off = o.why ?? (o.busy ? 'It is being moved out' : '');
+  const held = off || (o.paused ? PAUSED_WHY : '');
+  return `<div class="row" data-el="acts">${btn('Leave it for later', { primary: true, why: o.why, busy: o.busy, focus: o.focus, to: o.busy || o.why ? '' : 'releasepage.aside.answering' })}${btn('Try once more', { to: held ? '' : 'releasepage.aside.answering', why: held })}${o.noAccept ? '' : btn('Accept anyway', { to: held ? '' : 'release.ask.accept', why: held })}</div>${o.paused ? `<p class="aside-why">${PAUSED_WHY}</p>` : ''}`;
+};
+const card = (o = {}) => `<section class="aside-card${o.done ? ' is-done' : ''}" data-el="aside" data-v="Card of a set aside ticket">${o.done ? '' : `<span class="aside-face">${avatar('frontend')}</span>`}<h2 class="home-h3"${o.focus ? ' tabindex="-1" data-focus' : ''}>${esc(o.head ?? 'Set aside: KAN-211')}</h2>${o.body ?? ''}</section>`;
+const WHY = 'Three tries did not do it. The note does not say which filter hides the ticket.';
+/** The card after an action failed: the error, then the reason and every answer as before. */
+const failedCard = (text, to) => card({ body: `${wrong(text, to)}<p data-f="release_ticket.reason">${WHY}</p>${DEFAULTS}${acts()}` });
+/** The line that says when the board answers for you: not while the release is paused. */
+const DEFAULTS = '<p data-f="ai_question.defaults_at">At 14:28 it goes on with the suggestion: leave it for later.</p>';
+const asideCard = (o = {}) => card({ body: `<p data-f="release_ticket.reason">${WHY}</p>${o.paused ? '' : DEFAULTS}${acts(o)}` });
+const LINE = 'Asked you 3 times, chose 2 times for you';
+const countLine = (text, o = {}) => `<button type="button" class="link"${at({ v: 'Questions, count', el: 'choices', to: o.to, focus: o.focus, f: 'ai_question.answered_by' })}>${esc(text)}</button>`;
+const right = (o = {}) => `${o.aside === undefined ? asideCard() : o.aside}${o.before ?? beforeList({ ...marks([1, 4, 5]), 2: { s: 'open', why: ticketsOpen(o.count) } })}<div class="row">${countLine(o.asked ?? LINE, { to: 'releasepage.choices.open' })}</div>${chosen((o.choices ?? CHOICES).map((c, i) => ({ ...c, to: i === 0 ? 'rules.mark.reopened' : '' })), { fixed: o.fixed, why: o.why })}${o.bar ?? offBar()}`;
+const rp = (o = {}) => home(`${o.note ? `<div class="stack" data-el="note">${o.note}</div>` : ''}${o.groups ?? GROUPS()}${o.pictures ?? earlyPictures()}`, o.side ?? right(o), { head: rpHead(o) });
+const pause = (to) => `${btn('Pause', { icon: 'pause', to: 'releasepage.page.paused' })}${btn('Stop', { icon: 'stop', to: to ? 'drive.release.stop_ask' : '' })}${headBtns({ to })}`;
+const running = (o = {}) => rp({ acts: pause(), ...o });
+const SEEN = pictures(SHOTS.map((s) => ({ ...s, seen: true })));
+const whole = (o = {}) => rp({ pictures: SEEN, count: '10 of 11 in, 1 moved out', stones: [...STONES(10, 0, 0), 'out'], groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '4 of 4', SHARE.map(joined))}${group('Nothing gets lost or slower', '2 of 3, 1 moved out', [...SAFE.slice(0, 2).map(joined), { ...SAFE[2], s: 'out', say: undefined }])}`, aside: '', before: beforeList(marks([1, 2, 3, 4, 5, 6])), ...o });
+/** A release with nothing joined: no choice yet, no picture yet. */
+const fresh = (o) => running({ aside: '', before: beforeList(), asked: 'Asked you 0 times, chose 0 times for you', choices: [], pictures: pictures([]), ...o });
+
+// ---- the card of a set aside ticket alone
+const alone = (html) => home(`<section class="stack"><h2 class="home-label">Release 5.12</h2>${html}</section>`, null, { one: true });
+const said = (text, o = {}) => `<p>${esc(text)}</p>${o.more ?? ''}`;
+const wrong = (text, to) => `<div data-el="note">${note(text, 'bad', { el: '' })}<div class="row">${link('Try again', { to, focus: true })}</div></div>`;
+
+// ---- the first part
+const ticketWindow = (body) => home(`<section class="stack"><h2 class="home-label">Release 5.12</h2>${body}</section>`, null, { one: true });
+
+KB.start({
+  screen: 'releasepage',
+  title: 'Release page (A10b)',
+  render: {
+    'releasepage.page.running': () => running({ acts: pause(true), pictures: earlyPictures({ to: 'go.seen.open' }) }),
+    'releasepage.page.conditions': () => running({ count: '7 of 11 in, 2 at work, 2 checking', stones: STONES(7, 4, 0), aside: '', before: beforeList({ ...marks([1, 4, 5]), 2: { s: 'open', why: '2 at work, 2 checking' } }), groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '2 of 4', [SHARE[0], SHARE[1], t(7, 'A link opens the same filters', 'work', 'Waits for your answer'), t(8, 'Old links still open', 'work', 'The usage limit is reached')])}${group('Nothing gets lost or slower', '1 of 3', [SAFE[0], t(10, 'Same speed with 400 tickets', 'work', 'Checking'), t(11, 'Say when a filter hides a new ticket', 'work', 'Joining, you accepted it')])}` }),
+    'releasepage.page.ready': () => whole({ state: 'ready', acts: headBtns({ to: true }), bar: openBar() }),
+    'releasepage.page.handed_over': () => whole({ state: 'handed_over', acts: headBtns(), bar: `<p class="muted">Pull request #812 to main is open. main does not have 5.12 yet.</p><div class="row">${link('Pull request #812')}</div>`, fixed: false }),
+    'releasepage.page.released': () => whole({ state: 'released', bar: '<p class="muted">Release 5.12 is in main. Nothing was published.</p>', fixed: true }),
+    'releasepage.page.paused': () => rp({ state: 'paused', acts: btn('Go on', { primary: true, to: 'releasepage.page.running' }) + headBtns(), aside: asideCard({ paused: true }), bar: offBar({ notYet: '', notYetWhy: PAUSED_WHY }), note: note('Paused by you. The tickets at work end their run; nothing joins and nothing new starts until you go on.', 'warn', { el: '', icon: 'pause' }) }),
+    'releasepage.page.rests': () => running({ note: `${chip('Rests until 16:00', 'work', { icon: 'pause', f: 'ai_account_state.limited_until' })}${note('78% of the 5 hours is used. You keep 25%, so no new ticket starts above 75%.', 'warn', { el: '', icon: 'pause', after: link('Change what you keep', { to: 'drive.settings.normal' }) })}` }),
+    'releasepage.page.waiting': () => running({ count: '8 of 11 in, 2 waiting, 1 set aside', stones: STONES(8, 0, 1, 2), before: beforeList({ ...marks([1, 4, 5]), 2: { s: 'open', why: '2 waiting, 1 set aside' } }), groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '2 of 4', [SHARE[0], SHARE[1], t(7, 'A link opens the same filters', 'todo', 'Waiting for KAN-211'), t(8, 'Old links still open', 'todo', 'Waiting for KAN-211')])}${group('Nothing gets lost or slower', '2 of 3', [SAFE[0], joined(SAFE[1]), SAFE[2]])}`, note: `${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${note('Nothing else can start until you answer 2 questions.', 'warn', { el: '', after: link('Answer', { to: 'drive.ask.both' }) })}` }),
+    'releasepage.page.closed': () => rp({ state: 'closed', count: '7 of 11 in, 4 not in it', stones: [...STONES(7, 0, 0), ...Array(4).fill('out')], groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '2 of 4', SHARE.map(shut))}${group('Nothing gets lost or slower', '1 of 3', SAFE.map(shut))}`, note: note('Closed by you. The branch release/5.12 is still there.', '', { el: '' }), pictures: pictures(SHOTS.map(({ name }) => ({ name }))), before: beforeList({ ...marks([1, 4, 5]), 2: { s: 'open', why: '4 not in it' }, 3: { s: 'open', why: 'The release is closed' }, 6: { s: 'open', why: 'The release is closed' } }), aside: '', fixed: true, bar: '' }),
+    'releasepage.page.one': () => fresh({ count: '0 of 1 in, 1 at work', stones: STONES(0, 1, 0), groups: group('Stay after a reload', '0 of 1', [t(1, 'Remember the last filter', 'work')], { el: 'group-1' }) }),
+    'releasepage.page.many': () => running({ count: '31 of 40 in, 3 at work, 5 waiting, 1 set aside', stones: STONES(31, 3, 1, 5), groups: manyOf(moving) }),
+    'releasepage.page.many_open_stay': () => running({ count: '31 of 40 in, 3 at work, 5 waiting, 1 set aside', stones: STONES(31, 3, 1, 5), groups: manyOf(moving, group('Stay after a reload', '4 of 4', STAY, { el: 'group-2', to: 'releasepage.page.many' })) }),
+    'releasepage.page.many_open': () => running({ count: '31 of 40 in, 3 at work, 5 waiting, 1 set aside', stones: STONES(31, 3, 1, 5), groups: manyOf(group('Moving the old filters', '24 of 24', Array.from({ length: 24 }, (_, i) => t(20 + i, `Step ${i + 1} of moving the old filters`)), { el: 'group-1', to: 'releasepage.page.many' })) }),
+    'releasepage.page.no_story': () => fresh({ count: '0 of 2 in, 2 at work', stones: STONES(0, 2, 0), groups: group('Other', '0 of 2', [t(1, 'Remember the last filter', 'work'), t(2, 'Keep it for each project', 'work')], { el: 'group-1' }) }),
+    'releasepage.page.no_aside': () => running({ count: '8 of 11 in, 3 at work', stones: STONES(8, 3, 0), aside: '', groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '2 of 4', SHARE)}${group('Nothing gets lost or slower', '2 of 3', [SAFE[0], SAFE[1], joined(SAFE[2])])}` }),
+    'releasepage.page.long': () => running({ groups: `${group('Stay after a reload', '4 of 4', [t(1, 'Keep the filter of each person for each project, also after signing out, after the board is started again and after the project gets a new name'), t(2, 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain'), ...STAY.slice(2)], { el: 'group-1' })}${group('Share with a link', '2 of 4', SHARE)}${group('Nothing gets lost or slower', '1 of 3', SAFE)}`, goal: LONG, clamp: true, goalLink: link('Show all', { to: 'releasepage.page.long_open' }) }),
+    'releasepage.page.long_open': () => running({ goal: LONG, goalLink: link('Show less', { to: 'releasepage.page.long' }) }),
+    'releasepage.page.vietnamese': () => running({ count: '1 of 2 in, 1 at work', stones: STONES(1, 1, 0), pictures: earlyPictures({}, 1), groups: `${group('Bộ lọc được giữ lại', '1 of 1', [{ ...t(1, 'Nhớ bộ lọc gần nhất'), lang: 'vi' }], { el: 'group-1', lang: 'vi' })}${group('Other', '0 of 1', [{ ...t(8, 'Liên kết cũ vẫn mở đúng bộ lọc', 'work'), lang: 'vi' }])}`, aside: '' }),
+    'releasepage.page.loading': () => home(`<h1 class="home-title">Release 5.12</h1>${skeleton()}${skeleton()}`, skeleton(2)),
+    'releasepage.page.load_failed': () => home(`<h1 class="home-title">Release 5.12</h1>${failed('the release', 'releasepage.page.loading')}`, null),
+    'releasepage.page.offline': () => rp({ note: offline(), acts: btn('Pause', { icon: 'pause', why: 'Not connected' }) + btn('Stop', { icon: 'stop', why: 'Not connected' }) + headBtns({ why: 'Not connected' }), aside: asideCard({ why: 'Not connected' }), why: 'Not connected', bar: offBar({ why: 'Not connected', notYet: '', notYetWhy: 'Not connected', line: 'Not connected. Try again when the board answers.' }) }),
+    'releasepage.page.changed': () => running({ note: note('KAN-208 joined just now.', '', { el: '' }), count: '8 of 11 in, 2 at work, 1 set aside', stones: STONES(8, 2, 1), groups: `${group('Stay after a reload', '4 of 4', STAY, { el: 'group-1' })}${group('Share with a link', '3 of 4', [SHARE[0], SHARE[1], SHARE[2], joined(SHARE[3])])}${group('Nothing gets lost or slower', '1 of 3', SAFE)}` }),
+    'releasepage.page.no_right': () => rp({ note: note(RIGHT, '', { el: '', icon: 'lock' }), aside: card({ body: `<p>${WHY}</p>` }), fixed: true, bar: offBar({ why: RIGHT, notYet: '', notYetWhy: RIGHT, line: RIGHT }) }),
+
+    'releasepage.aside.card': () => alone(asideCard()),
+    'releasepage.aside.answering': () => alone(card({ body: `<p>${WHY}</p>${tenLine('Leave it for later', 'count', 'releasepage.aside.card')}` })),
+    'releasepage.aside.sending': () => alone(card({ body: `<p>${WHY}</p>${acts({ busy: true, focus: true })}` })),
+    'releasepage.aside.left': () => alone(card({ done: true, head: 'KAN-211', body: said('KAN-211 moved out of 5.12. Its branch stays.', { more: `<div class="row">${btn('Try once more', { to: 'releasepage.aside.back', focus: true })}</div>` }) })),
+    'releasepage.aside.back': () => alone(card({ done: true, head: 'KAN-211', focus: true, body: said('KAN-211 is in 5.12 again. It waits for its turn.') })),
+    'releasepage.aside.again': () => alone(card({ done: true, head: 'KAN-211', focus: true, body: said('KAN-211 is at work, one more try.') })),
+    'releasepage.aside.card_again': () => alone(card({ body: `<p>Four tries did not do it.</p>${DEFAULTS}${acts()}` })),
+    'releasepage.aside.failed_try': () => alone(failedCard("Couldn't start another try. Nothing was changed.", 'releasepage.aside.again')),
+    'releasepage.aside.failed_accept': () => alone(failedCard("Couldn't accept it. Nothing was changed.", 'release.ask.accept')),
+    'releasepage.aside.stopped': () => alone(card({ body: `<p>Stopped by you</p>${acts()}` })),
+    'releasepage.aside.no_note': () => alone(card({ body: `<p>The team did not say what it does differently.</p>${acts()}` })),
+    'releasepage.aside.conflict': () => alone(card({ body: `<p>You accepted it, but it cannot join: both branches change ui/src/filters/bar.tsx.</p>${acts({ noAccept: true })}` })),
+    'releasepage.aside.failed': () => alone(failedCard("Couldn't move it out. Nothing was changed.", 'releasepage.aside.sending')),
+    'releasepage.aside.two': () => alone(`${asideCard()}<section class="aside-card" data-v="Card of a set aside ticket"><h2 class="home-h3">Set aside: KAN-207</h2><p>A link drops the tag filter.</p><div class="row">${btn('Leave it for later', { primary: true, to: 'releasepage.aside.answering' })}${btn('Try once more')}${btn('Accept anyway')}</div></section>`),
+
+    'releasepage.choices.line': () => ticketWindow(countLine(LINE, { to: 'releasepage.choices.open' })),
+    'releasepage.choices.open': () => ticketWindow(`${countLine(LINE, { to: 'releasepage.choices.line', focus: true })}<div class="stack" data-el="list"><h3 class="home-h3">Asked you</h3><ul class="missing"><li>Are filters kept for each project, or one for all? You said: for each project.</li><li>Someone opens your link but may not see the board. What do they get? You said: a clear message.</li><li>Two labels have the same name. Show both, or one? You said: show both.</li></ul><h3 class="home-h3">Chose for you</h3><ul class="missing"><li>The address uses short words, not codes</li><li>A filter is kept for 90 days</li></ul></div>`),
+    'releasepage.choices.never': () => ticketWindow(countLine('Asked you 0 times, chose 0 times for you')),
+    'releasepage.first.notice': () => home(`<button type="button" class="notice"${at({ v: 'Notification', el: 'notice', to: 'releasepage.first.picture', f: 'notification.title, notification.body' })}>${icon('flag', 18)}<span class="grow stack"><b>First part is ready to look at</b><span>Filters that stay: Remember the last filter</span></span></button>`, null, { one: true }),
+    'releasepage.first.picture': () => ticketWindow(pictures([{ name: 'the board after a reload', el: 'shot-1', to: 'go.seen.open', focus: true, look: 'focus' }])),
+    'releasepage.first.no_picture': () => ticketWindow(`<section class="stack" data-el="pictures"><p>No picture yet: Remember the last filter</p><div class="row">${btn('Open the ticket', { to: 'release.ticket.in' })}</div></section>`),
+  },
+});
+</script>
+</body>
+</html>

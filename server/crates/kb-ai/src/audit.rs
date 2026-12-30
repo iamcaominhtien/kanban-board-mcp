@@ -282,6 +282,8 @@ pub fn trigger_text(trigger: &str) -> &'static str {
         "request_changes" => "{by} requested changes on {ticket}",
         "answer" => "{by} answered the AI on {ticket}",
         "schedule" => "A schedule started a run on {ticket}",
+        "release" => "The board started the next ticket of the release, {ticket}",
+        "release_ask" => "The board asked what the next try on {ticket} does differently",
         _ => "{by} started run #{n} on {ticket}",
     }
 }
@@ -348,7 +350,7 @@ const PROTECTED_RESULTS: [&str; 2] = ["blocked", "denied"];
 /// injection entries stay a year at least; removal stops at the first entry that has to stay, so the chain remains one
 /// run of consecutive entries.
 pub async fn prune() -> Result<u64, DbErr> {
-    prune_at(Utc::now()).await
+    prune_at(kb_base::time::now()).await
 }
 
 /// `prune` at a given moment.

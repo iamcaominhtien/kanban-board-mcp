@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { useStartAnyway } from './release/useStartAnyway';
 import { aiApi, isActive, useAiMutation, useAiRun, useRunMessages } from '../../api/ai';
 import { extractError } from '../../api/extractError';
 import type { AiRun, AiRunFull, RunReport } from '../../types/ai';
 import { useToast } from '../Toast';
 import { MarkdownRenderer } from '../MarkdownRenderer';
-import { QuestionCard } from './QuestionCard';
+import { TicketQuestions, useTicketCards } from './questions/TicketQuestions';
+import { waitsFor } from './questions/words';
+import { WordsWait } from './code/WordsWait';
 import { RunTree } from './run/RunTree';
 import {
   AiAvatar,
@@ -186,10 +189,16 @@ export function RunMessages({ runId }: { runId: string }) {
 }
 
 /** Cancel while it is going; Retry when it failed, Run again when it ended another way. */
-export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state'> }) {
+export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state' | 'ticketId'> }) {
   const toast = useToast();
   const cancel = useAiMutation(() => aiApi.cancel(run.id));
   const retry = useAiMutation(() => aiApi.retry(run.id));
+  const ticket = run.ticketId ? { id: run.ticketId } : null;
+  const restarter = useStartAnyway(
+    ticket,
+    () => retry.mutateAsync(undefined),
+    (problem) => toast.error("Couldn't start a new run", problem.text),
+  );
   const act = async (fn: () => Promise<unknown>, fail: string) => {
     try {
       await fn();
@@ -215,13 +224,14 @@ export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state'> }) {
         <button
           type="button"
           className={`ai-btn ai-btn-sm ${failed ? 'ai-btn-primary' : ''}`}
-          disabled={retry.isPending}
+          disabled={restarter.busy}
           data-testid="run-retry"
-          onClick={() => void act(() => retry.mutateAsync(undefined), "Couldn't start a new run")}
+          onClick={() => void restarter.start()}
         >
           {failed ? 'Retry' : 'Run again'}
         </button>
       )}
+      {restarter.window}
     </>
   );
 }
@@ -310,6 +320,7 @@ export function RunView({ runId }: { runId: string }) {
   const live = isActive(run?.state);
   const running = run?.state === 'running' || run?.state === 'starting';
   useNow(1000, running);
+  const { waiting } = useTicketCards(run?.projectId, run?.ticketId, runId);
   if (q.isError) return <LoadError what="the run" error={q.error} onRetry={() => void q.refetch()} />;
   if (!run) return <span className="ai-spin" />;
   const team = members.get(run.memberId);
@@ -318,13 +329,18 @@ export function RunView({ runId }: { runId: string }) {
   const tests = testsOf(run);
   const secs = runSeconds(run);
   const tokens = run.tokensIn + run.tokensOut;
+  const waits = !run.paused && run.state === 'needs_input' && waiting > 0;
   return (
     <div className="ai-run-panel ai-root" data-testid="run-view">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 18, fontWeight: 800 }}>
           {run.mode === 'ask' ? 'Answer' : 'Run'} #{run.number}
         </span>
-        <RunStateChip state={run.paused ? 'paused' : run.state} />
+        <RunStateChip
+          state={run.paused ? 'paused' : run.state}
+          label={waits ? waitsFor(waiting) : undefined}
+          warn={waits}
+        />
         <span style={{ flex: 1 }} />
         <RunButtons run={run} />
       </div>
@@ -371,7 +387,10 @@ export function RunView({ runId }: { runId: string }) {
           {ended}
         </div>
       )}
-      {run.state === 'needs_input' && run.question && !run.answer && <QuestionCard run={{ ...run }} />}
+      {run.state === 'needs_input' && run.question && !run.answer && (
+        <WordsWait ticketId={run.ticketId} runId={run.id} />
+      )}
+      <TicketQuestions projectId={run.projectId} ticketId={run.ticketId} runId={run.id} />
       <RunReportCard run={run} />
       <RunMessageBox run={run} />
       <div className="tw-runcols">

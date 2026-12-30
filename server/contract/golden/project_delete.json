@@ -1,6 +1,38 @@
 {
  "tables": [
   {
+   "table": "release_driver",
+   "where": null
+  },
+  {
+   "table": "release_ticket",
+   "where": "release_ticket.release_id IN (SELECT release.ticket_id FROM release WHERE release.project_id = 'P')"
+  },
+  {
+   "table": "release",
+   "where": "release.project_id = 'P'"
+  },
+  {
+   "table": "mcp_client",
+   "where": "mcp_client.project_id = 'P'"
+  },
+  {
+   "table": "ai_question",
+   "where": "ai_question.project_id = 'P'"
+  },
+  {
+   "table": "ticket_check",
+   "where": "ticket_check.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
+   "table": "review_finding",
+   "where": "review_finding.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
+   "table": "board_commit",
+   "where": "board_commit.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
    "table": "story",
    "where": "story.project_id = 'P'"
   },

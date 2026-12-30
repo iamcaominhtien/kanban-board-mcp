@@ -2,6 +2,7 @@
 //! person, send a note to another ticket's team or a Docs page, read its own team, record a report.
 
 use kb_ai::store::{active_runs, get_profile};
+use kb_ai_run::questions::{Ask, Level, choices_of};
 use kb_ai_run::runs::{self, RunError};
 use kb_ai_run::session_history;
 use kb_ai_run::{messaging, teams};
@@ -49,8 +50,24 @@ fn chat_error(err: kb_assist::assistant::errors::Error) -> ToolError {
     }
 }
 
+/// The question an `ask` call describes.
+fn ask_from(args: &Map<String, Value>) -> Result<Ask, ToolError> {
+    let level = match arg_str(args, "level").unwrap_or_default().as_str() {
+        "" | "stops" => Level::Stops,
+        "can_wait" => Level::CanWait,
+        _ => return Err(ToolError::Value("`level` is stops or can_wait.".to_string())),
+    };
+    let options = args.get("options").and_then(Value::as_array).map_or_else(Vec::new, |list| choices_of(list));
+    Ok(Ask {
+        text: arg_str(args, "question").unwrap_or_default(),
+        options,
+        level,
+        reversible: args.get("reversible").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
 /// Only inside an AI run the board started (its bearer token says which). ask parks the run until a person
-/// answers: say what you need and stop. message reaches a ticket's team live when its lead is running, else as its
+/// answers: say what you need and stop (unless level is can_wait). message reaches a ticket's team live when its lead is running, else as its
 /// next turn; a Docs page's assistant answers in the page's thread. A note an AI sends counts as one hand-off between
 /// AIs: after a few the board refuses another (finish the work yourself), and a team that waits for a person's
 /// answer is not sent notes.
@@ -64,12 +81,11 @@ pub async fn ai_run(args: Map<String, Value>) -> ToolResult {
     let ai = ai_context(&ctx);
     match action.as_str() {
         "ask" => {
-            let question = arg_str(&args, "question").unwrap_or_default();
-            let options = args.get("options").and_then(Value::as_array);
-            let out = runs::record_question(&ai, &question, options.map(Vec::as_slice)).await.map_err(run_error)?;
+            let out = runs::record_question(&ai, ask_from(&args)?).await.map_err(run_error)?;
             Ok(Value::Object(out))
         }
         "message" => {
+            ctx.may_write()?;
             let target = pytext::strip(&arg_str(&args, "to").unwrap_or_default()).to_string();
             let body = pytext::strip(&arg_str(&args, "text").unwrap_or_default()).to_string();
             if target.is_empty() || body.is_empty() {

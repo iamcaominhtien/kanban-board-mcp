@@ -32,6 +32,8 @@ CREATE TABLE ai_account_state (
 	held_until VARCHAR, 
 	held_reason VARCHAR, 
 	updated_at VARCHAR, 
+	keep_five_hour INTEGER DEFAULT 25 NOT NULL, 
+	keep_week INTEGER DEFAULT 10 NOT NULL, 
 	PRIMARY KEY ("key")
 );
 
@@ -1432,6 +1434,26 @@ CREATE TABLE "ticket" (
 	FOREIGN KEY(parent_id) REFERENCES ticket (id)
 );
 
+CREATE TABLE ticket_check (
+	id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	batch VARCHAR NOT NULL, 
+	"commit" VARCHAR, 
+	kind VARCHAR NOT NULL, 
+	command VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	exit_code INTEGER, 
+	tail VARCHAR NOT NULL, 
+	pid INTEGER, 
+	pid_started_at BIGINT, 
+	started_at VARCHAR, 
+	ended_at VARCHAR, 
+	asked_by VARCHAR NOT NULL, 
+	reason VARCHAR NOT NULL, 
+	created_at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);
+
 CREATE TABLE workspace_settings (
 	id INTEGER NOT NULL, 
 	enabled BOOLEAN DEFAULT 1 NOT NULL, 
@@ -1739,3 +1761,118 @@ CREATE INDEX ix_ticket_parent_id ON ticket (parent_id);
 CREATE INDEX ix_ticket_project_status ON ticket (project_id, status);
 
 CREATE INDEX ix_ticket_tests_assumption_id ON ticket (tests_assumption_id);
+
+CREATE TABLE board_commit (
+	id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	sha VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	at VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_commit_ticket_id ON board_commit (ticket_id);
+
+CREATE TABLE review_finding (
+	id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	text VARCHAR NOT NULL, 
+	must_fix BOOLEAN NOT NULL, 
+	state VARCHAR NOT NULL, 
+	by_name VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_review_finding_ticket_id ON review_finding (ticket_id);
+
+CREATE INDEX ix_ticket_check_state ON ticket_check (state);
+
+CREATE INDEX ix_ticket_check_ticket_id ON ticket_check (ticket_id);
+
+CREATE TABLE ai_question (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR, 
+	run_id VARCHAR, 
+	asker VARCHAR NOT NULL, 
+	action VARCHAR, 
+	level VARCHAR NOT NULL, 
+	text VARCHAR NOT NULL, 
+	options VARCHAR NOT NULL, 
+	reversible BOOLEAN NOT NULL, 
+	state VARCHAR NOT NULL, 
+	answer VARCHAR, 
+	asked_at VARCHAR NOT NULL, 
+	default_at VARCHAR, 
+	remind_at VARCHAR, 
+	answered_at VARCHAR, 
+	answered_by VARCHAR, 
+	delivered_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE TABLE mcp_client (
+	id VARCHAR NOT NULL, 
+	client_name VARCHAR NOT NULL, 
+	label VARCHAR NOT NULL, 
+	first_seen VARCHAR NOT NULL, 
+	last_seen VARCHAR NOT NULL, 
+	ticket_id VARCHAR, 
+	project_id VARCHAR, 
+	last_action VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
+
+CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
+
+CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);
+
+CREATE TABLE "release" (
+	ticket_id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	version VARCHAR NOT NULL, 
+	branch VARCHAR NOT NULL, 
+	base_branch VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	pause_reason VARCHAR NOT NULL, 
+	approved_by VARCHAR, 
+	approved_at VARCHAR, 
+	pr_number INTEGER, 
+	pr_url VARCHAR, 
+	created_at VARCHAR NOT NULL, 
+	goal VARCHAR, 
+	points VARCHAR, 
+	last_look VARCHAR, 
+	PRIMARY KEY (ticket_id)
+);
+
+CREATE INDEX ix_release_project_id ON "release" (project_id);
+
+CREATE TABLE release_ticket (
+	id VARCHAR NOT NULL, 
+	release_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	state VARCHAR NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	reason VARCHAR NOT NULL, 
+	joined_commit VARCHAR, 
+	joined_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_release_ticket_release_id ON release_ticket (release_id);
+
+CREATE INDEX ix_release_ticket_ticket_id ON release_ticket (ticket_id);
+
+CREATE TABLE release_driver (
+	id VARCHAR NOT NULL, 
+	owner VARCHAR NOT NULL, 
+	expires_at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);

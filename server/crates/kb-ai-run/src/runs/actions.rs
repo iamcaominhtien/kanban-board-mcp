@@ -4,21 +4,33 @@
 
 use std::time::Duration;
 
-use kb_ai::store::{active_runs, loads, now_iso};
+use kb_ai::store::{active_runs, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
+use kb_base::ctx::BoxFuture;
 use kb_board::tickets as svc_tickets;
-use kb_db::database;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
-use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
+use kb_db::sea_orm::sea_query::Expr;
+use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter};
+use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
-use super::execute::{Failure, execute_cli, in_task_of};
+use super::execute::{Failure, in_task_of};
 use super::{ENDED, EndOpts, NewRun, RT, RunError, clip, create_run, defers_to_runner, end, refuse, spawn_execute};
-use crate::resources;
+use crate::{questions, resources};
 
 /// Stop a run from any active state; files stay as they are.
-pub async fn cancel(
+pub fn cancel<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    reason: Option<&'a str>,
+    stop_code: Option<&'a str>,
+    quiet: bool,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(cancel_inner(run_id, by, reason, stop_code, quiet))
+}
+
+async fn cancel_inner(
     run_id: &str,
     by: &str,
     reason: Option<&str>,
@@ -188,14 +200,17 @@ async fn tell_memory(kind: &str, run: &ai_run::Model, title: String, body: Strin
     }
 }
 
-/// The CLI was stopped on purpose: log it and start a new CLI in the same run. After `AUTO_RESTARTS` restarts by the
+/// The CLI was stopped on purpose: log it and say why a new CLI is started in the same run (the caller starts it), or
+/// `None` when the run is over. After `AUTO_RESTARTS` restarts by the
 /// system, the next breach ends the run instead (stop code `memory`).
-pub(crate) async fn restart_inside_run(
-    run_id: &str,
-    token: &str,
-    request: &Map<String, Value>,
-    generation: u64,
-) -> Result<(), Failure> {
+pub(crate) fn restart_inside_run<'a>(
+    run_id: &'a str,
+    request: &'a Map<String, Value>,
+) -> BoxFuture<'a, Result<Option<String>, Failure>> {
+    Box::pin(restart_inside_run_inner(run_id, request))
+}
+
+async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) -> Result<Option<String>, Failure> {
     let by = request.get("by").and_then(Value::as_str).unwrap_or("").to_string();
     let rss = request.get("rss_mb").and_then(Value::as_f64);
     let limit = request.get("limit_mb").and_then(Value::as_f64);
@@ -205,9 +220,9 @@ pub(crate) async fn restart_inside_run(
     );
     let (run, log, by_system, entry) = {
         let session = database::session();
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(None) };
         if ENDED.contains(&run.state.as_str()) {
-            return Ok(());
+            return Ok(None);
         }
         let log = resources::restarts_of(&run);
         let by_system = log.iter().filter(|r| r.get("by").and_then(Value::as_str) == Some("system")).count() as i64;
@@ -232,7 +247,7 @@ pub(crate) async fn restart_inside_run(
     };
     if RT.is_cancelled(run_id) {
         // stopped while the restart was being written: say nothing more about a run that ended
-        return Ok(());
+        return Ok(None);
     }
     let ticket = run.ticket_id.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "A run".to_string());
     // `if rss` / `if limit`: zero counts as unknown
@@ -279,7 +294,7 @@ pub(crate) async fn restart_inside_run(
         );
         let opts = EndOpts { stop_code: Some(Some("memory".to_string())), ..EndOpts::default() };
         end(run_id, "failed", Some(&reason), opts).await?;
-        return Ok(());
+        return Ok(None);
     };
     audit::record(
         &run.project_id,
@@ -310,11 +325,43 @@ pub(crate) async fn restart_inside_run(
     super::append_steps(run_id, vec![json!({"kind": "start", "title": text})], steps::Extras::default()).await?;
     transcripts::note(run_id, "restart", &text, None);
     publish_run(run_id).await?;
-    execute_cli(run_id, token, None, Some(&why), generation).await
+    Ok(Some(why))
+}
+
+/// Whether a check works in the folder of the run's ticket.
+async fn folder_is_busy(session: &Session, run: &ai_run::Model) -> Result<bool, DbErr> {
+    match run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
+        Some(ticket_id) => kb_ai_work::checks::holds_folder(session, ticket_id).await,
+        None => Ok(false),
+    }
+}
+
+/// Writes the parts of a run that its answer changes and commits, only while it is still in state `from`: `false` when somebody
+/// else, a Stop say, was first.
+async fn swap_answer(session: &Session, from: &str, to: &ai_run::Model) -> Result<bool, DbErr> {
+    let done = ai_run::Entity::update_many()
+        .col_expr(ai_run::Column::Question, Expr::value(to.question.clone()))
+        .col_expr(ai_run::Column::Answer, Expr::value(to.answer.clone()))
+        .col_expr(ai_run::Column::State, Expr::value(to.state.clone()))
+        .col_expr(ai_run::Column::TokenHash, Expr::value(to.token_hash.clone()))
+        .filter(ai_run::Column::Id.eq(to.id.as_str()))
+        .filter(ai_run::Column::State.eq(from))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    Ok(done.rows_affected > 0)
 }
 
 /// Answer the lead's question: the answer is a comment on the ticket and the run resumes its conversation.
-pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run::Model>, RunError> {
+pub fn answer<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    text: &'a str,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(answer_inner(run_id, by, text))
+}
+
+async fn answer_inner(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run::Model>, RunError> {
     let text = kb_base::pytext::strip(text);
     if text.is_empty() {
         return refuse("Write an answer first.");
@@ -328,6 +375,10 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             if run.state != "needs_input" {
                 return refuse("This run is not waiting for an answer.");
             }
+            // said now, while the person still has their text
+            if folder_is_busy(&session, &run).await? {
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
+            }
         }
         let mut payload = Map::new();
         payload.insert("by".into(), json!(by));
@@ -336,7 +387,8 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         let session = database::session();
         return Ok(ai_run::Entity::find_by_id(run_id).one(&session).await?);
     }
-    let (run, token, asked) = {
+    let _one = questions::RESUME.lock().await;
+    let asked = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
@@ -344,52 +396,135 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         if run.state != "needs_input" {
             return refuse("This run is not waiting for an answer.");
         }
-        let mut q = match loads(run.question.as_deref(), json!({})) {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
-        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-            let mut meta = Map::new();
-            meta.insert("answer_to_run".into(), json!(run.id));
-            svc_tickets::add_comment(&session, ticket_id, &format!("**Answer:** {text}"), by, Some(&meta)).await?;
-            let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
-            if let Some(ticket) = ticket.filter(|t| t.pending) {
-                svc_tickets::reopen::clear_pending(
-                    &session,
-                    &ticket.id,
-                    Some("Answered the AI's question"),
-                    false,
-                    None,
-                )
-                .await?;
-            }
+        // the answer sets the run to work at once: not while a check works in the same folder
+        if folder_is_busy(&session, &run).await? {
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
         }
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
-            return refuse("Run not found.");
-        };
-        q.insert("answered_at".into(), json!(now_iso()));
-        q.insert("answered_by".into(), json!(by));
-        let asked = match q.get("text") {
+        match questions::object(run.question.as_deref()).get("text") {
             Some(Value::String(s)) => s.clone(),
             Some(other) => kb_base::pyjson::py_str(other),
             None => String::new(),
-        };
-        let token = guard::new_token();
-        let mut row = kb_db::edit(run);
-        row.question = Set(Some(kb_base::pyjson::dumps(&Value::Object(q))));
-        row.answer = Set(Some(text.to_string()));
-        row.state = Set("starting".to_string());
-        row.token_hash = Set(Some(guard::token_hash(&token)));
-        let run = row.update(&session).await?;
-        session.commit().await?;
-        (run, token, asked)
+        }
     };
-    let note = format!(
-        "{by} answered your question “{asked}”:\n{text}\n\nContinue the work with this answer and finish as instructed."
-    );
+    // (an Undo or a click can land while the answers are read: read them again)
+    for _ in 0..3 {
+        let outbox = questions::outbox_for_words(run_id, text).await?;
+        // answers already given by a click and not yet sent go with this one
+        let earlier: String = outbox
+            .send
+            .iter()
+            .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
+            .collect();
+        // the choices came first, so they are said first: the words are the later thing and may change them
+        let said = if earlier.is_empty() {
+            format!("{by} answered your question “{asked}”:\n{text}")
+        } else {
+            format!(
+                "{by} answered your questions. Chosen first:{earlier}\n\nThen written:\n{text}\n\n\
+                 Both count; where they differ, go by what was written."
+            )
+        };
+        let note = format!("{said}\n\nContinue the work with this answer and finish as instructed.");
+        // kept on the run in the same order: a board stopped while starting repeats all of it
+        let answer = format!("{}\n\n{text}", earlier.trim_start()).trim_start().to_string();
+        let started = resume_run(run_id, by, &format!("**Answer:** {text}"), &answer, note, outbox).await?;
+        if started.is_some() {
+            return Ok(started);
+        }
+    }
+    refuse("Another answer is just arriving: send this one again.")
+}
+
+/// Resume a run that waits: `note` is what its conversation hears, and the answer is a comment on its ticket. The
+/// run starts again and `outbox` is written in one transaction. The caller holds `questions::RESUME`.
+/// `None`: an answer changed since `outbox` was read, so nothing was written and the run still waits. Refused with
+/// `BUSY_FOLDER` while a check works in the folder: the run and its questions are as before, to be given again.
+pub(crate) fn resume_run<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    comment: &'a str,
+    answer: &'a str,
+    note: String,
+    outbox: questions::Outbox,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(resume_run_inner(run_id, by, comment, answer, note, outbox))
+}
+
+async fn resume_run_inner(
+    run_id: &str,
+    by: &str,
+    comment: &str,
+    answer: &str,
+    note: String,
+    outbox: questions::Outbox,
+) -> Result<Option<ai_run::Model>, RunError> {
+    let (run, token) = {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
+        };
+        if folder_is_busy(&session, &run).await? {
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
+        }
+        let waiting = run;
+        let mut q = questions::object(waiting.question.as_deref());
+        q.insert("answered_at".into(), json!(now_iso()));
+        q.insert("answered_by".into(), json!(by));
+        let token = guard::new_token();
+        // only a run that still waits: one cancelled a moment ago stays cancelled
+        let started = ai_run::Entity::update_many()
+            .col_expr(ai_run::Column::Question, Expr::value(Some(kb_base::pyjson::dumps(&Value::Object(q)))))
+            .col_expr(ai_run::Column::Answer, Expr::value(Some(answer.to_string())))
+            .col_expr(ai_run::Column::State, Expr::value("starting"))
+            .col_expr(ai_run::Column::TokenHash, Expr::value(Some(guard::token_hash(&token))))
+            .filter(ai_run::Column::Id.eq(run_id))
+            .filter(ai_run::Column::State.eq("needs_input"))
+            .exec(&session)
+            .await?;
+        if started.rows_affected == 0 {
+            return refuse("This run is not waiting for an answer.");
+        }
+        if !outbox.write(&session, by).await? {
+            session.rollback().await?;
+            return Ok(None);
+        }
+        session.commit().await?;
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
+        };
+        // a check may have started since the look above: the run goes back to waiting, its questions to what they were
+        if folder_is_busy(&session, &run).await? {
+            outbox.take_back(&session).await?;
+            swap_answer(&session, &run.state, &waiting).await?;
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
+        }
+        (run, token)
+    };
+    outbox.publish().await;
+    // the run is on its way: a failure to write the note on the ticket must not take that back
+    if let Err(err) = note_on_ticket(&run, by, comment).await {
+        tracing::error!(target: "kanban.ai.runs", "The answer of run {run_id} was not written on its ticket: {err}");
+    }
     spawn_execute(run_id, token, Some(note));
     publish_run(run_id).await?;
     Ok(Some(run))
+}
+
+/// The answer as a comment on the run's ticket, which no longer waits for a person.
+async fn note_on_ticket(run: &ai_run::Model, by: &str, comment: &str) -> Result<(), RunError> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
+    let session = database::session();
+    let mut meta = Map::new();
+    meta.insert("answer_to_run".into(), json!(run.id));
+    svc_tickets::add_comment(&session, ticket_id, comment, by, Some(&meta)).await?;
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
+    if let Some(ticket) = ticket.filter(|t| t.pending) {
+        svc_tickets::reopen::clear_pending(&session, &ticket.id, Some("Answered the AI's question"), false, None)
+            .await?;
+    }
+    session.commit().await?;
+    questions::ticket_changed().await;
+    Ok(())
 }
 
 /// A new run on the same ticket and team, continuing the conversation.
@@ -401,7 +536,11 @@ pub async fn retry(run_id: &str, by: &str) -> Result<ai_run::Model, RunError> {
     if !ENDED.contains(&run.state.as_str()) {
         return refuse("The run is still going.");
     }
-    let instruction = if run.instruction.is_empty() {
+    if !crate::ready::may_retry(&session, &run).await? {
+        return refuse("The release is not being planned any more.");
+    }
+    // a run that was only asked what the next try does differently is told to change nothing: this one shall work
+    let instruction = if run.instruction.is_empty() || run.trigger == kb_ai_work::releases::driving::ASKS {
         "Continue the work: the earlier run ended before it was done."
     } else {
         run.instruction.as_str()
@@ -450,6 +589,75 @@ pub async fn send_message(
     peer: Option<&str>,
     answers: bool,
 ) -> Result<Map<String, Value>, RunError> {
+    deliver(run_id, text, by, peer, answers, IfEnded::StartNew).await
+}
+
+/// What a message does when its run has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IfEnded {
+    /// A new run on the same conversation takes it.
+    StartNew,
+    /// It is kept on the run and starts nothing.
+    Keep,
+}
+
+/// The runner's part of a message that was sent to a run that waited for an answer: it answers the run, or reaches it
+/// when it has gone on since. When the run was stopped meanwhile, the message is kept and starts nothing. Refused with
+/// nothing stored while a check works in the folder: it can be given again.
+pub async fn send_to_waiting(run_id: &str, text: &str, by: &str, peer: Option<&str>) -> Result<(), RunError> {
+    deliver(run_id, text, by, peer, true, IfEnded::Keep).await.map(drop)
+}
+
+async fn store_message(run_id: &str, from: &str, text: &str) -> Result<String, DbErr> {
+    let session = database::session();
+    let mut row = ai_run_message::new();
+    row.run_id = Set(run_id.to_string());
+    row.direction = Set("in".to_string());
+    row.peer = Set(clip(from, 200));
+    row.text = Set(clip(text, 8000));
+    let row = row.insert(&session).await?;
+    session.commit().await?;
+    Ok(row.id)
+}
+
+/// A message to a run that waits for an answer is that answer. It is given first and stored after it: when it is
+/// refused, nothing was stored and the same words can be sent again.
+async fn deliver_answer(
+    run_id: &str,
+    text: &str,
+    by: &str,
+    from: &str,
+    if_ended: IfEnded,
+) -> Result<Map<String, Value>, RunError> {
+    let answered = answer(run_id, by, text).await;
+    let stopped = if_ended == IfEnded::Keep
+        && answered.as_ref().is_err_and(|e| e.is_run_error() && e.to_string() != kb_ai_work::checks::BUSY_FOLDER);
+    if !stopped {
+        answered?;
+    }
+    store_message(run_id, from, text).await?;
+    Ok(delivered(if stopped { "kept" } else { "answer" }, Some(run_id)))
+}
+
+fn deliver<'a>(
+    run_id: &'a str,
+    text: &'a str,
+    by: &'a str,
+    peer: Option<&'a str>,
+    answers: bool,
+    if_ended: IfEnded,
+) -> BoxFuture<'a, Result<Map<String, Value>, RunError>> {
+    Box::pin(deliver_inner(run_id, text, by, peer, answers, if_ended))
+}
+
+async fn deliver_inner(
+    run_id: &str,
+    text: &str,
+    by: &str,
+    peer: Option<&str>,
+    answers: bool,
+    if_ended: IfEnded,
+) -> Result<Map<String, Value>, RunError> {
     let text = kb_base::pytext::strip(text);
     if text.is_empty() {
         return refuse("Write a message first.");
@@ -468,6 +676,10 @@ pub async fn send_message(
             let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
                 return refuse("Run not found.");
             };
+            // said now, while the person still has their text
+            if run.state == "needs_input" && folder_is_busy(&session, &run).await? {
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
+            }
             run.state
         };
         if matches!(state.as_str(), "starting" | "running" | "needs_input") {
@@ -475,29 +687,30 @@ pub async fn send_message(
             payload.insert("by".into(), json!(by));
             payload.insert("text".into(), json!(text));
             payload.insert("peer".into(), json!(peer));
+            if state == "needs_input" {
+                payload.insert("waiting".into(), json!(true));
+            }
             runner_link::command(run_id, "message", Some(&payload), true).await?;
             return Ok(delivered("runner", Some(run_id)));
         }
     }
     let from = peer.unwrap_or(by);
-    let (row_id, state, ticket_id, member_id, session_id) = {
+    let run = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
         };
-        let mut row = ai_run_message::new();
-        row.run_id = Set(run_id.to_string());
-        row.direction = Set("in".to_string());
-        row.peer = Set(clip(from, 200));
-        row.text = Set(clip(text, 8000));
-        let row = row.insert(&session).await?;
-        session.commit().await?;
-        (row.id, run.state, run.ticket_id, run.member_id, run.session_id)
+        run
     };
+    if run.state == "needs_input" {
+        return deliver_answer(run_id, text, by, from, if_ended).await;
+    }
+    let row_id = store_message(run_id, from, text).await?;
+    let state = run.state.as_str();
     if let Some(proc) = RT.proc(run_id) {
         if proc.live
             && proc.input_open()
-            && matches!(state.as_str(), "starting" | "running")
+            && matches!(state, "starting" | "running")
             && proc.send(&format!("{from} says:\n{text}")).await
         {
             {
@@ -518,26 +731,25 @@ pub async fn send_message(
             return Ok(delivered("live", Some(run_id)));
         }
     }
-    if ENDED.contains(&state.as_str()) {
+    if ENDED.contains(&state) {
+        if if_ended == IfEnded::Keep {
+            return Ok(delivered("kept", Some(run_id)));
+        }
         let session = database::session();
         let new = create_run(
             &session,
             NewRun {
-                ticket_id: ticket_id.as_deref(),
-                member_id: &member_id,
+                ticket_id: run.ticket_id.as_deref(),
+                member_id: &run.member_id,
                 trigger: "message",
                 started_by: by,
                 instruction: &format!("{from} says:\n{text}"),
-                resume_session: session_id.as_deref(),
+                resume_session: run.session_id.as_deref(),
                 ..NewRun::default()
             },
         )
         .await?;
         return Ok(delivered("new_run", Some(&new.id)));
-    }
-    if state == "needs_input" {
-        answer(run_id, by, text).await?;
-        return Ok(delivered("answer", Some(run_id)));
     }
     Ok(delivered("queued", Some(run_id)))
 }

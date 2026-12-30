@@ -1,21 +1,27 @@
 //! Ending (`services/ai/runs.py` lines 952-1386): `_usage_line`, `_post_comment`, `_chat_was_enough`, `_finish`,
 //! `_needs_input`, `_log_work`, `_end`.
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use kb_ai::store::{get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, guard, steps, transcripts};
 use kb_ai_know::knowledge;
+use kb_ai_work::releases::{self, RunEnd};
 use kb_ai_work::worktrees;
+use kb_base::ctx::BoxFuture;
 use kb_base::secrets::redact;
 use kb_base::{pyjson, pytext};
 use kb_board::tickets as svc_tickets;
+use kb_board::tickets::goal;
 use kb_db::database;
-use kb_db::entities::{ai_chat, ai_chat_message, ai_run, member, ticket};
+use kb_db::entities::{ai_chat, ai_chat_message, ai_lesson, ai_run, member, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
 use super::{ENDED, RT, RunError, clip, ctx_for, thousands};
+use crate::questions::{self, Ask, Level};
 use crate::{compact, teams, touches};
 
 /// The keyword arguments of `_end` besides the state and the reason.
@@ -109,8 +115,20 @@ async fn chat_was_enough(run_id: &str, report: &Map<String, Value>, status: &str
     Ok(answered.is_some())
 }
 
+/// What the report asks a person: its `asks`, else the words of its question when `words_only` gives them.
+fn asks_of(listed: Option<&Value>, words_only: Option<&str>) -> Vec<Value> {
+    match listed {
+        Some(Value::Array(list)) => list.clone(),
+        _ => words_only.map(|words| vec![json!(words)]).unwrap_or_default(),
+    }
+}
+
 /// `_finish`: the lead answered; keep its report, its lessons, its question or its closing comment, and end the run.
-pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError> {
+pub(crate) fn finish<'a>(run_id: &'a str, result: &'a Value) -> BoxFuture<'a, Result<(), RunError>> {
+    Box::pin(finish_inner(run_id, result))
+}
+
+async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     let report: Map<String, Value> = match result.get("structured") {
         Some(Value::Object(map)) => map.clone(),
         _ => Map::new(),
@@ -144,84 +162,40 @@ pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError>
         session.commit().await?;
         (name, summary, status, settings.lessons_mode, settings.lessons_max, ticket_id, number, project_id, member_id)
     };
-    // lessons the lead proposes go to the project's memory: kept at once while the project has room for them
-    // (`lessons_max`), else for a person to review
-    let mut room = {
-        let session = database::session();
-        match knowledge::lessons(&session, &project_id, Some("kept")).await {
-            Ok(kept) => i64::from(lessons_max) - kept.len() as i64,
-            // a lesson is a bonus
-            Err(_) => 0,
-        }
-    };
     let lessons: Vec<Value> = match truthy("lessons") {
         Some(Value::Array(list)) => list.iter().take(5).cloned().collect(),
         _ => Vec::new(),
     };
-    for text in lessons {
-        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
-        let keep = lessons_mode == "auto" && room > 0;
-        let session = database::session();
-        let opts = knowledge::LessonOpts {
-            state: if keep { "kept" } else { "proposed" },
-            proposed_by: Some(&name),
-            source_ticket_id: ticket_id.as_deref(),
-            source_run_id: Some(run_id),
-        };
-        match knowledge::add_lesson(&session, &project_id, &clip(text, 300), &name, opts).await {
-            Ok(_) => {
-                if keep {
-                    room -= 1;
-                }
-            }
-            // a lesson is a bonus
-            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
-        }
-    }
-    let asks_given = match truthy("asks") {
-        Some(Value::Array(list)) => list.clone(),
-        _ => Vec::new(),
+    let from = LessonsOf { run_id, ticket_id: ticket_id.as_deref(), project_id: &project_id, name: &name };
+    let of_release = match ticket_id.as_deref() {
+        Some(id) => kb_board::tickets::releases::release_of(&database::session(), id).await?.is_some(),
+        None => false,
     };
+    if of_release {
+        keep_release_lessons(from, &lessons, lessons_mode == "auto").await;
+    } else {
+        keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
+    }
+    // a release run that ends on a question in words only would pass for done, and its page would say Ready
+    let words_only = (of_release && status == "question").then_some(summary.as_str());
+    let asks_given = asks_of(truthy("asks"), words_only);
     if status == "question" && !asks_given.is_empty() {
-        let asks: Vec<String> = asks_given
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|a| !pytext::strip(a).is_empty())
-            .map(str::to_string)
-            .collect();
+        let asks: Vec<Ask> = asks_given.iter().filter_map(questions::ask_of).take(6).collect();
         // (`asks[0]` of a list with no text in it: Python's IndexError ends the run as failed)
-        let Some(first) = asks.first() else { return Err(RunError::Other("list index out of range".to_string())) };
-        let more: Vec<&String> = asks.iter().skip(1).take(5).collect();
-        {
-            let session = database::session();
-            let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
-                return Err(RunError::Other("'NoneType' object has no attribute 'question'".to_string()));
-            };
-            let question = json!({
-                "text": clip(first, 1000),
-                "options": [],
-                "to": run.started_by,
-                "asked_at": now_iso(),
-                "more": more,
-                "previous": touches::carry_answer(run.question.as_deref(), run.answer.as_deref()),
-            });
-            let mut row = kb_db::edit(run);
-            row.question = Set(Some(pyjson::dumps(&question)));
-            row.update(&session).await?;
-            session.commit().await?;
+        if asks.is_empty() {
+            return Err(RunError::Other("list index out of range".to_string()));
         }
-        let mut text = format!("**{name} asks:** {first}");
-        if asks.len() > 1 {
-            text += "\n\n";
-            text += &more.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n");
+        let first = asks.iter().position(|a| a.level == Level::Stops);
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return Err(RunError::Other("'NoneType' object has no attribute 'question'".to_string()));
+        };
+        questions::add_for_run(&session, &run, &asks).await?;
+        // questions that can all wait leave the run to finish: their answers reach the team as messages
+        if let Some(first) = first {
+            park_on(run_id, ticket_id.as_deref(), &name, number, &asks, first).await?;
+            return Ok(());
         }
-        let mut meta = Map::new();
-        meta.insert("kind".into(), json!("question"));
-        meta.insert("run_id".into(), json!(run_id));
-        meta.insert("run_number".into(), json!(number));
-        post_comment(ticket_id.as_deref(), &name, &text, meta).await?;
-        needs_input(run_id).await?;
-        return Ok(());
     }
     let mut lines = vec![summary];
     if let Some(open) = truthy("open_items") {
@@ -249,7 +223,9 @@ pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError>
         let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
         lines.join("\n\n") + &run.as_ref().map(usage_line).unwrap_or_default()
     };
-    let reply_id = if chat_was_enough(run_id, &report, &status).await? {
+    // what the PM says about a goal stands on the goal page, so no comment repeats it
+    let on_the_page = status != "blocked" && answered_on_the_goal_page(run_id).await?;
+    let reply_id = if on_the_page || chat_was_enough(run_id, &report, &status).await? {
         // the answer is in the ticket chat (with its "Post as comment"): a closing comment would say it twice
         None
     } else {
@@ -274,8 +250,192 @@ pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError>
     Ok(())
 }
 
+/// Whether the run was asked about the goal of a release, or is a retry of such a run, and has written the goal page.
+/// One that wrote nothing has said nothing there, so its words go where those of every run go.
+async fn answered_on_the_goal_page(run_id: &str) -> Result<bool, RunError> {
+    let session = database::session();
+    let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(false) };
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|_| run.instruction.starts_with(goal::ASK_LEAD)) else {
+        return Ok(false);
+    };
+    let release = kb_board::tickets::releases::release_of(&session, ticket_id).await?;
+    Ok(release.is_some_and(|release| goal::page_of(&release).1.wrote.contains(&run.id)))
+}
+
+/// The run whose lessons are kept, and the name of its lead.
+struct LessonsOf<'a> {
+    run_id: &'a str,
+    ticket_id: Option<&'a str>,
+    project_id: &'a str,
+    name: &'a str,
+}
+
+/// Puts the lessons the lead proposes in the project's memory: kept `at_once` while the project holds fewer than `max`,
+/// else for a person to review.
+async fn keep_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool, max: i64) {
+    let LessonsOf { run_id, ticket_id, project_id, name } = from;
+    let mut room = {
+        let session = database::session();
+        match knowledge::lessons(&session, project_id, Some("kept")).await {
+            Ok(kept) => max - kept.len() as i64,
+            // a lesson is a bonus
+            Err(_) => 0,
+        }
+    };
+    for text in lessons {
+        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
+        let keep = at_once && room > 0;
+        let session = database::session();
+        let opts = knowledge::LessonOpts {
+            state: if keep { "kept" } else { "proposed" },
+            proposed_by: Some(name),
+            source_ticket_id: ticket_id,
+            source_run_id: Some(run_id),
+        };
+        match knowledge::add_lesson(&session, project_id, &clip(text, 300), name, opts).await {
+            Ok(_) => {
+                if keep {
+                    room -= 1;
+                }
+            }
+            // a lesson is a bonus
+            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
+        }
+    }
+}
+
+/// The most lessons one release adds.
+const PER_RELEASE: usize = 3;
+/// The most lessons a project keeps once a release added its own.
+const AFTER_A_RELEASE: usize = 30;
+
+/// Puts a release lead's lessons in the project's memory: at most three stay for the release (the latest ones, so what
+/// the lead learned at the end is not lost to what planning said), and when the project then keeps more than thirty, the
+/// least used of the AI's earlier ones leave. A lesson a person wrote, kept or edited never leaves by itself.
+async fn keep_release_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool) {
+    let LessonsOf { run_id, ticket_id, project_id, name } = from;
+    let session = database::session();
+    let mut added = 0;
+    for text in lessons {
+        if added == PER_RELEASE {
+            break;
+        }
+        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
+        let opts = knowledge::LessonOpts {
+            state: if at_once { "kept" } else { "proposed" },
+            proposed_by: Some(name),
+            source_ticket_id: ticket_id,
+            source_run_id: Some(run_id),
+        };
+        match knowledge::add_lesson(&session, project_id, &clip(text, 300), name, opts).await {
+            Ok(Some(_)) => added += 1,
+            Ok(None) => {}
+            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
+        }
+    }
+    // a lesson is a bonus: a store that cannot be read or written drops nothing
+    if let Err(err) = let_old_lessons_leave(&session, project_id, ticket_id).await {
+        tracing::debug!(target: "kanban.ai.runs", "old lessons not dropped: {err}");
+    }
+}
+
+/// Whether the AI wrote the lesson and nobody but its writer has touched it.
+fn of_the_ai_alone(lesson: &ai_lesson::Model, ai: &HashSet<String>) -> bool {
+    lesson.source_run_id.is_some()
+        && lesson.proposed_by.as_ref().is_some_and(|by| ai.contains(by))
+        && lesson.kept_by.as_ref().is_none_or(|by| Some(by) == lesson.proposed_by.as_ref())
+}
+
+async fn let_old_lessons_leave(
+    session: &kb_db::Session,
+    project_id: &str,
+    ticket_id: Option<&str>,
+) -> Result<(), knowledge::Error> {
+    let ai: HashSet<String> = member::Entity::find()
+        .filter(member::Column::ProjectId.eq(project_id))
+        .filter(member::Column::Kind.is_in(["ai", "ai_removed"]))
+        .all(session)
+        .await?
+        .into_iter()
+        .map(|m| m.name)
+        .collect();
+    let all = knowledge::lessons(session, project_id, None).await?;
+    let own: Vec<&ai_lesson::Model> = all.iter().filter(|l| l.state != "dropped" && of_the_ai_alone(l, &ai)).collect();
+    // newest first: what this release added beyond three leaves
+    let extra: Vec<&str> = own
+        .iter()
+        .filter(|l| l.source_ticket_id.as_deref() == ticket_id)
+        .skip(PER_RELEASE)
+        .map(|l| l.id.as_str())
+        .collect();
+    let kept = all.iter().filter(|l| l.state == "kept" && !extra.contains(&l.id.as_str())).count();
+    let mut earlier: Vec<&&ai_lesson::Model> =
+        own.iter().filter(|l| l.state == "kept" && l.source_ticket_id.as_deref() != ticket_id).collect();
+    earlier.sort_by(|a, b| (a.uses, &a.last_used_at, &a.created_at).cmp(&(b.uses, &b.last_used_at, &b.created_at)));
+    let over = kept.saturating_sub(AFTER_A_RELEASE);
+    for id in extra.iter().copied().chain(earlier.into_iter().take(over).map(|l| l.id.as_str())) {
+        knowledge::update_lesson(session, id, "The board", None, Some("dropped")).await?;
+    }
+    Ok(())
+}
+
+/// The report asks and at least one question stops the work: keep them on the run, say them on the ticket and wait.
+async fn park_on(
+    run_id: &str,
+    ticket_id: Option<&str>,
+    name: &str,
+    number: i32,
+    asks: &[Ask],
+    first: usize,
+) -> Result<(), RunError> {
+    let asked = &asks[first];
+    let more: Vec<&str> =
+        asks.iter().enumerate().filter(|(at, _)| *at != first).map(|(_, a)| a.text.as_str()).collect();
+    {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let labels: Vec<&str> = asked.options.iter().map(|o| o.label.as_str()).collect();
+        let details: Vec<Value> = asked
+            .options
+            .iter()
+            .map(|o| json!({"label": o.label, "description": o.cost, "recommended": o.suggested}))
+            .collect();
+        let mut question = json!({
+            "text": asked.text,
+            "options": labels,
+            "to": run.started_by,
+            "asked_at": now_iso(),
+            "more": more,
+            "previous": touches::carry_answer(run.question.as_deref(), run.answer.as_deref()),
+        });
+        // a question without choices keeps the shape it had before choices
+        if !details.is_empty() {
+            question["option_details"] = json!(details);
+        }
+        let mut row = kb_db::edit(run);
+        row.question = Set(Some(pyjson::dumps(&question)));
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    let mut text = format!("**{name} asks:** {}", asked.text);
+    if !more.is_empty() {
+        text += "\n\n";
+        text += &more.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n");
+    }
+    let mut meta = Map::new();
+    meta.insert("kind".into(), json!("question"));
+    meta.insert("run_id".into(), json!(run_id));
+    meta.insert("run_number".into(), json!(number));
+    post_comment(ticket_id, name, &text, meta).await?;
+    needs_input(run_id).await
+}
+
 /// `_needs_input`: the lead asked a person; the run parks until the answer.
-pub(crate) async fn needs_input(run_id: &str) -> Result<(), RunError> {
+pub(crate) fn needs_input<'a>(run_id: &'a str) -> BoxFuture<'a, Result<(), RunError>> {
+    Box::pin(needs_input_inner(run_id))
+}
+
+async fn needs_input_inner(run_id: &str) -> Result<(), RunError> {
     let (started_by, asked) = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
@@ -360,9 +520,10 @@ async fn log_work(run: &ai_run::Model, state: &str, reason: Option<&str>) {
             _ => Map::new(),
         };
         let seconds = if run.started_at.as_deref().is_some_and(|s| !s.is_empty()) {
-            let now = Utc::now();
+            let now = kb_base::time::now();
             let at = |text: Option<&str>| parse_iso(text).map_or(now, |t| t.with_timezone(&Utc));
-            (at(run.ended_at.as_deref()) - at(run.started_at.as_deref())).num_seconds()
+            // never below zero: the clock may have been set back while the run went on
+            (at(run.ended_at.as_deref()) - at(run.started_at.as_deref())).num_seconds().max(0)
         } else {
             0
         };
@@ -460,19 +621,31 @@ fn capitalize(text: &str) -> String {
 }
 
 /// Move a run to an ended state (once): kills its token, closes the transcript, logs, tells people.
-pub async fn end(
+pub fn end<'a>(
+    run_id: &'a str,
+    state: &'a str,
+    reason: Option<&'a str>,
+    opts: EndOpts,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(end_inner(run_id, state, reason, opts))
+}
+
+async fn end_inner(
     run_id: &str,
     state: &str,
     reason: Option<&str>,
     opts: EndOpts,
 ) -> Result<Option<ai_run::Model>, RunError> {
     let EndOpts { by, quiet, stop_code, reply_comment_id } = opts;
+    // held until the end of the function: the next step is known to be coming while this run is written down
+    let handing;
     let (run, member) = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(None) };
         if ENDED.contains(&run.state.as_str()) {
             return Ok(Some(run));
         }
+        handing = crate::ready::hand_over(&run, state);
         let mut row = kb_db::edit(run);
         row.state = Set(state.to_string());
         row.ended_at = Set(Some(now_iso()));
@@ -502,6 +675,9 @@ pub async fn end(
         }
         (run, member)
     };
+    if state == "cancelled" {
+        questions::withdraw_for_run(run_id).await?;
+    }
     let writer = RT.inner().writers.remove(run_id);
     if let Some(writer) = writer {
         writer.close().await;
@@ -558,7 +734,14 @@ pub async fn end(
             log_work(&run, state, reason).await;
         }
         // (the end notice never fails the run: it logs what went wrong itself)
-        kb_notify::on_run_ended(&run.id).await;
+        // the goal page shows that the PM has answered; nothing of the ticket is finished
+        // (a finished run with a reason is one that is blocked)
+        let blocked = reason.is_some_and(|reason| !reason.is_empty());
+        let about_a_goal = run.instruction.starts_with(goal::ASK_LEAD);
+        let on_the_page = state == "finished" && !blocked && about_a_goal && answered_on_the_goal_page(&run.id).await?;
+        if !on_the_page {
+            kb_notify::on_run_ended(&run.id).await;
+        }
         if let Some(ticket_id) = &ticket_id {
             if let Err(err) = worktrees::tidy_after_run(ticket_id, &run.id).await {
                 tracing::debug!(target: "kanban.ai.runs", "tidy after run failed: {err}");
@@ -566,6 +749,12 @@ pub async fn end(
         }
     }
     if let Some(ticket_id) = &ticket_id {
+        if run.mode == "work" {
+            if let Err(err) = releases::run_ended(ticket_id, &run.id, RunEnd::of(&run)).await {
+                tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
+            }
+        }
+        crate::ready::run_ended(&run, handing).await;
         // a Review hand-over (push, pull request) that waited for this run to stop goes now
         worktrees::after_run(ticket_id);
         // a compaction asked for in the chat is a convenience

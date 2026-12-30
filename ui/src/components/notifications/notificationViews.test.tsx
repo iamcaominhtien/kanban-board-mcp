@@ -108,9 +108,18 @@ describe('NotificationRow branches', () => {
     expect(onAction.mock.calls[0][1]).toBe('workflow:resume');
   });
 
+  it('goes to the card for a question of a ticket, with no box of its own', () => {
+    const onAction = vi.fn().mockResolvedValue(undefined);
+    render(<NotificationRow row={row({ data: { options: ['Yes', 'No'] } })} onAction={onAction} />);
+    click(screen.getByRole('button', { name: 'Answer' }));
+    expect(onAction).toHaveBeenCalledWith(expect.anything(), 'answer', undefined);
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+  });
+
   it('answers with options and free text, and can cancel', async () => {
     const onAction = vi.fn().mockResolvedValueOnce(false); // the first answer fails: the box stays
-    render(<NotificationRow row={row({ data: { options: ['Yes', 'No', 3] } })} onAction={onAction} />);
+    render(<NotificationRow row={row({ ticketId: null, data: { options: ['Yes', 'No', 3] } })} onAction={onAction} />);
     click(screen.getByRole('button', { name: 'Answer' }));
     click(screen.getByRole('button', { name: 'Yes' }));
     expect(onAction).toHaveBeenCalledWith(expect.anything(), 'answer', { text: 'Yes' });
@@ -126,7 +135,7 @@ describe('NotificationRow branches', () => {
 
   it('closes and empties the answer box after a successful answer, and never shows it on a done row', async () => {
     const onAction = vi.fn().mockResolvedValue(undefined);
-    const { rerender } = render(<NotificationRow row={row()} onAction={onAction} />);
+    const { rerender } = render(<NotificationRow row={row({ ticketId: null })} onAction={onAction} />);
     click(screen.getByRole('button', { name: 'Answer' }));
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Maybe' } });
     click(screen.getByRole('button', { name: 'Send answer' }));
@@ -135,7 +144,7 @@ describe('NotificationRow branches', () => {
     click(screen.getByRole('button', { name: 'Answer' }));
     expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('');
     // the row resolves while the box is open: the box goes
-    rerender(<NotificationRow row={row({ done: true, doneText: 'Answered' })} onAction={onAction} />);
+    rerender(<NotificationRow row={row({ ticketId: null, done: true, doneText: 'Answered' })} onAction={onAction} />);
     expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send answer' })).toBeNull();
   });

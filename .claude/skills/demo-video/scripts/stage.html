@@ -1,6 +1,8 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box} html,body{margin:0;background:#0F1A13;overflow:hidden;font-family:'Plus Jakarta Sans',-apple-system,system-ui,sans-serif}
-#view{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;overflow:hidden;background:#fff}
+*{box-sizing:border-box} html,body{margin:0;background:#0F1A13;overflow:clip;font-family:'Plus Jakarta Sans',-apple-system,system-ui,sans-serif}
+body{position:relative;width:__W__px;height:calc(__VH__px + __BAND__px)}
+/* clip, not hidden: scrollIntoView can scroll a hidden box, and zoomed clicks then miss their target */
+#view{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;overflow:clip;background:#fff}
 #cam{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;transform-origin:0 0;transition:transform 1s cubic-bezier(.45,0,.2,1)}
 #app{width:__W__px;height:__VH__px;border:0;display:block}
 #spot{position:absolute;left:0;top:0;width:0;height:0;border-radius:14px;pointer-events:none;opacity:0;
@@ -42,8 +44,10 @@ window.__toStage=(x,y)=>[cam.x+x*cam.s,cam.y+y*cam.s];
 window.__cursor=(x,y)=>{$('cursor').style.transform=`translate(${x}px,${y}px)`;};
 window.__ripple=(x,y)=>{$('cursor').animate([{scale:'1'},{scale:'.8'},{scale:'1'}],{duration:240,easing:'ease-out'});const r=$('ripple');r.style.left=x+'px';r.style.top=y+'px';r.animate([{opacity:.9,transform:'scale(.4)'},{opacity:0,transform:'scale(3.2)'}],{duration:550,easing:'ease-out'});};
 window.__spot=(x,y,w,h,pad)=>{const s=$('spot');if(x==null){s.style.opacity=0;return;}
-  const a=__toStage(x,y),b=__toStage(x+w,y+h);s.style.opacity=1;s.style.left=(a[0]-pad)+'px';s.style.top=(a[1]-pad)+'px';s.style.width=(b[0]-a[0]+2*pad)+'px';s.style.height=(b[1]-a[1]+2*pad)+'px';};
-window.__cap=t=>{const c=$('cap');if(!t){c.style.opacity=0;return;}c.style.opacity=0;setTimeout(()=>{c.textContent=t;c.style.opacity=1;},180);};
+  const a=__toStage(x,y),b=__toStage(x+w,y+h);
+  // a spotlight that was off appears where it belongs; one that is on slides
+  s.style.transition=s.style.opacity==='1'?'':'opacity .5s';s.style.opacity=1;s.style.left=(a[0]-pad)+'px';s.style.top=(a[1]-pad)+'px';s.style.width=(b[0]-a[0]+2*pad)+'px';s.style.height=(b[1]-a[1]+2*pad)+'px';};
+window.__cap=t=>{const c=$('cap');if(!t){c.style.opacity=0;return;}if(c.textContent===t&&c.style.opacity==1)return;c.style.opacity=0;setTimeout(()=>{c.textContent=t;c.style.opacity=1;},180);};
 window.__prog=(f,ms)=>{const p=$('prog');p.style.transition='width '+ms+'ms linear';p.style.width=(f*100)+'%';};
 window.__bannerOut=ms=>$('banner').animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(1.08)'}],{duration:ms,fill:'forwards',easing:'ease-in'});
 window.__wipe=ms=>$('wipe').animate([{transform:'translateX(-101%)'},{transform:'translateX(0)',offset:.5},{transform:'translateX(101%)'}],{duration:ms,easing:'cubic-bezier(.6,0,.3,1)'});

@@ -18,15 +18,19 @@ use chrono::{DateTime, Local, TimeZone, Utc};
 use kb_base::{pyjson, time};
 use kb_db::Session;
 use kb_db::database;
+use kb_db::entities::ai_account_state::{KEEP_FIVE_HOUR, KEEP_WEEK};
 use kb_db::entities::{ai_account, ai_account_state, ai_run, ai_team};
 use kb_db::save_model;
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::store::py_int;
 
 /// The account key of this computer's own Claude Code login.
 pub const LOCAL: &str = "local";
+/// What people read for [`LOCAL`].
+pub const LOCAL_NAME: &str = "This computer's own Claude login";
 /// How many CLI runs an account runs at once unless set.
 pub const DEFAULT_PARALLEL: i32 = 2;
 /// "quota near" signal and the bar's amber.
@@ -167,8 +171,8 @@ pub async fn hold_until(key: &str, until: &str, window: Option<&str>) -> Result<
     let session = database::session();
     let read = state(&session, key).await?;
     let mut row = read.clone();
+    // no reading came with it, so the one there is stays as old as it was
     hold(&mut row, until, window);
-    row.updated_at = Some(time::now_iso());
     save_model(&session, &read, row).await?;
     session.commit().await
 }
@@ -178,7 +182,7 @@ pub fn held(row: Option<&ai_account_state::Model>, now: Option<DateTime<Utc>>) -
     let row = row?;
     let held_until = row.held_until.as_deref().filter(|h| !h.is_empty())?;
     let until = crate::store::parse_iso(Some(held_until))?;
-    (until.with_timezone(&Utc) > now.unwrap_or_else(Utc::now)).then(|| held_until.to_string())
+    (until.with_timezone(&Utc) > now.unwrap_or_else(kb_base::time::now)).then(|| held_until.to_string())
 }
 
 /// Accounts whose window reopened: clear the hold (their runs start in the same tick).
@@ -256,10 +260,7 @@ pub async fn blocking(
     let key = key_for(Some(profile), Some(run));
     // A check only reads: an account without a row yet is not held and has the default slots. Creating the row here
     // made every scheduler tick a write (taking SQLite's write lock) for nothing
-    let row = match ai_account_state::Entity::find_by_id(key.as_str()).one(session).await? {
-        Some(row) => row,
-        None => default_state(&key),
-    };
+    let row = state_or_default(session, &key).await?;
     if let Some(until) = held(Some(&row), None) {
         let reason = row.held_reason.as_deref().filter(|r| !r.is_empty()).unwrap_or("the usage window is used up");
         return Ok(Some(format!("Waiting for the next window: {reason}, reopens {}", local_in(Some(&until), &Local))));
@@ -287,7 +288,146 @@ pub fn default_state(key: &str) -> ai_account_state::Model {
         held_until: None,
         held_reason: None,
         updated_at: None,
+        keep_five_hour: KEEP_FIVE_HOUR,
+        keep_week: KEEP_WEEK,
     }
+}
+
+/// How old a reading may be, in hours. An older one says nothing about now, but for a week that is not over yet: what
+/// is used of it only grows.
+pub const FRESH_HOURS: i64 = 5;
+/// The most a person can keep for themselves of a window, whole percent.
+pub const MOST_KEPT: i64 = 90;
+
+/// How much of a window is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Window {
+    /// Whole percent.
+    pub used: i64,
+    /// When it is empty again, as far as that is known.
+    pub resets_at: Option<String>,
+}
+
+/// What the last reading of an account says now: a window that was reset since is empty again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Usage {
+    /// The 5 hours, `None` when nothing was read yet.
+    pub five_hour: Option<Window>,
+    /// The week, `None` when nothing was read yet.
+    pub seven_day: Option<Window>,
+    /// When it was read.
+    pub read_at: Option<String>,
+}
+
+/// The window that keeps the board from starting more work, because the person keeps the rest of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Rest {
+    /// `five_hour` or `seven_day`.
+    pub window: &'static str,
+    /// How much is used, whole percent.
+    pub used: i64,
+    /// How much the person keeps, whole percent.
+    pub keep: i64,
+    /// When there is room again, as far as that is known.
+    pub until: Option<String>,
+}
+
+fn moment(text: Option<&str>) -> Option<DateTime<Utc>> {
+    crate::store::parse_iso(text.filter(|t| !t.is_empty())).map(|t| t.with_timezone(&Utc))
+}
+
+/// A stored time as it goes out: in UTC and with its zone, also when it was stored without one.
+fn with_zone(text: Option<&str>) -> Option<String> {
+    moment(text).map(|at| kb_base::time::iso(&at))
+}
+
+fn window(used: Option<f64>, resets_at: Option<&str>, now: DateTime<Utc>) -> Option<Window> {
+    let used = used?;
+    if moment(resets_at).is_some_and(|at| at <= now) {
+        return Some(Window { used: 0, resets_at: None });
+    }
+    // a share is stored as a part of 1
+    let percent = (used * 100.0).round().clamp(0.0, 100.0) as i64;
+    Some(Window { used: percent, resets_at: with_zone(resets_at) })
+}
+
+/// How much of the windows of an account is used at `now`.
+pub fn usage(row: &ai_account_state::Model, now: DateTime<Utc>) -> Usage {
+    let five_hour = window(row.five_hour_used.map(Into::into), row.five_hour_resets_at.as_deref(), now);
+    let seven_day = window(row.seven_day_used.map(Into::into), row.seven_day_resets_at.as_deref(), now);
+    let read_at = with_zone(row.updated_at.as_deref()).filter(|_| five_hour.is_some() || seven_day.is_some());
+    Usage { five_hour, seven_day, read_at }
+}
+
+/// Whether the reading of an account is young enough to go by at `now`.
+pub fn is_fresh(row: &ai_account_state::Model, now: DateTime<Utc>) -> bool {
+    let read = moment(usage(row, now).read_at.as_deref());
+    read.is_some_and(|at| now - at <= chrono::Duration::hours(FRESH_HOURS))
+}
+
+/// Why the board starts no more work of its own on this account at `now`: more is used than the person leaves it.
+/// When both windows are over, the one that opens later. `None` also without a reading to go by: the 5 hours need a
+/// fresh one, while the week counts until it is reset, or a team that rests would start again every 5 hours.
+pub fn rests(row: &ai_account_state::Model, now: DateTime<Utc>) -> Option<Rest> {
+    let fresh = is_fresh(row, now);
+    let usage = usage(row, now);
+    let over = |name, window: Option<Window>, keep: i32| {
+        let keep = i64::from(keep).clamp(0, MOST_KEPT);
+        let window = window.filter(|window| window.used > 100 - keep)?;
+        Some(Rest { window: name, used: window.used, keep, until: window.resets_at })
+    };
+    let five_hour = over("five_hour", usage.five_hour.filter(|_| fresh), row.keep_five_hour);
+    let week = usage.seven_day.filter(|week| fresh || week.resets_at.is_some());
+    let week = over("seven_day", week, row.keep_week);
+    // one that does not say when it opens is the longer one
+    let opens = |rest: &Rest| moment(rest.until.as_deref()).unwrap_or(DateTime::<Utc>::MAX_UTC);
+    five_hour.into_iter().chain(week).max_by_key(opens)
+}
+
+/// Stores how much the person keeps of an account's windows, whole percent; the reading stays as old as it was. The
+/// caller commits, and has looked that both are from 0 to [`MOST_KEPT`].
+pub async fn set_keep(session: &Session, key: &str, five_hour: i32, week: i32) -> Result<(), DbErr> {
+    let read = state(session, key).await?;
+    let mut row = read.clone();
+    row.keep_five_hour = five_hour;
+    row.keep_week = week;
+    save_model(session, &read, row).await?;
+    Ok(())
+}
+
+/// A Claude account whose windows the board knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Known {
+    /// The key of its state: the account's id, or [`LOCAL`].
+    pub key: String,
+    /// The name a person reads.
+    pub name: String,
+    /// It can be used: signed in, as far as the board knows.
+    pub signed_in: bool,
+}
+
+/// The Claude accounts of the board, and this computer's own login when a team runs on it.
+pub async fn known(session: &Session) -> Result<Vec<Known>, DbErr> {
+    let accounts = ai_account::Entity::find().filter(ai_account::Column::Cli.eq("claude")).all(session).await?;
+    let mut out: Vec<Known> =
+        accounts.into_iter().map(|a| Known { signed_in: a.status == "signed_in", key: a.id, name: a.name }).collect();
+    let on_local = ai_team::Entity::find()
+        .filter(ai_team::Column::AccountId.is_null())
+        .filter(ai_team::Column::Provider.eq("claude-code"))
+        .filter(ai_team::Column::Connection.ne("api_key"))
+        .all(session)
+        .await?;
+    if !on_local.is_empty() {
+        let signed_in = on_local.iter().any(|team| team.health != "not_logged_in");
+        out.push(Known { key: LOCAL.to_string(), name: LOCAL_NAME.to_string(), signed_in });
+    }
+    Ok(out)
+}
+
+/// The stored state of an account, or the one of an account nothing was read of.
+pub async fn state_or_default(session: &Session, key: &str) -> Result<ai_account_state::Model, DbErr> {
+    let row = ai_account_state::Entity::find_by_id(key).one(session).await?;
+    Ok(row.unwrap_or_else(|| default_state(key)))
 }
 
 /// Claude accounts that could take one more run now: signed in, not held, a slot free. Best first.
@@ -364,7 +504,7 @@ pub async fn overview(session: &Session) -> Result<Vec<Value>, DbErr> {
         let max_parallel = if row.max_parallel != 0 { row.max_parallel } else { DEFAULT_PARALLEL };
         out.push(json!({
             "key": key,
-            "name": acct.as_ref().map_or("This computer's own Claude login".to_string(), |a| a.name.clone()),
+            "name": acct.as_ref().map_or(LOCAL_NAME.to_string(), |a| a.name.clone()),
             "email": acct.as_ref().and_then(|a| a.email.clone()),
             "plan": acct.as_ref().and_then(|a| a.plan.clone()),
             "status": acct.as_ref().map_or("signed_in".to_string(), |a| a.status.clone()),
@@ -396,7 +536,7 @@ pub async fn overview(session: &Session) -> Result<Vec<Value>, DbErr> {
     Ok(out)
 }
 
-/// Change an account's limit or its "move urgent work by itself" switch.
+/// Change an account's limit or its "move urgent work by itself" switch. The reading stays as old as it was.
 pub async fn set_account(
     session: &Session,
     key: &str,
@@ -411,7 +551,6 @@ pub async fn set_account(
     if let Some(move_urgent) = move_urgent {
         row.move_urgent = move_urgent;
     }
-    row.updated_at = Some(time::now_iso());
     let row = save_model(session, &read, row).await?;
     session.commit().await?;
     Ok(row)

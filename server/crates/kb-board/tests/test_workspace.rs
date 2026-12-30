@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use common::{age, id, idea, project, scalar, set_mtime, ticket, workspace_settings};
 use serde_json::{Value, json};
+#[cfg(debug_assertions)]
+use sqlx::Connection;
 use testkit::{Client, Options, Server, skip_unless_available};
 
 /// A query string with the values percent-encoded.
@@ -330,6 +332,123 @@ async fn test_sweep_only_deletes_closed_expired_non_forever() {
         assert!(tmp.path().join(&ids[keep]).exists(), "{keep}");
     }
     assert!(tmp.path().join("keepme").exists());
+}
+
+/// A test's clock (`KANBAN_TEST_CLOCK`) lets the sweep delete only in the folder the test named: with no
+/// `KANBAN_WORKSPACE_ROOT` the board would use the person's `~/kanban-workspace`, and a copy of their database names
+/// their own folder. The clock is refused then, and a folder idle since today is not "31 days old".
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_moved_clock_deletes_only_in_the_folder_the_test_named() {
+    if !skip_unless_available("a_moved_clock_deletes_only_in_the_folder_the_test_named") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let elsewhere = tmp.path().join("theirs");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let home = text(tmp.path());
+    // (what, the variables, the folder saved in Settings, whether the clock is used)
+    let unnamed = vec![("HOME".to_string(), home), ("KANBAN_WORKSPACE_ROOT".to_string(), String::new())];
+    let cases = [
+        ("named", Vec::new(), None, true),
+        ("not named", unnamed, None, false),
+        ("another in use", Vec::new(), Some(&elsewhere), false),
+    ];
+    for (what, env, saved, used) in cases {
+        let s = Server::start_with(Options { env, clock: true, ..Options::default() }).await;
+        let c = s.client();
+        if let Some(root) = saved {
+            workspace_settings(&c, json!({"root_path": text(root)})).await;
+        }
+        let root = c.get("/workspace/settings").await.json()["root_path"].as_str().unwrap().to_string();
+        let root = root.replacen('~', &text(tmp.path()), 1);
+        let p = project(&c, "C", "CK").await;
+        ticket(&s, "CK-90", &id(&p), "closed", json!({"status": "done"})).await;
+        c.post_empty("/tickets/CK-90/workspace/init").await.assert_status(200);
+        let folder = Path::new(&root).join("CK-90");
+        assert!(folder.is_dir(), "{what}: {}", folder.display());
+
+        s.clock().forward(31 * 24);
+        // the loop sweeps once a second while the clock is set
+        for _ in 0..if used { 100 } else { 40 } {
+            if !folder.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        c.post("/workspace/sweep", json!({})).await.assert_status(200);
+        assert_eq!(folder.exists(), !used, "{what}\n{}", s.output());
+        let made = common::new_ticket(&c, &id(&p), json!({"title": "now"})).await["created_at"].to_string();
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        assert_eq!(made.contains(&today), !used, "{what}: {made}");
+        let log = logs(&s);
+        assert_eq!(log.contains("KANBAN_TEST_CLOCK is ignored"), !used, "{what}\n{log}");
+        assert!(used || log.contains("KANBAN_WORKSPACE_ROOT"), "{what}: the line names the variable\n{log}");
+    }
+}
+
+/// All the log files of a server.
+#[cfg(debug_assertions)]
+fn logs(s: &Server) -> String {
+    let entries = std::fs::read_dir(s.log_dir()).unwrap().flatten();
+    entries.map(|entry| std::fs::read_to_string(entry.path()).unwrap_or_default()).collect()
+}
+
+/// A copy of a person's database names their workspace folder: a board started on it with a moved clock is at the real
+/// time from its first ticket on.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_board_started_on_a_copied_database_refuses_the_moved_clock() {
+    if !skip_unless_available("a_board_started_on_a_copied_database_refuses_the_moved_clock") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let theirs = tmp.path().join("theirs");
+    std::fs::create_dir(&theirs).unwrap();
+    let person = Server::start().await;
+    let c = person.client();
+    workspace_settings(&c, json!({"root_path": text(&theirs), "enabled": false})).await;
+    let pid = id(&project(&c, "C", "CK").await);
+    let copy = tmp.path().join("kanban.db");
+    let mut db = sqlx::SqliteConnection::connect(&format!("sqlite://{}", text(&person.db_path()))).await.unwrap();
+    sqlx::query("VACUUM INTO ?").bind(text(&copy)).execute(&mut db).await.unwrap();
+
+    let clock = tmp.path().join("clock");
+    std::fs::write(&clock, (31 * 86_400).to_string()).unwrap();
+    let env = vec![("KANBAN_DB_PATH".to_string(), text(&copy)), ("KANBAN_TEST_CLOCK".to_string(), text(&clock))];
+    let s = Server::start_with(Options { env, ..Options::default() }).await;
+    let made = common::new_ticket(&s.client(), &pid, json!({"title": "now"})).await["created_at"].to_string();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    assert!(made.contains(&today), "{made} is not the real time\n{}", s.output());
+    // the start itself refused, before the loops that delete by age began
+    let log = logs(&s);
+    let refused = log.find("the workspace folder in use is").unwrap_or_else(|| panic!("no reason in the log\n{log}"));
+    assert!(refused < log.find("Server started").unwrap(), "{log}");
+}
+
+/// The folder and the switch changed in one request: with Workspace off nothing is swept, and the clock is refused all
+/// the same.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn another_folder_with_workspace_off_ends_the_moved_clock() {
+    if !skip_unless_available("another_folder_with_workspace_off_ends_the_moved_clock") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let s = Server::start_with(Options { clock: true, ..Options::default() }).await;
+    let c = s.client();
+    let pid = id(&project(&c, "C", "CK").await);
+    s.clock().forward(48);
+    workspace_settings(&c, json!({"root_path": text(tmp.path()), "enabled": false})).await;
+    for _ in 0..100 {
+        if logs(&s).contains("the workspace folder in use is") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let made = common::new_ticket(&c, &pid, json!({"title": "now"})).await["created_at"].to_string();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    assert!(made.contains(&today), "{made} is not the real time\n{}", s.output());
 }
 
 #[tokio::test]

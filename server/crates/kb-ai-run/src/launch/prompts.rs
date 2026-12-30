@@ -5,16 +5,17 @@ use std::collections::HashSet;
 
 use kb_ai::context::{RunContext, TicketBlockOptions, instruction_block, ticket_block};
 use kb_ai::providers::merged_config;
-use kb_ai::store::{ai_names, loads};
+use kb_ai::store::{ai_names, get_settings, loads};
 use kb_ai_know::knowledge;
 use kb_ai_know::roles::Role;
+use kb_ai_work::releases;
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::{ai_run, ai_team, member, project, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{Error, run_note};
+use super::{ASK_NOTE, Error, GOAL_NOTE, PLANNING_NOTE, run_note};
 use crate::seams;
 
 /// roles that change the repository's code
@@ -118,13 +119,26 @@ pub fn board_rules(
             "When you need an answer from a subagent, start it synchronously and read its result; a subagent you",
             "continued later does not answer you inside this turn.",
             "",
+            "The way of working, for work that changes code. These are not stages: a small job (a one-line fix) needs no",
+            "separate roles, and which roles to use stays your choice. With no role for a step, do it yourself and say in",
+            "your report that nobody independent did it.",
+            "1. Test cases (the ticket's test cases, not the Dev's own tests) are written from the ticket before the code,",
+            "by a role other than the Dev.",
+            "2. A Reviewer who did not build it reads the change.",
+            "3. Findings are fixed in one batch, at most two rounds. If a must-fix point is still open after that, stop:",
+            "report `partial`, list what is open in `open_items` and `findings`, leave the criteria it touches unticked",
+            "and the ticket in `in-progress`.",
+            "4. Before a second try at something that failed, write in the work log what is different this time; if nothing is, stop and say so.",
+            "",
             "The ticket is the team's shared memory: criteria, plans, review findings and progress go on the board",
             "(ticket_items: comment, work_log, sub_task, criterion, test_case) so people and later runs read them.",
             "A comment written for a role carries `role` (e.g. Reviewer).",
         ],
     );
     lines.push(format!(
-        "Ask a person with ai_run(action='ask') and stop; the board resumes you with the answer.{}",
+        "Ask a person with ai_run(action='ask') and stop; the board resumes you with the answer. Give options they \
+         can click, each with its cost, one suggested; level='can_wait' when you can go on with it meanwhile, \
+         reversible=true when it can be changed later.{}",
         if live { " Messages people send you arrive while you work." } else { "" }
     ));
     fixed(
@@ -178,6 +192,46 @@ pub fn board_rules(
         ],
     );
     lines.join("\n")
+}
+
+/// Puts `more` lines at the end of the trusted block the rules are in.
+fn add_to_rules(rules: &mut String, more: &[String]) {
+    const END: &str = "</board trusted>";
+    if more.is_empty() || !rules.ends_with(END) {
+        return;
+    }
+    rules.truncate(rules.len() - END.len());
+    for line in more {
+        rules.push_str(line);
+        rules.push('\n');
+    }
+    rules.push_str(END);
+}
+
+/// What the lead is told when its ticket is, or is in, a release: what it may decide alone and what waits for a person.
+async fn release_rules(session: &Session, run: &ai_run::Model) -> Result<Vec<String>, Error> {
+    use kb_board::tickets::releases as board;
+    let Some(ticket_id) = run.ticket_id.as_deref() else { return Ok(Vec::new()) };
+    let leads = board::release_of(session, ticket_id).await?.is_some();
+    if !leads && board::open_release_with(session, ticket_id).await?.is_none() {
+        return Ok(Vec::new());
+    }
+    let settings = get_settings(session, &run.project_id).await?;
+    let mut lines = vec![String::new()];
+    lines.extend(kb_ai::ops::decide_rules(&kb_ai::ops::get(Some(&settings))));
+    if leads {
+        lines.extend(
+            [
+                "At the end of this release keep at most 3 lessons.",
+                "The release goes out when the person presses Go on its page: the board then joins it, or opens its pull",
+                "request. Do not ask how or whether to join, merge, squash or publish it, and say nothing about that in",
+                "your report. A question only a person can answer goes with status question and the question in `asks`",
+                "(or `ai_run ask`): one written only into the summary or the open items of a report is not asked.",
+            ]
+            .map(str::to_string),
+        );
+    }
+    Ok(lines)
 }
 
 /// The trusted rules every role (subagent) of a run gets.
@@ -286,6 +340,7 @@ pub async fn build_prompt(
     };
     let mut system =
         board_rules(&ctx, project.as_ref().map_or("", |p| p.name.as_str()), opts.team_roles, opts.live, opts.workspace);
+    add_to_rules(&mut system, &release_rules(session, run).await?);
     let known = knowledge::for_run(session, run, profile).await?;
     if !known.is_empty() {
         system.push_str(&format!("\n\n{known}"));
@@ -342,6 +397,17 @@ pub async fn build_prompt(
     }
     if let Some(note) = opts.note.filter(|n| !n.is_empty()) {
         parts.push(note.to_string());
+    }
+    if let Some(ticket) = ticket.as_ref().filter(|_| run.mode == "work") {
+        if releases::is_planning(session, ticket).await? {
+            let asks_goal = run.instruction.starts_with(kb_board::tickets::goal::ASK_LEAD);
+            parts.push(if asks_goal { GOAL_NOTE } else { PLANNING_NOTE }.to_string());
+        } else if run.trigger != releases::driving::ASKS {
+            parts.extend(releases::told_to_run(session, &ticket.id).await?);
+        }
+    }
+    if run.mode == "ask" {
+        parts.push(ASK_NOTE.to_string());
     }
     parts.push(instruction_block(&ctx, &run.instruction, !names.contains(&run.started_by)));
     if let Some(note) = run_note(&run.trigger) {

@@ -17,6 +17,7 @@
 //! - `blocks.rs` (lines 1704-1808): blocks / blocked by;
 //! - `links.rs` (lines 1814-1966): the other relations between two tickets;
 //! - `branches.rs` (lines 1972-2495): branches, the commit graph and commit details of the linked repository;
+//! - `releases.rs`: what the tickets know of releases (issue #494);
 //! - `reopen.rs` (lines 2494-2862): reopen, undo reopen, the Pending flag and resume;
 //! - `schemas.rs`: the request models of the core routes (`models.py` and `api/tickets.py`).
 
@@ -36,7 +37,10 @@ pub mod comments;
 pub mod core;
 pub mod criteria;
 pub mod delete;
+mod findings;
+pub mod goal;
 pub mod links;
+pub mod releases;
 pub mod reopen;
 pub mod schemas;
 pub mod search;
@@ -58,8 +62,12 @@ pub use branches::{
     get_branch_graph, get_commit_detail, list_branches, update_branch,
 };
 pub use comments::{add_comment, delete_comment, restore_comment, update_comment};
-pub use criteria::{add_acceptance_criterion, delete_acceptance_criterion, toggle_acceptance_criterion};
+pub use criteria::{
+    CheckStatus, NewResult, Recorded, add_acceptance_criterion, clean_commit, delete_acceptance_criterion,
+    record_criterion_result, toggle_acceptance_criterion, update_acceptance_criterion,
+};
 pub use delete::delete_ticket;
+pub use findings::{DECLINE_REFUSED, FindingChange, FindingState, add_finding, list_findings, update_finding};
 pub use links::{VALID_RELATION_TYPES, add_ticket_link, link_tickets, remove_ticket_link};
 pub use reopen::{
     MAX_REASON_LEN, PendingReason, ReopenOptions, clear_pending, reopen_ticket, set_pending, undo_reopen,
@@ -84,6 +92,10 @@ pub use work_log::{
 pub enum Error {
     /// `ValueError`: the text is the message (a 400 on the REST routes).
     Value(String),
+    /// It cannot be done as things are (a 409 on the REST routes); the text says why.
+    Conflict(String),
+    /// A run may not do this (a 403 on the REST routes); the text says why.
+    Forbidden(String),
     /// `sqlalchemy.exc.NoResultFound`: the project of a new ticket does not exist (the MCP tools catch it; on a
     /// REST route it is a 500).
     NoResult(String),
@@ -111,7 +123,11 @@ impl From<GitError> for Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Value(message) | Error::NoResult(message) | Error::Other(message) => f.write_str(message),
+            Error::Value(message)
+            | Error::Conflict(message)
+            | Error::Forbidden(message)
+            | Error::NoResult(message)
+            | Error::Other(message) => f.write_str(message),
             Error::Db(err) => write!(f, "{err}"),
         }
     }

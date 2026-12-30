@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useHasOutsideAi } from '../api/outsideAis';
+import { useAskedWithoutRun } from '../api/questions';
 import {
   DndContext,
   DragOverlay,
@@ -291,7 +293,12 @@ export function Board({
   // The AI Team view exists for a project with AI members; its badge counts what waits for a person
   const hasAiTeam = members.some((m) => m.kind === 'ai');
   const teamOverview = useAiOverview(hasAiTeam ? (projectId ?? '') : '');
-  const waitingForYou = teamOverview.data?.runs.needsInput ?? 0;
+  // a project with no team still has the page once an AI from outside has called: it lists it
+  const hasOutsideAi = useHasOutsideAi(projectId ?? '');
+  // the board's questions and those from outside have no run, so they are counted here; the page stays reachable while
+  // one is open
+  const askedWithoutRun = useAskedWithoutRun(projectId ?? '');
+  const waitingForYou = (teamOverview.data?.runs.needsInput ?? 0) + askedWithoutRun;
 
   function handleDragStart(event: DragStartEvent) {
     setSelectedParentId(null);
@@ -354,7 +361,7 @@ export function Board({
       >
         Canvases
       </button>
-      {hasAiTeam && (
+      {(hasAiTeam || hasOutsideAi || askedWithoutRun > 0) && (
         <button
           type="button"
           className={`${styles.viewBtn} ${viewMode === 'ai_team' ? styles.viewBtnActive : ''}`}

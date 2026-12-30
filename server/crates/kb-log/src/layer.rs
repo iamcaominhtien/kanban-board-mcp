@@ -35,7 +35,8 @@ impl LogWriter {
         Ok(Self { file: Mutex::new(RotatingFile::open(path, max_bytes, backup_count)?), prefix })
     }
 
-    /// Write one record stamped with the current local time.
+    /// Write one record stamped with the current local time: the computer's own, never `kb_base::time::now()`, which
+    /// writes to the log itself.
     pub fn log(&self, level: Level, target: &str, message: &str) {
         self.log_at(Local::now().fixed_offset(), level, target, message);
     }

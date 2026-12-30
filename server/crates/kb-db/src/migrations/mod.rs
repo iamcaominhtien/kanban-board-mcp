@@ -37,12 +37,14 @@ mod m_a2b4c6d8e0f1_ai_v2_reset;
 mod m_a3b4c5d6e7f8_ai_where_you_work;
 mod m_a3c5e7f9b1d4_ai_ticket_pace;
 mod m_a4b5c6d7e8f9_diagram_preview_kind;
+mod m_a5c8e1f3b7d2_ticket_check;
 mod m_a6b7c8d9e0f1_ai_ticket_work;
 mod m_a7c1e3f5b9d2_ai_accounts;
 mod m_a7c9e1f3b567_ai_pause_facts;
 mod m_a7c9e1f3b5d8_ai_repo_scan_job;
 mod m_a8b9c0d1e2f3_add_sub_tasks;
 mod m_a9b8c7d6e5f4_ai_members;
+mod m_a9c1e3f5b7d2_release_last_look;
 mod m_a9c3e5b7d1f4_add_idea_body_rev;
 mod m_b1c2d3e4f5a6_ai_board_assistant;
 mod m_b2c3d4e5f6a7_add_wont_do_reason;
@@ -52,7 +54,9 @@ mod m_b3e1c9d7a5f2_ai_team_v2_repair;
 mod m_b3e5f7a9c1d2_docs_ai_page_sessions;
 mod m_b5c6d7e8f9a0_docs_edit_policy;
 mod m_b5e7d9f1a3c4_wave5_pinned_wave_and_run_retention;
+mod m_b6d8f0a2c4e7_review_findings_and_board_commits;
 mod m_b7c8d9e0f1a2_ai_auto_trip;
+mod m_b7d9f1a3c5e8_mcp_client;
 mod m_b8c2d4e6f801_ai_run_report_back;
 mod m_b8c9d0e1f2a3_canvas;
 mod m_b8d0f2a4c678_ai_resources;
@@ -79,6 +83,7 @@ mod m_d3e4f5a6b7c8_ai_members_polish;
 mod m_d4a6c8e0b2f4_idea_advice_facts;
 mod m_d4e5f6a7b8c9_add_start_date;
 mod m_d4e6f8a0b123_ai_origin;
+mod m_d4f6b8a0c2e5_release;
 mod m_d5e6f7a8b9c0_add_project_repo_path;
 mod m_d5f7b9c1e3a4_ai_chat_seen_at;
 mod m_d7a9c1e3f5b8_ai_memory_notes;
@@ -88,12 +93,14 @@ mod m_d8e0f2a4b6c8_story_and_decisions;
 mod m_d9e0f1a2b3c4_ai_chat_feedback;
 mod m_e1f3a5c7b9d2_ai_grant_role;
 mod m_e2a4c6e8b0d1_ai_touch_mark;
+mod m_e2a4c6f8b0d3_ai_question;
 mod m_e2f3a4b5c6d7_docs_comments;
 mod m_e4b6d8f0a2c3_docs_rich_tables;
 mod m_e4f5a6b7c8d9_ai_safety_cost;
 mod m_e5f6a7b8c9d0_add_links;
 mod m_e5f7a9b1c234_ai_team_dismissed;
 mod m_e6611f7871e7_ai_team_v2;
+mod m_e6a8c0b2d4f6_release_goal;
 mod m_e6a8c0d2f4b6_docs_ai_v1_leftovers;
 mod m_e6f7a8b9c0d1_add_ticket_repo_path;
 mod m_e7f1a2b3c4d5_ai_run_context;
@@ -102,6 +109,7 @@ mod m_e8f9a0b1c2d3_ai_run_limit_defaults;
 mod m_f1a2b3c4d5e6_add_idea_ticket_table;
 mod m_f1c3e5a7b9d2_run_hold_index_on_servers;
 mod m_f3a4b5c6d7e8_diagrams;
+mod m_f3b5d7a9c1e6_release_driver;
 mod m_f4a6b8c0d2e4_idea_space_model;
 mod m_f5a6b7c8d9e0_ai_provider_config;
 mod m_f6a8b0c2d345_ai_autopilot;
@@ -334,6 +342,14 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "a9c3e5b7d1f4" => m_a9c3e5b7d1f4_add_idea_body_rev::upgrade(conn).await,
         "c1e3a5b7d9f2" => m_c1e3a5b7d9f2_idea_weekly_grooming_off::upgrade(conn).await,
         "d4a6c8e0b2f4" => m_d4a6c8e0b2f4_idea_advice_facts::upgrade(conn).await,
+        "b6d8f0a2c4e7" => m_b6d8f0a2c4e7_review_findings_and_board_commits::upgrade(conn).await,
+        "a5c8e1f3b7d2" => m_a5c8e1f3b7d2_ticket_check::upgrade(conn).await,
+        "e2a4c6f8b0d3" => m_e2a4c6f8b0d3_ai_question::upgrade(conn).await,
+        "b7d9f1a3c5e8" => m_b7d9f1a3c5e8_mcp_client::upgrade(conn).await,
+        "d4f6b8a0c2e5" => m_d4f6b8a0c2e5_release::upgrade(conn).await,
+        "e6a8c0b2d4f6" => m_e6a8c0b2d4f6_release_goal::upgrade(conn).await,
+        "f3b5d7a9c1e6" => m_f3b5d7a9c1e6_release_driver::upgrade(conn).await,
+        "a9c1e3f5b7d2" => m_a9c1e3f5b7d2_release_last_look::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -450,7 +466,15 @@ mod tests {
                 "f8a1b2c3d4e5",
                 "a9c3e5b7d1f4",
                 "c1e3a5b7d9f2",
-                "d4a6c8e0b2f4"
+                "d4a6c8e0b2f4",
+                "b6d8f0a2c4e7",
+                "a5c8e1f3b7d2",
+                "e2a4c6f8b0d3",
+                "b7d9f1a3c5e8",
+                "d4f6b8a0c2e5",
+                "e6a8c0b2d4f6",
+                "f3b5d7a9c1e6",
+                "a9c1e3f5b7d2"
             ]
         );
     }

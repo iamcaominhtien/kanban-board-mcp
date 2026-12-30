@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { aiApi, isActive, useAiMutation, useTicketRuns } from '../../api/ai';
-import { extractError } from '../../api/extractError';
 import type { Ticket } from '../../types';
+import type { BoardRun } from '../../types/ai';
 import { useToast } from '../Toast';
 import { useScheduleList } from '../../api/schedules';
 import { useSchedules } from '../schedules/SchedulesContext';
@@ -12,13 +12,106 @@ import { AccountNote } from './accounts/AccountBanner';
 import { SignInAgainButton } from './accounts/SignedOutBanners';
 import './accounts/accountsMember.css';
 import { AiAvatar, RunStateChip, SparkleIcon, fmtElapsed, secondsSince, useAiBoardState, useNow } from './aiUi';
+import { useReadOnly } from './questions/useReadOnly';
+import { NO_RIGHT } from './release/releaseLogic';
+import { Note, TextLink } from './release/releaseParts';
+import { useStartAnyway, type StartAnyway, type StartProblem } from './release/useStartAnyway';
 import { LineIcon } from '../ui/LineIcon';
 import { useRunStepsCount } from '../../api/runCounters';
 
 // The run view and its parts live in RunView.tsx; the ticket's AI activity in activity/AiActivity.tsx
 export { RunView } from './RunView';
 export { RunTree as RunSteps } from './run/RunTree';
-export { QuestionCard } from './QuestionCard';
+
+/** The dot on the Run button while a run is active: it pulses while the AI works. A run that only waits has none. */
+function RunDot({ state }: Readonly<{ state: BoardRun['state'] }>) {
+  if (!isActive(state) || state === 'queued') return null;
+  return (
+    <span
+      className={state === 'running' || state === 'starting' ? 'ai-pulse' : undefined}
+      style={{
+        position: 'absolute',
+        top: -2,
+        right: -2,
+        width: 9,
+        height: 9,
+        borderRadius: '50%',
+        background: state === 'needs_input' ? '#5B6F86' : '#2E6F40',
+        border: '1.5px solid #fff',
+      }}
+    />
+  );
+}
+
+/** Why the run did not start, under the Run button of the ticket. */
+function HeaderProblem({ problem }: Readonly<{ problem: StartProblem }>) {
+  return (
+    <div className="rl rl-start-problem">
+      <Note
+        tone="bad"
+        action={
+          problem.again && (
+            <TextLink focus onClick={problem.again}>
+              Try again
+            </TextLink>
+          )
+        }
+      >
+        {problem.text}
+      </Note>
+    </div>
+  );
+}
+
+/** The menu beside Run. `canRun` is false when no run can start now; `count` is the ticket's schedules. */
+function RunMenu({
+  count,
+  canRun,
+  onRun,
+  onSchedule,
+  onView,
+  onClose,
+}: Readonly<{
+  count: number;
+  canRun: boolean;
+  onRun: () => void;
+  onSchedule: () => void;
+  onView: () => void;
+  onClose: () => void;
+}>) {
+  const pick = (action: () => void) => () => {
+    onClose();
+    action();
+  };
+  return (
+    <div className="sc-menu ai-root" role="menu" data-testid="run-menu">
+      {canRun && (
+        <button type="button" role="menuitem" className="ai-mi" data-testid="menu-run-now" onClick={pick(onRun)}>
+          <PlayIcon size={14} /> Run now
+        </button>
+      )}
+      <button type="button" role="menuitem" className="ai-mi" data-testid="menu-schedule" onClick={pick(onSchedule)}>
+        <CalendarIcon size={14} /> Schedule a run…
+      </button>
+      <div className="sc-menu-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="ai-mi"
+        data-testid="menu-view-schedules"
+        style={{ color: '#5B6B60' }}
+        onClick={pick(onView)}
+      >
+        <ListIcon size={14} /> View schedules for this ticket
+        {count > 0 && (
+          <span className="ai-tab-count" style={{ marginLeft: 'auto' }}>
+            {count}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
 
 /**
  * Sparkle Run button for the ticket header, with a pulsing dot while a run is active. Its menu starts a run now,
@@ -27,15 +120,18 @@ export { QuestionCard } from './QuestionCard';
 export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; active: boolean; onClick: () => void }) {
   const { runsByTicket, members } = useAiBoardState();
   const { openEditor, viewForTicket } = useSchedules();
-  const toast = useToast();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLSpanElement>(null);
   const schedules = useScheduleList(ticket.projectId, ticket.id);
   const run = runsByTicket.get(ticket.id);
-  const live = run && (run.state === 'running' || run.state === 'starting');
   const assignee = ticket.assignee ? members.get(ticket.assignee) : undefined;
   const canRun = !!assignee && !(run && isActive(run.state));
   const runMut = useAiMutation(() => aiApi.run(ticket.id));
+  const starter = useStartAnyway(ticket, async () => {
+    await runMut.mutateAsync(undefined);
+    if (!active) onClick();
+  });
+  const readOnly = useReadOnly(ticket.projectId);
   const count = schedules.data?.items.length ?? 0;
   useEffect(() => {
     if (!menu) return undefined;
@@ -45,27 +141,23 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
     document.addEventListener('mousedown', down);
     return () => document.removeEventListener('mousedown', down);
   }, [menu]);
+  const off = canRun && readOnly;
+  const runWith = readOnly ? NO_RIGHT : `Start a run with ${assignee?.name}`;
+  const runTitle = canRun ? runWith : 'AI runs';
   const border = (on: boolean) => `1px solid ${on ? '#2E6F40' : '#E3E8E5'}`;
   return (
     <span ref={menuRef} style={{ position: 'relative', display: 'inline-flex' }}>
       <button
         type="button"
-        onClick={async () => {
+        onClick={() => {
           // With a team assigned and nothing running, the sparkle is the Run button; it then shows the run
-          if (canRun) {
-            try {
-              await runMut.mutateAsync(undefined);
-            } catch (err) {
-              toast.error("Couldn't start the run", extractError(err));
-              return;
-            }
-            if (!active) onClick();
-            return;
-          }
-          onClick();
+          if (!canRun) onClick();
+          else if (!readOnly && !starter.busy) void starter.start();
         }}
+        aria-disabled={off || undefined}
+        aria-busy={starter.busy || undefined}
         aria-label={canRun ? `Run ${assignee?.name}` : 'AI runs'}
-        title={canRun ? `Start a run with ${assignee?.name}` : 'AI runs'}
+        title={runTitle}
         data-testid="ticket-ai-tab"
         data-can-run={canRun ? 'true' : undefined}
         style={{
@@ -79,14 +171,14 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
           borderRadius: '8px 0 0 8px',
           border: border(active),
           background: active ? '#F1F8F3' : '#fff',
-          color: '#2E6F40',
+          color: off ? '#5B6B60' : '#2E6F40',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          cursor: 'pointer',
+          cursor: off ? 'default' : 'pointer',
         }}
       >
-        <SparkleIcon size={14} />
+        {starter.busy ? <span className="ck-spin" /> : <SparkleIcon size={14} />}
         {canRun && 'Run'}
       </button>
       <button
@@ -114,73 +206,23 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
       >
         <ChevronIcon size={12} />
       </button>
-      {run && isActive(run.state) && run.state !== 'queued' && (
-        <span
-          className={live ? 'ai-pulse' : undefined}
-          style={{
-            position: 'absolute',
-            top: -2,
-            right: -2,
-            width: 9,
-            height: 9,
-            borderRadius: '50%',
-            background: run.state === 'needs_input' ? '#5B6F86' : '#2E6F40',
-            border: '1.5px solid #fff',
-          }}
-        />
+      {run && <RunDot state={run.state} />}
+      {off && (
+        <span className="rl-run-off">
+          <LineIcon name="lock" size={14} /> {NO_RIGHT}
+        </span>
       )}
+      {starter.window}
+      {starter.problem && <HeaderProblem problem={starter.problem} />}
       {menu && (
-        <div className="sc-menu ai-root" role="menu" data-testid="run-menu">
-          {canRun && (
-            <button
-              type="button"
-              role="menuitem"
-              className="ai-mi"
-              data-testid="menu-run-now"
-              onClick={async () => {
-                setMenu(false);
-                try {
-                  await runMut.mutateAsync(undefined);
-                } catch (err) {
-                  toast.error("Couldn't start the run", extractError(err));
-                }
-              }}
-            >
-              <PlayIcon size={14} /> Run now
-            </button>
-          )}
-          <button
-            type="button"
-            role="menuitem"
-            className="ai-mi"
-            data-testid="menu-schedule"
-            onClick={() => {
-              setMenu(false);
-              openEditor({ ticketId: ticket.id, memberId: assignee?.id });
-            }}
-          >
-            <CalendarIcon size={14} /> Schedule a run…
-          </button>
-          <div className="sc-menu-sep" />
-          <button
-            type="button"
-            role="menuitem"
-            className="ai-mi"
-            data-testid="menu-view-schedules"
-            style={{ color: '#5B6B60' }}
-            onClick={() => {
-              setMenu(false);
-              viewForTicket(ticket.id);
-            }}
-          >
-            <ListIcon size={14} /> View schedules for this ticket
-            {count > 0 && (
-              <span className="ai-tab-count" style={{ marginLeft: 'auto' }}>
-                {count}
-              </span>
-            )}
-          </button>
-        </div>
+        <RunMenu
+          count={count}
+          canRun={canRun && !readOnly}
+          onRun={() => void starter.start()}
+          onSchedule={() => openEditor({ ticketId: ticket.id, memberId: assignee?.id })}
+          onView={() => viewForTicket(ticket.id)}
+          onClose={() => setMenu(false)}
+        />
       )}
     </span>
   );
@@ -244,6 +286,26 @@ export function TicketAiStrips({ ticket }: { ticket: Ticket }) {
 // Board card footer
 // ---------------------------------------------------------------------------
 
+/** What starts a run from a card; a person who may only read is told so. */
+function CardStart({ starter, children }: Readonly<{ starter: StartAnyway; children: ReactNode }>) {
+  const { off } = starter;
+  return (
+    <>
+      <button
+        type="button"
+        className="ai-link"
+        style={{ marginLeft: 'auto', ...(off && { color: '#5B6B60', cursor: 'default' }) }}
+        aria-disabled={off ? true : undefined}
+        title={off || undefined}
+        onClick={() => void starter.start()}
+      >
+        {children}
+      </button>
+      {starter.window}
+    </>
+  );
+}
+
 /** The AI line on a board card: run, queued, needs input, failed, summary ready. */
 export function CardAiFooter({ ticket }: { ticket: Ticket }) {
   const { runsByTicket, members, settings } = useAiBoardState();
@@ -252,6 +314,10 @@ export function CardAiFooter({ ticket }: { ticket: Ticket }) {
   const runMut = useAiMutation(() => aiApi.run(ticket.id));
   const retry = useAiMutation((id: string) => aiApi.retry(id));
   const toast = useToast();
+  const failed = ({ text, again }: StartProblem) =>
+    toast.error("Couldn't start the run", text, undefined, again && { label: 'Try again', onClick: again });
+  const starter = useStartAnyway(ticket, () => runMut.mutateAsync(undefined), failed);
+  const restarter = useStartAnyway(ticket, () => retry.mutateAsync(run?.runId ?? ''), failed);
   const live = run?.state === 'running' || run?.state === 'starting';
   useNow(1000, !!live);
   // live from the AI's events, without the whole board rendering again (api/runCounters.ts)
@@ -319,14 +385,7 @@ export function CardAiFooter({ ticket }: { ticket: Ticket }) {
     return (
       <div className="ai-card-footer ai-card-footer-failed" onClick={stop}>
         <RunStateChip state={run.state} />
-        <button
-          type="button"
-          className="ai-link"
-          style={{ marginLeft: 'auto' }}
-          onClick={() => retry.mutate(run.runId)}
-        >
-          Retry
-        </button>
+        <CardStart starter={restarter}>Retry</CardStart>
       </div>
     );
   if (run?.state === 'finished' && ticket.status === 'review')
@@ -361,34 +420,16 @@ export function CardAiFooter({ ticket }: { ticket: Ticket }) {
       <div className="ai-card-footer" onClick={stop} data-testid="card-ai-ended">
         <RunStateChip state={run.state} />
         {run.endedAt && <span className="ai-muted">{clockTime(run.endedAt)}</span>}
-        <button
-          type="button"
-          className="ai-link"
-          style={{ marginLeft: 'auto' }}
-          onClick={() => retry.mutate(run.runId)}
-        >
-          Run again
-        </button>
+        <CardStart starter={restarter}>Run again</CardStart>
       </div>
     );
   if (assignee && !['done', 'wont_do', 'review', 'testing'].includes(ticket.status))
     return (
       <div className="ai-card-footer" onClick={stop}>
         <span className="ai-muted">Assigned · not started</span>
-        <button
-          type="button"
-          className="ai-link"
-          style={{ marginLeft: 'auto' }}
-          onClick={async () => {
-            try {
-              await runMut.mutateAsync(undefined);
-            } catch (err) {
-              toast.error("Couldn't start the run", extractError(err));
-            }
-          }}
-        >
+        <CardStart starter={starter}>
           Run <LineIcon name="play" size={12} />
-        </button>
+        </CardStart>
       </div>
     );
   return null;

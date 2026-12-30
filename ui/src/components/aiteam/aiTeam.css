@@ -30,6 +30,16 @@
   color: #5b6b60;
   line-height: 1.5;
 }
+/* The columns follow from the width alone, never from the numbers: a count that grows adds no line, so the questions
+   below keep their places under the pointer. */
+.at-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, max-content));
+  gap: 4px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .at-hint-sm {
   font-size: 11.5px;
   color: #5b6b60;

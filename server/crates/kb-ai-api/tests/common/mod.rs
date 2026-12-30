@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod rec;
+pub mod releases;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -35,6 +36,8 @@ pub struct Fixture {
     /// The folder of the login on this computer (`CLAUDE_CONFIG_DIR`).
     pub claude: PathBuf,
     _tmp: tempfile::TempDir,
+    /// The variables its server was started with.
+    env: Vec<(String, String)>,
 }
 
 /// The programs that open a folder in a file manager.
@@ -60,12 +63,17 @@ fn system_programs(tmp: &std::path::Path) -> PathBuf {
 
 /// The folder-and-environment of a fixture: `with_cli` puts the fake first on `PATH` (and none at all when false).
 pub async fn start(name: &str, with_cli: bool, extra: &[(&str, &str)]) -> Option<Fixture> {
-    start_on(name, with_cli, extra, FileManager::AsInstalled).await
+    start_on(name, with_cli, extra, FileManager::AsInstalled, false).await
 }
 
 /// `start` with the fake CLI, on a computer without a file manager, whatever this one has.
 pub async fn start_without_file_manager(name: &str) -> Option<Fixture> {
-    start_on(name, true, &[], FileManager::Hidden).await
+    start_on(name, true, &[], FileManager::Hidden, false).await
+}
+
+/// `start` with the fake CLI and a clock the test moves (`Server::clock`).
+pub async fn start_with_clock(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
+    start_on(name, true, extra, FileManager::AsInstalled, true).await
 }
 
 /// Whether the server of a fixture finds the file manager of this computer.
@@ -74,7 +82,13 @@ enum FileManager {
     Hidden,
 }
 
-async fn start_on(name: &str, with_cli: bool, extra: &[(&str, &str)], file_manager: FileManager) -> Option<Fixture> {
+async fn start_on(
+    name: &str,
+    with_cli: bool,
+    extra: &[(&str, &str)],
+    file_manager: FileManager,
+    clock: bool,
+) -> Option<Fixture> {
     if !skip_unless_available(name) {
         return None;
     }
@@ -110,11 +124,39 @@ async fn start_on(name: &str, with_cli: bool, extra: &[(&str, &str)], file_manag
         // the server starts the runs of the AI team in its own process (as `monkeypatch.delenv("KANBAN_RUNNER")` of the
         // Python tests does for the app they call), not in a runner process
         ("KANBAN_RUNNER".into(), "inprocess".into()),
+        // a worker thread has 2 MB; what the board does must fit well below that, also in a build without optimisation:
+        // a server whose stack is full dies in the middle of a request
+        ("RUST_MIN_STACK".into(), "1300000".into()),
     ];
     env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-    let server = Server::start_with(Options { env, ..Options::default() }).await;
+    let server = Server::start_with(Options { env: env.clone(), clock, ..Options::default() }).await;
     let c = server.client();
-    Some(Fixture { server, c, accounts, bin, claude, _tmp: tmp })
+    Some(Fixture { server, c, accounts, bin, claude, env, _tmp: tmp })
+}
+
+/// One more server on the database, the folders and the clock of the fixture's, which may still run.
+pub async fn another(f: &Fixture) -> Server {
+    let first = &f.server;
+    let roots = std::env::join_paths([first.dir().to_path_buf(), std::env::temp_dir()]).expect("roots");
+    let folders = [
+        ("KANBAN_CONFIG_DIR", first.config_dir()),
+        ("KANBAN_DB_PATH", first.db_path()),
+        ("KANBAN_LOG_DIR", first.log_dir()),
+        ("KANBAN_WORKSPACE_ROOT", first.workspace_root()),
+        ("KANBAN_UPLOADS_DIR", first.uploads_dir()),
+        ("KANBAN_AI_ROOTS", PathBuf::from(roots)),
+        ("KANBAN_TEST_CLOCK", first.dir().join("clock")),
+    ];
+    let mut env = f.env.clone();
+    let folders = folders.iter().filter(|(name, path)| *name != "KANBAN_TEST_CLOCK" || path.exists());
+    env.extend(folders.map(|(name, path)| (name.to_string(), path.to_string_lossy().into_owned())));
+    Server::start_with(Options { env, ..Options::default() }).await
+}
+
+/// The first column of a query (named `x`), as texts, in its order.
+pub async fn column(server: &Server, sql: &str, params: &[Value]) -> Vec<String> {
+    let list = scalar(server, &format!("SELECT json_group_array(x) FROM ({sql})"), params).await;
+    serde_json::from_value(list).expect("a list of texts")
 }
 
 /// A connection to the running server's SQLite file (WAL: the server keeps serving).
@@ -467,24 +509,34 @@ pub struct Ctl {
 impl Ctl {
     /// Change variables of the stand-in CLI (a later call keeps the earlier ones that it does not name).
     pub fn set(&self, pairs: &[(&str, &str)]) {
+        self.write(pairs, "");
+    }
+
+    /// [`Ctl::set`], and shell lines that run before the CLI, in the folder it works in.
+    pub fn write(&self, pairs: &[(&str, &str)], script: &str) {
         let mut values = self.values.lock().unwrap_or_else(|e| e.into_inner());
         for (key, value) in pairs {
             values.insert((*key).to_string(), (*value).to_string());
         }
         let text: String = values.iter().map(|(k, v)| format!("export {k}='{}'\n", v.replace('\'', "'\\''"))).collect();
-        std::fs::write(&self.path, text).expect("write the control file");
+        std::fs::write(&self.path, text + script).expect("write the control file");
     }
 }
 
 /// `start` with the controllable stand-in (see `Ctl`).
 pub async fn start_ctl(name: &str, extra: &[(&str, &str)]) -> Option<(Fixture, Ctl)> {
+    start_ctl_on(name, extra, false).await
+}
+
+/// [`start_ctl`], with a clock the test moves when `clock` is set.
+pub async fn start_ctl_on(name: &str, extra: &[(&str, &str)], clock: bool) -> Option<(Fixture, Ctl)> {
     let dir = tempfile::Builder::new().prefix("kb-ai-api-ctl-").tempdir().expect("temporary folder");
     let path = dir.path().join("fake.env");
     std::fs::write(&path, "").expect("control file");
     let mut env: Vec<(&str, String)> = vec![("FAKE_CTL", path.to_string_lossy().into_owned())];
     env.extend(extra.iter().map(|(k, v)| (*k, (*v).to_string())));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let f = start(name, true, &env).await?;
+    let f = start_on(name, true, &env, FileManager::AsInstalled, clock).await?;
     let claude = f.bin.join("claude");
     let script = format!(
         "#!/bin/sh\n[ -f \"$FAKE_CTL\" ] && . \"$FAKE_CTL\"\nexec \"{}\" \"$@\"\n",

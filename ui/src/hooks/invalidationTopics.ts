@@ -24,13 +24,23 @@ const TOPIC_KEYS: Record<string, QueryKey[]> = {
   comments: [['ticket'], ['tickets'], ['wont_do_tickets'], ['project_activities'], ...TICKET_DOCS],
   // A ticket changed (the AI runner wrote a comment, its question, Pending, the work log; an AI moved or edited it):
   // the ticket, the lists that show it, the lane counts and its activity
-  tickets: [['ticket'], ['tickets'], ['wont_do_tickets'], ['ticket-lane-counts'], ['project_activities']],
+  tickets: [
+    ['ticket'],
+    ['tickets'],
+    ['wont_do_tickets'],
+    ['ticket-lane-counts'],
+    ['project_activities'],
+    // the last ticket of an AI from outside
+    ['ai', 'outside'],
+  ],
   // A ticket's text changed (an AI's MCP tool wrote it): the Docs pages it names and the pages' backlinks
   ticket_docs: TICKET_DOCS,
   // Docs pages changed: every Docs query (tree, pages, comments, backlinks, a ticket's pages)
   docs: [['docs']],
   // Shared highlights on a page changed (kb-docs docs_highlights.rs): the pages' highlight lists only
   docs_highlights: [['docs', 'highlights']],
+  // An AI from outside asked a question
+  outside: [['ai', 'outside']],
 };
 
 /** What an SSE message asks to refetch: topic names, or null for everything. */

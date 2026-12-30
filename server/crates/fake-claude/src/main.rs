@@ -5,6 +5,8 @@
 //! uncaught exception (a missing `--session-id`, a closed stdin at the sign-in prompt) this program prints one line on
 //! stderr and exits 1, as Python does after its traceback.
 
+mod release;
+
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio, exit};
@@ -868,9 +870,88 @@ fn assistant_turn(args: &[String], prompt_text: &str, session: &str) -> ! {
     exit(0)
 }
 
+/// Plays the PM who is asked about the goal of a release (issue #495): FAKE_CLAUDE_GOAL is the JSON of the write it
+/// makes (`goal`, `said`, `points`), sent through the board's real MCP tool with the run's own token. Only a run that
+/// was asked for it writes; FAKE_CLAUDE_GOAL_LOG keeps the board's answer.
+fn write_goal(args: &[String], prompt_text: &str, page: &str) {
+    let asked = prompt_text.split_once("action='write', ticket_id=\"").and_then(|(_, rest)| rest.split_once('"'));
+    let Some((ticket_id, _)) = asked else { return };
+    let Ok(Value::Object(mut call)) = serde_json::from_str::<Value>(page) else {
+        crash("ValueError: FAKE_CLAUDE_GOAL is not a JSON object")
+    };
+    call.insert("item".into(), json!("goal"));
+    call.insert("action".into(), json!("write"));
+    call.insert("ticket_id".into(), json!(ticket_id));
+    let answer = call_board(args, &json!({"name": "ticket_items", "arguments": call}));
+    if let Some(log) = env_set("FAKE_CLAUDE_GOAL_LOG") {
+        append(&log, &format!("{answer}\n"));
+    }
+    emit(json!({
+        "type": "assistant",
+        "message": {"content": [
+            {"type": "tool_use", "id": "v2goal", "name": "mcp__kanban__ticket_items", "input": {"item": "goal"}}
+        ]},
+    }));
+}
+
+/// FAKE_CLAUDE_V2_NOTE (a text): the run writes it in the work log of the ticket on whose branch (`ai/KEY-...`) it
+/// works; FAKE_CLAUDE_V2_NOTE_ASKED: only when the board asks what the next try does differently.
+fn write_note(args: &[String], prompt_text: &str) {
+    let asked = prompt_text.contains("does not say what the next one does differently");
+    let note = env_set("FAKE_CLAUDE_V2_NOTE").or_else(|| env_set("FAKE_CLAUDE_V2_NOTE_ASKED").filter(|_| asked));
+    let Some(note) = note else { return };
+    let branch = Command::new("git").args(["branch", "--show-current"]).output();
+    let branch = branch.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default();
+    let mut parts = branch.trim_start_matches("ai/").splitn(3, '-');
+    let (Some(project), Some(number)) = (parts.next(), parts.next()) else { return };
+    let arguments = json!({
+        "item": "work_log", "action": "add", "ticket_id": format!("{project}-{number}"), "author": "AI",
+        "role": "Developer", "note": note, "log_kind": "investigation",
+    });
+    let answer = call_board(args, &json!({"name": "ticket_items", "arguments": arguments}));
+    if let Some(log) = env_set("FAKE_CLAUDE_NOTE_LOG") {
+        append(&log, &format!("{answer}\n"));
+    }
+}
+
+/// One `tools/call` of the board's MCP server named in `--mcp-config`, on this computer; the answer as it came.
+fn call_board(args: &[String], params: &Value) -> String {
+    let config = args.iter().position(|a| a == "--mcp-config").and_then(|at| args.get(at + 1));
+    let config: Value = config.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+    let server = &config["mcpServers"]["kanban"];
+    let url = server["url"].as_str().unwrap_or_default();
+    let Some((host, path)) = url.strip_prefix("http://").and_then(|rest| rest.split_once('/')) else {
+        return format!("no board address: {url}");
+    };
+    let token = server["headers"]["Authorization"].as_str().unwrap_or_default();
+    let body = dumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}));
+    let request = format!(
+        "POST /{path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: {token}\r\nContent-Type: application/json\r\n\
+         Accept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let sent = std::net::TcpStream::connect(host).and_then(|mut stream| {
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        stream.write_all(request.as_bytes())?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer)?;
+        Ok(answer)
+    });
+    sent.unwrap_or_else(|err| format!("the board did not answer: {err}"))
+}
+
 /// AI v2: the lead runs a command, asks a subagent (its events carry parent_tool_use_id), and ends with the structured
 /// report (--json-schema). FAKE_CLAUDE_V2_WAIT_MESSAGE: wait for one message on stdin first. Returns the report.
 fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &mut Stdin) -> Value {
+    if let Some(report) = release::turn(args, prompt_text) {
+        emit(json!({
+            "type": "assistant",
+            "message": {"content": [
+                {"type": "tool_use", "id": "v2out", "name": "StructuredOutput", "input": report.clone()}
+            ]},
+        }));
+        return report;
+    }
     emit(json!({
         "type": "assistant",
         "message": {"content": [
@@ -935,6 +1016,11 @@ fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &m
             }));
         }
     }
+    // FAKE_CLAUDE_V2_PROMPTS (a file): what each run was told, as a line of JSON
+    if let Some(prompts) = env_set("FAKE_CLAUDE_V2_PROMPTS") {
+        append(&prompts, &format!("{}\n", dumps(&json!(prompt_text))));
+    }
+    write_note(args, prompt_text);
     // Failure modes of a v2 run, for the UI scenarios. Each only acts when its variable is set:
     // FAKE_CLAUDE_V2_FAIL (the text of the error) ends the run as the CLI does on an API error, FAKE_CLAUDE_V2_HANG keeps
     // it "working" with no further output until the board stops it, FAKE_CLAUDE_V2_DELAY (seconds) is a slow run.
@@ -947,6 +1033,9 @@ fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &m
     }
     if let Some(delay) = env_set("FAKE_CLAUDE_V2_DELAY") {
         sleep(py_float(&delay));
+    }
+    if let Some(page) = env_set("FAKE_CLAUDE_GOAL") {
+        write_goal(args, prompt_text, &page);
     }
     let mut heard = String::new();
     if live && env_set("FAKE_CLAUDE_V2_WAIT_MESSAGE").is_some() {
@@ -961,15 +1050,24 @@ fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &m
             }
         }
     }
-    let report = if mode == "v2_ask" {
+    // a resume with the answers ends the run; FAKE_CLAUDE_V2_ASKS (a JSON list of texts or objects) is what it asks
+    // before that
+    let answered = ["answered your question", "Your questions are answered."]
+        .iter()
+        .find_map(|mark| prompt_text.split_once(mark))
+        .filter(|_| args.iter().any(|a| a == "--resume"));
+    let asks = env_set("FAKE_CLAUDE_V2_ASKS").filter(|_| answered.is_none()).map(|text| {
+        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| crash("ValueError: FAKE_CLAUDE_V2_ASKS is not JSON"))
+    });
+    let report = if let Some(asks) = asks {
+        json!({"status": "question", "summary": "I need your answer.", "asks": asks})
+    } else if mode == "v2_ask" {
         json!({
             "status": "question",
             "summary": "I need to know the database.",
             "asks": ["Which database: SQLite or PostgreSQL?"],
         })
-    } else if let Some((_, after)) =
-        prompt_text.split_once("answered your question").filter(|_| args.iter().any(|a| a == "--resume"))
-    {
+    } else if let Some((_, after)) = answered {
         let head: String = after.chars().take(120).collect();
         json!({"status": "done", "summary": format!("Done with your answer: {}", strip(&head)), "lessons": []})
     } else {

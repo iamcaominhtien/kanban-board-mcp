@@ -1146,6 +1146,706 @@
       "page": "canvas_a2",
       "w": 2680,
       "h": 3497
+    },
+    "WidgetKit.dc.html": {
+      "title": "Every widget",
+      "page": "home_widgets",
+      "w": 1760,
+      "h": 3089,
+      "canvas_version": "1798314564-acae",
+      "bytes": 89059,
+      "sha256": "5df0e1a97053778cacf81309c8b94423ae4cde4c9430896ab585aede59a342e7",
+      "image_sha256": "4317c9a0e65d9e68282ddc86b305fe3c50786c60486cb3a617d1b46c9f097ba5"
+    },
+    "LayoutShelf.dc.html": {
+      "title": "1. Shelf — widgets on the land, the whole sky open",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 29856,
+      "sha256": "0ba40c95c855c0fc01da46876d71d18b99f2761c562ea66d11901bcc69eb3ce3",
+      "image_sha256": "683f7bc2b1f525b456f6d203cc5ef4e80f4d1378639b820446eebf1a13db9fe8"
+    },
+    "LayoutSide.dc.html": {
+      "title": "2. Column — widgets on the left, painting on the right",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 27963,
+      "sha256": "490e8d96e2a60690aa46c5aef21d0e996dcf17b3826e638169d59a708fbdaad3",
+      "image_sha256": "578f9a1a4b8629fdc520815898221ea47ee7240db8b2e873b584aeaafc6c93cc"
+    },
+    "LayoutQuiet.dc.html": {
+      "title": "3. One line — mostly the painting",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 20520,
+      "sha256": "93cda2655161375e4c428e38f15ba58dfa3c8aa1f208bf85871d3252c2901336",
+      "image_sha256": "f349be141345ed3a68a3eed286eaba3bcfddf5d600a670918bd821fe01467bd1"
+    },
+    "LayoutLock.dc.html": {
+      "title": "Lock screen — view only",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 16374,
+      "sha256": "ab52157e7b4b6f3660bf979392f86f1300492cce0a42e6562a3ecb6754fe4554",
+      "image_sha256": "d3d61ffa7396b1d60da9fea45fb7538ef20ed3b4a3f912cf097b50687db97979"
+    },
+    "Shelf169.dc.html": {
+      "title": "16:9 — 12 squares wide",
+      "page": "home_layouts",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 32762,
+      "sha256": "00d685c76d98f54fdfa610068d4cf96e495dbbe3faf7864e79fb2bb8e3271395",
+      "image_sha256": "dfb7ef7c247f645e593150c6504c853c0b7e1ea1e79696e7e3fb9ceae0cec852"
+    },
+    "Shelf219.dc.html": {
+      "title": "21:9 — 16 squares wide",
+      "page": "home_layouts",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 37795,
+      "sha256": "35c32460dcd1c7e379e1aa8b834e63a695b9a9582e52ccfa6df8cbb66db8c55d",
+      "image_sha256": "7d49cc08d5ec2bb73071e8c8bd6dbc16053171ab822c5049efe3e993da84e9ba"
+    },
+    "Shelf916.dc.html": {
+      "title": "Upright 9:16 — 6 squares wide",
+      "page": "home_layouts",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae",
+      "bytes": 31553,
+      "sha256": "8d9ded7b24b7f98f6b32df08170d3067dc77e63a44ebd80db3833f689170a90f",
+      "image_sha256": "3f82bedb2deb2d89e91c6821cc93e0de2f059d26113e84eeab24258dab2674d1"
+    },
+    "HomeActive.dc.html": {
+      "title": "Home, Board and shelf — try it",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 240544,
+      "sha256": "ea7f9ebec28ef6e98e1217bb2192d02762f35b9fda4e920b726e7feab8c237cf",
+      "image_sha256": "618170731cac1e09c2478645cc0d871af2eb0681a13541e847f81419ef851e22"
+    },
+    "BoardRules.dc.html": {
+      "title": "How the board fills the screen",
+      "page": "home_board",
+      "w": 1760,
+      "h": 1498,
+      "canvas_version": "1798314564-acae",
+      "bytes": 27648,
+      "sha256": "8261d987108a1771060bc3636aa50a97ca3cd6591a6bcb8b716c8221b714c193",
+      "image_sha256": "7f7344a0856c9dd45f3229be3ab130a2bc12563847b2f47d4eb4e58ac95278d7"
+    },
+    "HaFull.dc.html": {
+      "title": "1. Board and shelf, the default",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232452,
+      "sha256": "70dfa3b21a9eb73f393a039c4c7d81d2082ab1e6a28df7aa8ac69a381984a906",
+      "image_sha256": "618170731cac1e09c2478645cc0d871af2eb0681a13541e847f81419ef851e22"
+    },
+    "HaBoard.dc.html": {
+      "title": "2. Board",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232430,
+      "sha256": "70a6e5cd5a4fdc1ade7f9c01fbc5f4f4b7f72807df192003aba5b9e651dbda33",
+      "image_sha256": "6b7193d6b4a37a0e2361d4071a3a1fe8dba4d057fbfa3f21a2d26e6ee49cbbe6"
+    },
+    "HaShelf.dc.html": {
+      "title": "3. Shelf",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232430,
+      "sha256": "88b8888935701c38aedf6d236ba315240c41cb9492c4bef90f973082d4ad8392",
+      "image_sha256": "337badff297033464e391719a67b08c85ae3ee88cb1606bd0426ed2820f4e55e"
+    },
+    "HaTurn.dc.html": {
+      "title": "4. Your turn",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232433,
+      "sha256": "5d85f866372ca7a0e8f3e07aed9d2831d52bfb3122821b4951462b29376cabdb",
+      "image_sha256": "cf6a217778e3f5aef7d21430d4e0cb7618db295ee3a5f4fc0e11e897a5348af2"
+    },
+    "HaSide.dc.html": {
+      "title": "5. Side",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232428,
+      "sha256": "efa7f6f8b51dd47a86aae7d35f0deea7d9d347a2b6a89975eab0e84611efbd4d",
+      "image_sha256": "8b565ab704c4968824a983e9455c89d6d3dcb024856c2205880983fe90c50e27"
+    },
+    "HaPic.dc.html": {
+      "title": "6. Picture",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232430,
+      "sha256": "97f82a0514d328c49fbbfe495c81d04121edfbe6942f05d2f431b318ec9fe189",
+      "image_sha256": "ccf515eec1ce2bd324036935bb0a91828ed8390e2c3e2a3be7646509bb0f4f22"
+    },
+    "HaMenu.dc.html": {
+      "title": "The Layouts menu",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232440,
+      "sha256": "0f1c042430b5ebaf203acfc4a248712ea895963afd9211332f403357803f4686",
+      "image_sha256": "3d5a76eef0f2b21a6f2bce013145da6d16031f6d7ac331cda305633d29c899dc"
+    },
+    "HaWish.dc.html": {
+      "title": "A wish to AI, as a preview",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232446,
+      "sha256": "6b4a59d8f5a3701c3a92ec88c8c30d84d9ddc70ff1e51df832fda515ec03874a",
+      "image_sha256": "297a0c469544655e3e89ba4312e6c8946d2d6b320ec991de3a61f9041eb2346f"
+    },
+    "HaSet.dc.html": {
+      "title": "Settings, from the gear",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 240538,
+      "sha256": "181ed95bbf96e7e139b104ac0914670ca2a434a2237e25844082dedeb0dead25",
+      "image_sha256": "24b3679a4918f7fc93c05fe1037a1d3a84d0a1fd84789269ea3dadd6d92b6fce"
+    },
+    "Ha60.dc.html": {
+      "title": "A busy project: 60 tickets, 23 shown",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232457,
+      "sha256": "3362cbbbbeb17d3843f66a290bdf514d32b56a14088e1d0dee6c35969cf72941",
+      "image_sha256": "a9e5837e9daeb0084b23a3ca096c07cc96ef17b5e8174002669c4e21ea221250"
+    },
+    "HaEmpty.dc.html": {
+      "title": "Nothing changed in the period",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232450,
+      "sha256": "6b862291a4bf12db478e3b068eefa9dc7671d04da2189604e8c43dff8980431d",
+      "image_sha256": "9be624819770035aa74cfbc5168292c90b6dfa2fc07f259b206e63e2f022e676"
+    },
+    "Ha169.dc.html": {
+      "title": "16:9, 60 tickets",
+      "page": "home_board",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 219771,
+      "sha256": "0a6640e612108c2df8160d0798a8a07ecd92dfec9cdd54e4f0d28b33c5f109d6",
+      "image_sha256": "744350edb1921679bbe68dd2808b6bd34337d6391de742f9c8298759a276115c"
+    },
+    "Ha219.dc.html": {
+      "title": "21:9",
+      "page": "home_board",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 219860,
+      "sha256": "7805cdfa8f5d6f207a15f29b4e001081eb6811bb4987623e88168cb5aa832057",
+      "image_sha256": "824bfa8bfb6e907ad71f763a910dfb8e538eea8e80efc0f095e6f40169138aae"
+    },
+    "Ha916.dc.html": {
+      "title": "Upright",
+      "page": "home_board",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae",
+      "bytes": 219597,
+      "sha256": "3245bfa4533c03507f2a1868c4601ef1ca8f7dca6f1910e74f9e313c1a13e5b2",
+      "image_sha256": "c64d9c947573e6963f692254f23d3a78f1948a1206cb780ab7ff0acc002825ce"
+    },
+    "WgTry.dc.html": {
+      "title": "The widget gallery — try it",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 240539,
+      "sha256": "c59f23319b2bf282d5605c79ab0e1a433cc0438f19ea48b647a1a8a6947912a2",
+      "image_sha256": "4b4b11775c84c0e6af95dc266416cf97ef534dc35884555bef4164cd0af7e1b3"
+    },
+    "WgAll.dc.html": {
+      "title": "A category",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232430,
+      "sha256": "5521a6d450bca49b85dd329a89d8f7a8f7f0299f30611f32d7515ff5fe787c2e",
+      "image_sha256": "6143b497e81db35d6c868eefad0b78eb9d037f6ed478221acf42858c3ed5f48b"
+    },
+    "WgNone.dc.html": {
+      "title": "Nothing found",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232440,
+      "sha256": "4449754067cbda07943c3a729751197fd45d0255dd58f976bb8e1f021e3bc75e",
+      "image_sha256": "63a6955579c8f30c5d31d158c3201e129c85dcd285ddc23e74f49ebe489485fd"
+    },
+    "WgFree.dc.html": {
+      "title": "Arrange: a widget was taken off",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232763,
+      "sha256": "41b737508f9d60a5bd3716fc1ca3431edbc9de11e2ff57f601ffd180028328f7",
+      "image_sha256": "d70a3675666e543a8171e55cb6a470f01ec5db5cc6e00e19f8765d28046bde49"
+    },
+    "WgRow.dc.html": {
+      "title": "A third row: the board makes room",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 232988,
+      "sha256": "7a29eab97978365fefd7801b793b2cd532ab0d68b1696edc10b77064e8bdd704",
+      "image_sha256": "15718d2134f0c20e3190798104c47c26b4bc100761b206f477e4924fcdefc251"
+    },
+    "LkEdit.dc.html": {
+      "title": "Choose what the lock screen shows — try it",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 77820,
+      "sha256": "3fe88aecb93f5adb9115d41b9cd1e291e7244fa31d01e3b7ba867acd5256f423",
+      "image_sha256": "a7f6a362d8a4df9392abf8c693637d7087bd46336349908bb5d8034a618b73a1"
+    },
+    "LkNames.dc.html": {
+      "title": "Board with ticket titles, the default",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49788,
+      "sha256": "a869c737c4d18482c96b7c30300cb3d7cf63b0092957a37f4a8bb41d974dc1e5",
+      "image_sha256": "01820e2256ec2ffe68199a02b1bfcbf3f8adc00e46fe55463cf92b9a2e6922d3"
+    },
+    "LkBoard.dc.html": {
+      "title": "Board, titles hidden",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49772,
+      "sha256": "fc9418ac1273f3eb42a3a04bc85c965aff0741d87a06648c8232dd0bb3d837f1",
+      "image_sha256": "5da192131d7dfaf763039873903de6c9c99ff45ea7840f6fabb24efbef974f5b"
+    },
+    "LkNums.dc.html": {
+      "title": "Numbers only",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49762,
+      "sha256": "740691372dd9565382d87b60ee250fb96aeebd9a4dbbf5d72abfcb02eafb40c4",
+      "image_sha256": "c72f91371d1f2051671620766da355cf19ab5baf4588f34a31f9a1975be7bedc"
+    },
+    "LkRest.dc.html": {
+      "title": "Nobody is working",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49767,
+      "sha256": "71b9fb667397f3de6dd98d24a045117e353d34eb22d6c1ce225dd247477a9a98",
+      "image_sha256": "45d5b2b31c7bfff59aa89936620cf6fc05279505661da32108a9962694f95502"
+    },
+    "Lk169.dc.html": {
+      "title": "16:9",
+      "page": "home_lock",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49772,
+      "sha256": "a52e2ed278522cb1a41bc37f250da19d46c72796e34c32a002b10f256faf8449",
+      "image_sha256": "f7de7c64697ead55658c049109da9d5160e35fe95afa854c48ff4295ec2111c7"
+    },
+    "Lk219.dc.html": {
+      "title": "21:9",
+      "page": "home_lock",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49771,
+      "sha256": "bcf3a5f5269fee3e7f414e508a09e2ea297375f0e1e20f58e730b1af945d1b98",
+      "image_sha256": "c04858347f9c5f663b7a0527a9d9f3c54b7412c0ae8d644dc8d6986e425439c7"
+    },
+    "Lk916.dc.html": {
+      "title": "Upright",
+      "page": "home_lock",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae",
+      "bytes": 49759,
+      "sha256": "cb2c41df98f5e7ce178cf8186c143b4b135771d8d889138bfbacea705f996484",
+      "image_sha256": "ded51e2dfe0c2536d6f03da794a3b6f4e944df4051bbb3f7f45ad01d64212fa2"
+    },
+    "PtSuHome.dc.html": {
+      "title": "Impression, Sunrise, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 246559,
+      "sha256": "bfb9b98652f32b455d44e8bbe068087052c44d8c367b3e14ca561205def9573f",
+      "image_sha256": "4a3917b61a60d1d8cfafaed6b07b281c9bc54a2425a944337a3b2e79fbb5a52c"
+    },
+    "PtSuLock.dc.html": {
+      "title": "Impression, Sunrise, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 53666,
+      "sha256": "8ad59d88836d74905a385dccc1a4d1147e2f9cd68d0c7e82b8a0bc80d54dc1bd",
+      "image_sha256": "a1300f4196209d71c74d8a7593136653c92bc5c3d5306b77d9db710d8aac8f83"
+    },
+    "PtSuNums.dc.html": {
+      "title": "Impression, Sunrise, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 53678,
+      "sha256": "6e3e6ddd1bfb119df16b624fa2521406e658c658c6f53c3dc37b0f689d35f433",
+      "image_sha256": "a27032d8a7a881142a72f2d7c4d24cfc4744bb4b987f977aaddfca676baa7666"
+    },
+    "PtKit.dc.html": {
+      "title": "The same widgets in seven paintings",
+      "page": "home_paintings",
+      "w": 1654,
+      "h": 3419,
+      "canvas_version": "1798314564-acae",
+      "bytes": 283530,
+      "sha256": "35ee332eca1e07286616af76d4ab357f3d3d733f232a546b4f9e3cd59b7a87a0",
+      "image_sha256": "cddd94ca5d03ed9303741f2dca6f9416d72dd86dd97b7384f0aff4d61c9d6bb9"
+    },
+    "PtLiHome.dc.html": {
+      "title": "Water Lilies, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 274155,
+      "sha256": "fedd47ce3dc212a78170a38d8f2b34dbe4a998b1dafa98bb9dbebc680106983f",
+      "image_sha256": "285815b1e55a7efbe2ddf68b6273eb62609c1598c330570831135379568c2900"
+    },
+    "PtLiLock.dc.html": {
+      "title": "Water Lilies, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 66777,
+      "sha256": "6dc6c184323107976c58ddcf207d2a01a3c952fd7bf427a4382910b781642832",
+      "image_sha256": "c707f671d902e1c111b6f25d2a93f2965c9a592f9c4bd17e259b2cd156eb5002"
+    },
+    "PtLiNums.dc.html": {
+      "title": "Water Lilies, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 66789,
+      "sha256": "f007d55580b79700c01196bdbab846a1a65ef020ff1f1443413aee3007e3b45b",
+      "image_sha256": "ce2f746a5299482b14f540ef6c03872243a738cffbba0adfa2f2cf631354cd03"
+    },
+    "PtMgHome.dc.html": {
+      "title": "The Magpie, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 266856,
+      "sha256": "d08de842ef3ca64a046e1f94549f17b35d720b5a85a7b6835c2834d7e2d6dfe7",
+      "image_sha256": "d9980f4357946948107190853f4c76c3b1a82d3d0db5b82a9880902e02429221"
+    },
+    "PtMgLock.dc.html": {
+      "title": "The Magpie, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 62681,
+      "sha256": "68e88b3c0304f5edd417d1c02aa8c3aa52a269f106451c712e87da4ded4225d8",
+      "image_sha256": "7b1e13cf4307c779f2fb21fe2b0fcf285dd69998f0202fdd98e41b39c845c048"
+    },
+    "PtMgNums.dc.html": {
+      "title": "The Magpie, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 62693,
+      "sha256": "b3e218cc88c860dc4685538a41dd78940be9c29fc09fda608e6f8e5adfd07ffe",
+      "image_sha256": "3715bfe4b72c9b4a7ed197fdd078c0ad5e160a082852fa46caf3800c83f3b32e"
+    },
+    "PtFlHome.dc.html": {
+      "title": "Sunflowers, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 371254,
+      "sha256": "81a236e97b623dd63373bad070f921a4f7926c9f3870b811eccd292608336add",
+      "image_sha256": "c80df62e34719088260eb729d025529047cf03a47d53b619f61c77ae776e1cb0"
+    },
+    "PtFlLock.dc.html": {
+      "title": "Sunflowers, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 108319,
+      "sha256": "89b7d97417920a9f2f8b0826b109a88bca374b2654c735f0a7bd50363639a83d",
+      "image_sha256": "f3659376263105ba5738a7dd96e1959e26abb96848b46e0fb034b24577c578df"
+    },
+    "PtFlNums.dc.html": {
+      "title": "Sunflowers, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 108331,
+      "sha256": "6e693baf5d96c23a2f766f80986776109a88a6e3a9c1f28b58babdcbb24223a3",
+      "image_sha256": "0e728bdc7fa0c6b5bb1e2fb9252131ab7f2162dc1d8d6cdb6020259fec2ce6ed"
+    },
+    "PtCiHome.dc.html": {
+      "title": "Snowy city, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 350433,
+      "sha256": "3998089f2970de4623fba43df1a8fc57a14ba4c7ecca7ed6aaee5024afd0c8ce",
+      "image_sha256": "4922e7d5d185e62207cce7afa22ab2fc34888d88c42f5782946c47843d9bcb1a"
+    },
+    "PtCiLock.dc.html": {
+      "title": "Snowy city, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 85131,
+      "sha256": "7d1e08381d22dd7a789a3650b676bb9bc5459c69ec7a1d82a856d095d00fc328",
+      "image_sha256": "2834b4289b6e573e45c59316aebec33d0e82d8854f5854c7edfce824354e3073"
+    },
+    "PtCiNums.dc.html": {
+      "title": "Snowy city, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 85143,
+      "sha256": "35791f5cd215d80d0fd713e675524e5d5d02ba3f7fd4564aea979e7d7d584fd7",
+      "image_sha256": "5f68493724cc40fde76bba03ff21064ddefed8ad0c82e0c078c367505ce65e1f"
+    },
+    "PtGaHome.dc.html": {
+      "title": "Woman in the Garden, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 298213,
+      "sha256": "ea14ba561a833c028432ceb2cdab45cdff06f7b09a6dac518cccd7284d932e0d",
+      "image_sha256": "f25b376a94e5f5cfcb83b8b23c6c57dc89e9b529d1467d78fa089c3ba0728c45"
+    },
+    "PtGaLock.dc.html": {
+      "title": "Woman in the Garden, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 73616,
+      "sha256": "7e75088409162acdde4a3d9ec8a0d63d2ca3e1187031556e8253856bc483cf86",
+      "image_sha256": "2b96aae67773766c9736b2256a9dc17506f18ee57b35acf166ded30abdfad889"
+    },
+    "PtGaNums.dc.html": {
+      "title": "Woman in the Garden, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 73628,
+      "sha256": "f29a3952997b18e8f07c4e9b190a7656336f1477d2d8decfed165a2d92ed2776",
+      "image_sha256": "f91b32ce26a797947d885fd4625aae380dfe1b0f58ccff5df9c08aa4741df160"
+    },
+    "CastMeet.dc.html": {
+      "title": "Meet the team",
+      "page": "home_cast",
+      "w": 1760,
+      "h": 3871,
+      "canvas_version": "1798314564-acae",
+      "bytes": 48586,
+      "sha256": "f5d79e7c40863724f3b42f3202b9764dd342a6af30084bd4ac8372881d14a0e1",
+      "image_sha256": "c8ed53798e87f53e853897ca763597915eec314d36d88c1f4e8b5dc35c33c5c8"
+    },
+    "CallTry.dc.html": {
+      "title": "AI calls you: answer them one by one",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 63378,
+      "sha256": "61b31ccbb74528e3d826062f08351774a24902d95a1332d9129c3ca2744244d7",
+      "image_sha256": "cd623c69e4400ac0ab151fa047d434a1518681c10837cf2729ac25e7befe7c75"
+    },
+    "CallApps.dc.html": {
+      "title": "Over another app: it comes to the edge",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 24326,
+      "sha256": "79391b0341b71326d8ca2d11d521217e5898ff5ccf22bbea6b3de9880d4181a0",
+      "image_sha256": "106ddcbf3f0b7afa8568f5d4b9cfa495ab361e23d78fbd68330580a5dfdfe718"
+    },
+    "CallTab.dc.html": {
+      "title": "After 20 seconds: a small tab at the edge",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 22295,
+      "sha256": "c63c27e51cb2f6e9fdb68c0f6edd99d100830ecbd83952993a348882e2f4cfac",
+      "image_sha256": "060caf6edb276879891a4433fb3ea3468d368975d3ad6c695823eb7011513912"
+    },
+    "CallLock.dc.html": {
+      "title": "On the lock screen: who waits, and for what",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 27690,
+      "sha256": "9770054202e20c4be535afcff8f1ab9f1808b0b499543a0d5e986446727d9475",
+      "image_sha256": "d4e1e5734cc47c2bdb8b5d839a474d5489e466207af17c619255763d64ae6c31"
+    },
+    "CallRules.dc.html": {
+      "title": "When AI wants you",
+      "page": "home_call",
+      "w": 1760,
+      "h": 2135,
+      "canvas_version": "1798314564-acae",
+      "bytes": 31637,
+      "sha256": "e057b0d945924a7427136c98112c34da34db69869fbefb3266b17be20e14d104",
+      "image_sha256": "3a03488a1515f01b844a4c67ab241ccbc6b3fedbd1fcf397eb40392afbac2714"
+    },
+    "AutoWhy.dc.html": {
+      "title": "Why the team is weak today",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 1788,
+      "canvas_version": "1798314564-acae",
+      "bytes": 23563,
+      "sha256": "df3b2bfd7d8b461c4cd16bad850920c2ae0e742212cc90c1b3518c855b56e213",
+      "image_sha256": "d8aa53c218e45fb39d9f8d90c7d82ceb2a26f51637697d4322fb76e028d89b88"
+    },
+    "AutoFlow.dc.html": {
+      "title": "How a team drives itself",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2189,
+      "canvas_version": "1798314564-acae",
+      "bytes": 40361,
+      "sha256": "64a22475d00e2d801296680e947b1268f35639262b6450b1023fc2e29f018395",
+      "image_sha256": "499943995dd80a1908fa8a9e26d88661e040bad6f0cee18798bf2ba52a7be312"
+    },
+    "AutoTicket.dc.html": {
+      "title": "A ticket anyone can build from",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2391,
+      "canvas_version": "1798314564-acae",
+      "bytes": 36647,
+      "sha256": "badb240c5e75e7fbc46ef9ea37b8a62da4216d5612e5695ddf1463a2e3450a18",
+      "image_sha256": "c31a12e39c15e6080dc8f2dda278defbe3db927b25c631ae7b981a19790cea8b"
+    },
+    "AutoRules.dc.html": {
+      "title": "What AI may do without you",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2002,
+      "canvas_version": "1798314564-acae",
+      "bytes": 26781,
+      "sha256": "9114aafb88095d92cfd03cba6a8ba0b0440cc8dad384048b95ee045f97729aff",
+      "image_sha256": "0644883ec7fcd99373730e358f331bd7b6d90db070bc22f6e45d6448d391805e"
+    },
+    "AutoGoal.dc.html": {
+      "title": "Make the goal clear, before anything is planned",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 27302,
+      "sha256": "85f3b419dba7d11b1ba58aa2f7551ba4e1c7693cfad20103cd19d907a8526c5c",
+      "image_sha256": "e9ad29114eb7ddc865313a9975e6a12389d01009ec12de9b8f0a05eb4df427d5"
+    },
+    "AutoRelease.dc.html": {
+      "title": "The release ticket",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1240,
+      "canvas_version": "1798314564-acae",
+      "bytes": 34775,
+      "sha256": "301336e4b2dd834d689b1e0084ff9b85396762ddf9c02b627fa9f8a38ee1a2bd",
+      "image_sha256": "679b6f36b0cfde46e14e103cf73259a2abb43dc8a6d51109c65e44240aa1e1e5"
+    },
+    "AutoHome.dc.html": {
+      "title": "Home while the team drives itself",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 43292,
+      "sha256": "f487b636cc19f9bda4cd54c3a01766b0df25dc362fcdfdcc8d8f05d747839766",
+      "image_sha256": "1a6fc95708db54260f0337da211b9a28b510372858d9354e991a614fd56c7172"
+    },
+    "AutoLock.dc.html": {
+      "title": "The lock screen at the same moment",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae",
+      "bytes": 28836,
+      "sha256": "177f868e6fa8e014108ac0c9988f22378f63ffb9651c0e7b13008a735d0f6ba1",
+      "image_sha256": "a9a9539af5efe54fec77e7056a30f4e155963c4291084ccadd252f473191ae36"
     }
   }
 }

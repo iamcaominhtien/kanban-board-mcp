@@ -4,7 +4,11 @@
 //!
 //! - `project_env`: the PATH and the setup commands of a project.
 //! - `worktrees`: one git worktree per ticket and the hand-over of its code (`git`, `gh`).
+//! - `checks`: the project's test, lint and build commands run on a ticket's commit (issue #493).
+//! - `releases`: a release, the branch its tickets join and how they join it (issue #494).
+//! - `shell`: a command line run through the shell, for the checks and the scan's trial.
 //! - `github`: the watcher of the pull requests the board opened (`start`, `stop`, the poll round).
+//! - `freshness`: whether a criterion's result still speaks for its branch.
 //! - `timeline`, `flow`, `activity`: the read-only views built from the rows of runs.
 //! - `seams`: the calls into `runs`, which a later task fills.
 //!
@@ -18,11 +22,15 @@ use kb_ai::seams::TicketRuns;
 use kb_board::hooks::NewAssignee;
 
 pub mod activity;
+pub mod checks;
 pub mod flow;
+pub mod freshness;
 pub mod github;
 pub mod proc;
 pub mod project_env;
+pub mod releases;
 pub mod seams;
+pub mod shell;
 pub mod timeline;
 pub mod worktrees;
 
@@ -73,4 +81,5 @@ impl TicketRuns for WorkTicketRuns {
 pub fn register() {
     let previous = kb_ai::seams::ticket_runs();
     kb_ai::seams::set_ticket_runs(Some(Arc::new(WorkTicketRuns { previous })));
+    kb_ai::seams::set_releases(Some(Arc::new(releases::BoardReleases)));
 }

@@ -9,6 +9,7 @@ import { ToastProvider } from '../../Toast';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
+import { question } from '../questions/fixtures';
 import { AiActivity, AiRunPanel } from './AiActivity';
 import { AiBoardContext } from '../aiUi';
 
@@ -46,14 +47,16 @@ const run = (over: Partial<AiRun> = {}): AiRun =>
     ...over,
   }) as unknown as AiRun;
 
-function wire({ runs = [] as AiRun[], worktree = null as unknown }) {
+function wire({ runs = [] as AiRun[], worktree = null as unknown, questions = [] as unknown[] }) {
   http.get.mockImplementation(async (url: string) => {
     if (url === '/tickets/KAN-1/ai/runs') return { data: runs };
     if (url === '/tickets/KAN-1/ai/worktree') return { data: worktree };
+    if (url === '/tickets/KAN-1/release') return { data: null };
     if (url === '/tickets/KAN-1') return { data: ticket };
     if (url === '/projects/p/ai/settings') return { data: { projectId: 'p', runMemoryLimitMb: 2048, ops: {} } };
     if (url === '/projects/p/ai/board') return { data: { tickets: {} } };
     if (url === '/projects/p/ai/pulls') return { data: [] };
+    if (url === '/projects/p/questions') return { data: questions };
     const one = runs.find((r) => url === `/ai/runs/${r.id}`);
     if (one) return { data: { ...one, agents: [], steps: [] } };
     if (url.includes('/messages') || url.includes('/steps')) return { data: [] };
@@ -168,5 +171,14 @@ describe('the run panel of a ticket', () => {
     const asked = () => http.get.mock.calls.map((c) => c[0] as string);
     await waitFor(() => expect(asked()).toContain('/ai/runs/r1'));
     expect(asked()).not.toContain('/ai/runs/r2');
+  });
+
+  it('says that the run waits for your answer while a question stops it', async () => {
+    wire({
+      runs: [run({ state: 'needs_input', projectId: 'p', ticketId: 'KAN-1' })],
+      questions: [question({ projectId: 'p', ticketId: 'KAN-1', runId: run().id })],
+    });
+    mount(<AiRunPanel ticket={ticket} />);
+    expect(await screen.findByText('Waits for your answer')).toBeTruthy();
   });
 });

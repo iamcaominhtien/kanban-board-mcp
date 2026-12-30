@@ -4,7 +4,7 @@
 //! message, a hook event. `StepWriter` gathers the steps a stream yields and flushes them every `FLUSH_S` seconds (or on
 //! demand), so a run streaming ten tool calls a second costs one commit and one event per batch, not ten.
 
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
 use kb_base::{ctx, events, pyjson};
@@ -354,6 +354,12 @@ struct Pending {
     fields: Map<String, Value>,
 }
 
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.agents.is_empty() && self.files.is_empty() && self.fields.is_empty()
+    }
+}
+
 struct Inner {
     run_id: String,
     pending: StdMutex<Pending>,
@@ -403,17 +409,29 @@ impl StepWriter {
         }
     }
 
+    /// The timer of the queued batch. What was added while it wrote found it still there and started no other, so it
+    /// goes on until nothing is left, and takes itself out while it holds the lock `add` looks through.
     async fn later(&self) {
-        tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
-        self.flush().await;
+        loop {
+            tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
+            self.flush().await;
+            let mut task = self.inner.task.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+                *task = None;
+                return;
+            }
+        }
     }
 
     /// Write what is queued now.
     pub async fn flush(&self) {
         let _guard = self.inner.lock.lock().await;
+        self.write_pending().await;
+    }
+
+    async fn write_pending(&self) {
         let pending = std::mem::take(&mut *self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()));
-        if pending.rows.is_empty() && pending.agents.is_empty() && pending.files.is_empty() && pending.fields.is_empty()
-        {
+        if pending.is_empty() {
             return;
         }
         let extras = Extras { agents: pending.agents, fields: pending.fields, files: pending.files, announce: true };
@@ -428,13 +446,14 @@ impl StepWriter {
 
     /// Write what is left and stop the timer.
     pub async fn close(&self) {
+        let _guard = self.inner.lock.lock().await;
         let task = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(task) = task {
             if !task.is_finished() {
                 task.abort();
             }
         }
-        self.flush().await;
+        self.write_pending().await;
     }
 }
 

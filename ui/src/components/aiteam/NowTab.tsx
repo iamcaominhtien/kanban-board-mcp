@@ -3,8 +3,10 @@ import type { AiLive, AiRun, AiTeam, TeamActivity } from '../../types/ai';
 import { AiAvatar, LoadError, RunStateChip, StatusLabel, fmtElapsed, hhmm, secondsSince, useNow } from '../ai/aiUi';
 import { StepIcon } from '../ai/run/StepIcon';
 import { useResourcesStream } from '../../api/aiResources';
+import { useAskedWithoutRun } from '../../api/questions';
 import type { ResourceSnapshot } from '../../types/aiResources';
 import { NeedsYou } from './NeedsYou';
+import { OutsideList } from '../outside/OutsideList';
 import { RamChip, rowsByRun } from './RamChip';
 import { RecentList, SpendToday } from './RecentSpend';
 import { openRun } from './runLink';
@@ -175,6 +177,7 @@ function LivePanel({ live, teams }: { live: AiLive; teams: Map<string, AiTeam> }
 export function NowTab({ projectId, actions }: { projectId: string; actions: NowActions }) {
   const teamsQ = useAiTeams(projectId);
   const overview = useAiOverview(projectId);
+  const askedWithoutRun = useAskedWithoutRun(projectId);
   const activeQ = useProjectRuns(projectId, { state: ACTIVE, limit: 40 });
   const liveQ = useAiLive(projectId);
   const activityQ = useTeamsActivity(projectId);
@@ -190,14 +193,13 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
   const teams = teamsQ.data;
   const byId = new Map(teams.map((t) => [t.id, t]));
   const active = activeQ.data ?? [];
-  const asking = active.filter((r) => r.state === 'needs_input' && r.question && !r.answer);
   const counts = overview.data?.runs ?? {};
   // a project with no team shows only what has nothing to count: no counts, no Recent, no Spend today
   const hasTeams = teams.length > 0;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingBottom: 24 }} data-testid="at-now">
       {hasTeams && (
-        <div style={{ display: 'flex', gap: 24, fontSize: 13, flexWrap: 'wrap' }} data-testid="at-counts">
+        <div className="at-counts" data-testid="at-counts">
           <span>
             <b>{(counts.running ?? 0) + (counts.starting ?? 0)}</b> running
           </span>
@@ -205,7 +207,7 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
             <b>{counts.queued ?? 0}</b> queued
           </span>
           <span>
-            <b>{counts.needsInput ?? 0}</b> waiting for you
+            <b>{(counts.needsInput ?? 0) + askedWithoutRun}</b> waiting for you
           </span>
           <span>
             <b>{counts.finished ?? 0}</b> finished
@@ -219,7 +221,6 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
         projectId={projectId}
         teams={teams}
         active={active}
-        asking={asking}
         onOpenTicket={actions.onOpenTicket}
         onOpenMember={actions.onOpenMember}
       />
@@ -235,6 +236,7 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
           </div>
         )}
       </section>
+      <OutsideList projectId={projectId} onOpenTicket={actions.onOpenTicket} />
       <section className="at-sec">
         <h2 className="at-h">Active runs</h2>
         {active.length === 0 ? (

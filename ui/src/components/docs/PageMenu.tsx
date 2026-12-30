@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { DocsPage } from '../../types/docs';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { Icon } from './Icon';
 
 export type PageMenuAction =
@@ -81,7 +82,7 @@ export function usePageShortcuts(onAction: (a: PageMenuAction) => void, enabled 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector(ROLE_DIALOG)) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       let a: PageMenuAction | null = null;

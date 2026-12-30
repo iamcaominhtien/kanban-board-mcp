@@ -21,6 +21,16 @@
 
 ---
 
+## Watch it: a release that drives itself
+
+One sentence says what should be true after the release. The AI team plans it, does the tickets and asks only when it has
+to, and nothing reaches `main` before you press Go. About two minutes, narrated and captioned in Vietnamese. It is filmed from one
+real run with a real AI on a made-up sample app, with the waiting cut short.
+
+[![An AI team working through a release: watch the video](docs/demo/team-drives-itself/team-drives-itself.jpg)](docs/demo/team-drives-itself/team-drives-itself.mp4)
+
+[team-drives-itself.mp4](docs/demo/team-drives-itself/team-drives-itself.mp4)
+
 ## Features
 
 - **Board, List and Timeline** views with drag and drop, filters, search, and Review / Testing statuses.
@@ -30,7 +40,7 @@
 - **Idea Space**: quick capture, Inbox triage, assumptions and evidence, readiness, and promote-to-ticket.
 - **Sketch and Canvas**: offline drawing (`/draw` anywhere you write) and a large plane for HTML frames, pictures and notes. Details: [Sketch](docs/specs/sketch-tool.md), [Canvas](docs/specs/canvas.md).
 - **AI members and Board AI**: add Claude Code or an API-key model as a member and assign it tickets; it runs with live steps, asks back when it needs a decision, and stops at Review, under permissions, approvals, budgets, a kill switch and an audit log. Ask AI (Ctrl/Cmd+J), AI in every editor, Docs AI and scheduled AI runs, all switchable per project. Details: [AI where you work](docs/specs/ai-where-you-work.md).
-- **MCP server**: 13 tools over stdio or HTTP, with annotations and fix-it error messages.
+- **MCP server**: 14 tools over stdio or HTTP, with annotations and fix-it error messages.
 - **Local-first**: SQLite by default, or PostgreSQL 14+ / MySQL 8 / MariaDB 10.6+ with a verified move between them ([guide](docs/guideline/databases.md)). Also packaged as an Electron desktop app.
 
 ## Screenshots
@@ -79,7 +89,7 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 
 ## MCP Tools
 
-13 tools (18 with the Idea Space tools). Each write tool covers one area and takes an `action`; the tool description lists every action's parameters, and a wrong call is answered with what it accepts. Code: `server/crates/kb-mcp/`; the AI team lives in the `server/crates/kb-ai*` crates.
+14 tools (19 with the Idea Space tools). Each write tool covers one area and takes an `action`; the tool description lists every action's parameters, and a wrong call is answered with what it accepts. Code: `server/crates/kb-mcp/`; the AI team lives in the `server/crates/kb-ai*` crates.
 
 | Tool | R/W | What it does |
 |---|---|---|

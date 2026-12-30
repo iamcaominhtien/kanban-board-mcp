@@ -457,6 +457,9 @@ struct TryBody {
     // which of test, lint, build (prepare runs first when it is set)
     #[serde(default)]
     only: Option<Vec<String>>,
+    // keep what works as the project's own command
+    #[serde(default)]
+    save: bool,
 }
 
 /// `_scan_job`: start a job, then the scan as the wizard polls it.
@@ -481,6 +484,7 @@ async fn post_scan_ai(Path(scan_id): Path<String>, Body(body): Body<AiJobBody>) 
         keep: Some(body.keep),
         env_path: body.env_path,
         only: None,
+        save: false,
     };
     scan_job(&session, &scan_id, opts).await
 }
@@ -489,7 +493,13 @@ async fn post_scan_ai(Path(scan_id): Path<String>, Body(body): Body<AiJobBody>) 
 async fn post_scan_try(Path(scan_id): Path<String>, Body(body): Body<TryBody>) -> ApiResult<Json<Value>> {
     let commands = string_map("commands", Some(body.commands))?;
     let session = kb_db::session();
+    // who may not change the settings may still run the commands: nothing is saved for them
+    let save = body.save && {
+        let project = scan_row(&session, &scan_id).await?.project_id;
+        super::ai_alone::may_change(&session, &project).await.is_ok()
+    };
     let opts = StartOptions {
+        save,
         mode: "try".to_string(),
         hint: String::new(),
         commands,
@@ -513,7 +523,9 @@ async fn post_scan_cancel(Path(scan_id): Path<String>) -> ApiResult<Json<Value>>
 /// Create what the person confirmed: the team, the settings and the plugins.
 async fn post_apply(Path(scan_id): Path<String>, Body(body): Body<Map<String, Value>>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
-    scan_row(&session, &scan_id).await?;
+    let scan = scan_row(&session, &scan_id).await?;
+    // it writes the check commands and where the AIs work: a person's to change
+    super::ai_alone::may_change(&session, &scan.project_id).await?;
     let out = svc_scan::apply(&session, &scan_id, &Value::Object(body), &by()).await.map_err(|err| match err {
         svc_scan::Error::Lookup(message) => ApiError::not_found(message),
         other => scan_uncaught(other),

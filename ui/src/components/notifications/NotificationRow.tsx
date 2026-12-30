@@ -117,6 +117,25 @@ function rowFacts(
   };
 }
 
+/** The morning note: the lines of each release, the later ones under the name of their team. */
+function MorningNote({ row }: Readonly<{ row: Row }>) {
+  const blocks = (row.data?.blocks ?? []) as { release: string; team: string; lines: string[] }[];
+  if (!blocks.length) return row.body;
+  return (
+    <>
+      {row.data?.late === true && <div>Written when the computer was started.</div>}
+      {blocks.map((block, at) => (
+        <div key={block.release} style={{ marginTop: at ? 6 : 0 }}>
+          {at > 0 && <b>{block.team}</b>}
+          {block.lines.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function bodyOf(row: Row, now?: number): string {
   if (row.gone) return row.goneReason ?? row.body;
   if (row.snoozed && row.snoozedUntil) return snoozeText(row.snoozedUntil, now);
@@ -567,7 +586,11 @@ export function NotificationRow({
           <div className={`${styles.title} ${f.unread || f.open ? '' : styles.titleQuiet}`}>{row.title}</div>
           <span className={styles.time}>{relTime(rowTime(row), now)}</span>
         </div>
-        {f.body && <div className={styles.body}>{f.body}</div>}
+        {f.body && (
+          <div className={styles.body}>
+            {row.kind === 'morning_note' && !row.gone && !row.snoozed ? <MorningNote row={row} /> : f.body}
+          </div>
+        )}
         <RowChips
           row={row}
           actors={f.actors}
@@ -635,7 +658,8 @@ export function NotificationRow({
                       disabled={busy}
                       className={`${styles.btn} ${i === 0 && row.needs ? styles.btnPrimary : ''}`}
                       onClick={() => {
-                        if (a.id === 'answer') setAnswering((x) => !x);
+                        // an AI's question is answered on its card, on the ticket (design/detail/question.md)
+                        if (a.id === 'answer' && !(row.kind === 'question' && row.ticketId)) setAnswering((x) => !x);
                         else void fire(a.id);
                       }}
                     >

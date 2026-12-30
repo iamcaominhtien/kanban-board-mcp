@@ -64,6 +64,12 @@ impl RunContext {
         out
     }
 
+    /// Whether this is a run that may only read: one in mode `ask`. A chat answer of an assistant is not a run of the
+    /// board: it acts with the person's own authority.
+    pub fn only_reads(&self) -> bool {
+        self.mode == "ask" && self.trigger != "assistant"
+    }
+
     fn ticket_text(&self) -> String {
         self.ticket_id.clone().unwrap_or_else(|| "None".to_string())
     }
@@ -152,6 +158,12 @@ pub fn ticket_block(ticket: &ticket::Model, ai_names: &HashSet<String>, options:
                     None => String::new(),
                 };
                 lines.push(format!("  {}. [{}] {}", i + 1, if done { "x" } else { " " }, text));
+                if let Some(check) = ac.get("check").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                    lines.push(format!("     Check: {}", redact(check)));
+                }
+                if let Some(status) = ac.pointer("/result/status").and_then(Value::as_str) {
+                    lines.push(format!("     Last result: {status}"));
+                }
             }
         }
     }

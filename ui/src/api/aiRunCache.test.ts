@@ -297,3 +297,13 @@ describe('ai.message', () => {
     expect(qc.getQueryState(aiKeys.runMessages('r1'))?.isInvalidated).toBe(true);
   });
 });
+
+describe('a release event', () => {
+  it('reads every release again, and nothing of the runs', () => {
+    const qc = new QueryClient();
+    const again = vi.spyOn(qc, 'invalidateQueries');
+    expect(applyAiEvent(qc, '{"type":"release","key":"KAN-200"}')).toBe(true);
+    expect(again.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([['ai', 'releases']]);
+    expect(applyAiEvent(qc, '{"type":"other","key":"KAN-200"}')).toBe(false);
+  });
+});

@@ -1,7 +1,10 @@
 export type Priority = 'low' | 'medium' | 'high' | 'critical';
 export type Status = 'backlog' | 'todo' | 'in-progress' | 'review' | 'testing' | 'done' | 'wont_do';
-/** `story`: a job handed to the PM, which owns its child tickets (design/screens/ai-story-flow.md A). */
-export type IssueType = 'bug' | 'feature' | 'task' | 'chore' | 'story';
+/**
+ * `story`: a job handed to the PM, which owns its child tickets (design/screens/ai-story-flow.md A). `release`: a
+ * version with a branch of its own, which its tickets join (design/detail/release.md).
+ */
+export type IssueType = 'bug' | 'feature' | 'task' | 'chore' | 'story' | 'release';
 export type RelationType = 'relates_to' | 'causes' | 'caused_by' | 'duplicates' | 'duplicated_by';
 
 export interface TicketLink {
@@ -38,8 +41,13 @@ export interface Comment {
   mentions?: string[];
   /** Who this comment notified (reporter, assignee, earlier commenters, mentions). */
   notified?: { id: string; name: string }[];
+  /** The name of the AI from outside (over MCP) that wrote it. */
+  clientLabel?: string;
   /** Set on comments an AI member posted: its run and what the comment is. */
   ai?: AiCommentMeta;
+  /** The board's note of a question a run asked (`question`), and that run. */
+  kind?: string;
+  runId?: string;
   /** The role of the AI team that wrote the comment (Reviewer, QA...): "Reviewer · Team An". */
   role?: string;
   /** A note the board itself posted (e.g. a mention that was not delivered). */
@@ -93,6 +101,32 @@ export interface AcceptanceCriterion {
   id: string;
   text: string;
   done: boolean;
+  /** How to check it: `<what to do> → <exact result>`; null or left out on a criterion without one. */
+  check?: string | null;
+  /** What running the check showed last; null or left out when nobody recorded it. */
+  result?: CriterionResult | null;
+}
+
+export interface CriterionResult {
+  status: 'pass' | 'fail';
+  note?: string | null;
+  commit?: string | null;
+  by: string;
+  at: string;
+  runId?: string | null;
+}
+
+export type FindingState = 'open' | 'fixed' | 'declined';
+
+/** One point a review found on a ticket. */
+export interface ReviewFinding {
+  id: string;
+  text: string;
+  mustFix: boolean;
+  state: FindingState;
+  by: string;
+  runId?: string | null;
+  at: string;
 }
 
 export interface ActivityEntry {
@@ -102,6 +136,8 @@ export interface ActivityEntry {
   at: string; // ISO datetime
   /** Who made the change: 'user', 'agent', or a name. Absent on older entries. */
   actor?: string;
+  /** The name of the AI from outside that made the change. */
+  clientLabel?: string;
   /** Subject of the change, e.g. a test case code or branch name. */
   ref?: string;
   /** Set when an AI member made the change: the person it acted for and its run. */
@@ -128,6 +164,8 @@ export interface DebugAttachment {
 export interface WorkLogEntry {
   id: string;
   author: string;
+  /** The name of the AI from outside that wrote it. */
+  clientLabel?: string;
   role: WorkLogRole | string;
   note: string;
   at: string; // ISO datetime

@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::reply::{self, Detail};
 use super::routing::{Op, batch, params_of, route};
-use crate::common::{self, ToolError, ToolResult, arg_bool, arg_str, arg_text};
+use crate::common::{self, ToolError, ToolResult, arg_bool, arg_list, arg_object, arg_str, arg_text};
 use crate::operations as ops;
 
 /// The parameters of `add_work_log` as Pydantic's `validate_call` reads them: the role is one of the board's, where
@@ -204,11 +204,17 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
         Op::new(
             |a| {
                 Box::pin(async move {
-                    ops::add_acceptance_criterion(&arg_text(&a, "ticket_id"), &arg_text(&a, "description")).await
+                    let check = arg_str(&a, "check");
+                    ops::add_acceptance_criterion(
+                        &arg_text(&a, "ticket_id"),
+                        &arg_text(&a, "description"),
+                        check.as_deref(),
+                    )
+                    .await
                 })
             },
             &["ticket_id", "text"],
-            &[],
+            &["check"],
         )
         .rename(&[("text", "description")]),
     ),
@@ -237,6 +243,95 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
             &[],
         )
         .rename(&[("item_id", "criterion_id")]),
+    ),
+    (
+        ("criterion", "update"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let (text, check) = (arg_str(&a, "text"), arg_str(&a, "check"));
+                    ops::update_acceptance_criterion(
+                        &arg_text(&a, "ticket_id"),
+                        &arg_text(&a, "criterion_id"),
+                        text.as_deref(),
+                        check.as_deref(),
+                    )
+                    .await
+                })
+            },
+            &["ticket_id", "item_id"],
+            &["text", "check"],
+        )
+        .rename(&[("item_id", "criterion_id")]),
+    ),
+    (
+        ("criterion", "record_result"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let (note, commit) = (arg_str(&a, "note"), arg_str(&a, "commit"));
+                    ops::record_criterion_result(
+                        &arg_text(&a, "ticket_id"),
+                        &arg_text(&a, "criterion_id"),
+                        &arg_text(&a, "status"),
+                        note.as_deref(),
+                        commit.as_deref(),
+                    )
+                    .await
+                })
+            },
+            &["ticket_id", "item_id", "status"],
+            &["note", "commit"],
+        )
+        .rename(&[("item_id", "criterion_id")]),
+    ),
+    (
+        ("goal", "read"),
+        Op::new(|a| Box::pin(async move { ops::read_goal(&arg_text(&a, "ticket_id")).await }), &["ticket_id"], &[]),
+    ),
+    (
+        ("goal", "write"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let (fields, said, points) = (arg_object(&a, "goal"), arg_str(&a, "said"), arg_list(&a, "points"));
+                    ops::write_goal(&arg_text(&a, "ticket_id"), fields, said, points).await
+                })
+            },
+            &["ticket_id"],
+            &["goal", "said", "points"],
+        ),
+    ),
+    (
+        ("finding", "add"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let must_fix = arg_bool(&a, "must_fix").unwrap_or(true);
+                    ops::add_finding(&arg_text(&a, "ticket_id"), &arg_text(&a, "text"), must_fix).await
+                })
+            },
+            &["ticket_id", "text"],
+            &["must_fix"],
+        ),
+    ),
+    (
+        ("finding", "list"),
+        Op::new(|a| Box::pin(async move { ops::list_findings(&arg_text(&a, "ticket_id")).await }), &["ticket_id"], &[]),
+    ),
+    (
+        ("finding", "update"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    ops::update_finding(&arg_text(&a, "ticket_id"), &arg_text(&a, "finding_id"), &arg_text(&a, "state"))
+                        .await
+                })
+            },
+            &["ticket_id", "item_id", "state"],
+            &[],
+        )
+        .rename(&[("item_id", "finding_id")]),
     ),
     (
         ("sub_task", "add"),

@@ -70,6 +70,9 @@ pub async fn reopen_ticket(
     if !matches!(ticket.status.as_str(), "done" | "wont_do") {
         return value_error("Only tickets in Done or Won't Do can be reopened");
     }
+    if ticket.r#type == "release" {
+        return Err(Error::Conflict("A release is not opened again: make a new one.".to_string()));
+    }
 
     let clean_reason = clean_reason(options.reason, "reason")?;
     let now_iso = time::now_iso();
@@ -388,7 +391,9 @@ pub async fn clear_pending(
     let mut duration_days = 0;
     if let Some(pending_since) = ticket.pending_since.as_deref().filter(|since| !since.is_empty()) {
         match time::parse_iso(pending_since) {
-            Some(Parsed::Aware(since)) => duration_days = (Utc::now() - since.with_timezone(&Utc)).num_days().max(0),
+            Some(Parsed::Aware(since)) => {
+                duration_days = (kb_base::time::now() - since.with_timezone(&Utc)).num_days().max(0)
+            }
             // `datetime.now(UTC) - since` with a time that has no offset is a `TypeError`, which nothing catches
             Some(Parsed::Naive(_)) => {
                 let message = "can't subtract offset-naive and offset-aware datetimes";

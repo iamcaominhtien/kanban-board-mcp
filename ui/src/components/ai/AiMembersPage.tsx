@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
 import { aiApi, useAiMutation, useAiOverview, useAiTeams } from '../../api/ai';
 import { useAiAccounts } from '../../api/aiAccounts';
+import { useAskedWithoutRun } from '../../api/questions';
 import { extractError } from '../../api/extractError';
 import { useToast } from '../Toast';
 import type { AiTeam } from '../../types/ai';
@@ -67,7 +68,8 @@ export function AiMembersPage({
 
   const profile = profileId ? members.find((m) => m.id === profileId) : null;
   const running = overview.data?.active.filter((a) => a.state === 'running' || a.state === 'starting').length ?? 0;
-  const waiting = overview.data?.runs.needsInput ?? 0;
+  const askedWithoutRun = useAskedWithoutRun(projectId);
+  const waiting = (overview.data?.runs.needsInput ?? 0) + askedWithoutRun;
 
   return (
     <div className="ai-page ai-root" data-testid="ai-members-page">

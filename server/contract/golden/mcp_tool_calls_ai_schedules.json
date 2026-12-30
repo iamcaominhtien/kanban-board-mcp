@@ -534,7 +534,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<sch:3>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-2\",\"ticket_title\":\"Second\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_helper\",\"member_name\":\"Helper\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[1],\"time\":\"07:00\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Every Tue at 07:00\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"}"
+        "text": "{\"id\":\"<sch:3>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-2\",\"ticket_title\":\"Second\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_helper\",\"member_name\":\"Helper\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[1],\"time\":\"08:30\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Every Tue at 08:30\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"}"
       }
     ],
     "structuredContent": {
@@ -555,7 +555,7 @@
         "days": [
           1
         ],
-        "time": "07:00",
+        "time": "08:30",
         "tz": "UTC",
         "tz_label": "UTC",
         "ends": "never",
@@ -583,7 +583,7 @@
         "runs_count": 0,
         "next_run_at": "<time>",
         "next_in": "in <n>",
-        "when": "Every Tue at 07:00",
+        "when": "Every Tue at 08:30",
         "offline_risk": null,
         "ticket_changed": false,
         "last_run": null,
@@ -597,7 +597,7 @@
     "content": [
       {
         "type": "text",
-        "text": "[{\"id\":\"<sch:1>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-1\",\"ticket_title\":\"First\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_dev\",\"member_name\":\"Dev An\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[0,1,2,3,4],\"time\":\"08:30\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Weekdays at 08:30\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"},{\"id\":\"<sch:3>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-2\",\"ticket_title\":\"Second\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_helper\",\"member_name\":\"Helper\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[1],\"time\":\"07:00\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Every Tue at 07:00\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"},{\"id\":\"<sch:2>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-1\",\"ticket_title\":\"First\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_dev\",\"member_name\":\"Dev An\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"once\",\"run_at\":\"2031-01-01T09:00\",\"days\":[0,1,2,3,4],\"time\":\"02:00\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"Check the build\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Once · Wed Jan 1, 09:00\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"}]"
+        "text": "[{\"id\":\"<sch:1>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-1\",\"ticket_title\":\"First\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_dev\",\"member_name\":\"Dev An\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[0,1,2,3,4],\"time\":\"08:30\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Weekdays at 08:30\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"},{\"id\":\"<sch:3>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-2\",\"ticket_title\":\"Second\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_helper\",\"member_name\":\"Helper\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"repeat\",\"run_at\":null,\"days\":[1],\"time\":\"08:30\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Every Tue at 08:30\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"},{\"id\":\"<sch:2>\",\"project_id\":\"<uuid:1>\",\"ticket_id\":\"RUN-1\",\"ticket_title\":\"First\",\"ticket_status\":\"backlog\",\"member_id\":\"mem_dev\",\"member_name\":\"Dev An\",\"connection\":\"local\",\"backup_member_id\":null,\"backup_member_name\":null,\"created_by\":\"user\",\"kind\":\"once\",\"run_at\":\"2031-01-01T09:00\",\"days\":[0,1,2,3,4],\"time\":\"02:00\",\"tz\":\"UTC\",\"tz_label\":\"UTC\",\"ends\":\"never\",\"ends_after\":null,\"ends_on\":null,\"window_end\":null,\"limits\":{\"stop_after_min\":45,\"retries\":1,\"max_cost\":null},\"catch_up\":\"run\",\"catch_up_hours\":2.0,\"notify\":[\"started\",\"needs_input\",\"failed\",\"finished\"],\"notify_people\":[],\"instruction\":\"Check the build\",\"state\":\"active\",\"paused_reason\":null,\"failures_in_row\":0,\"runs_count\":0,\"next_run_at\":\"<time>\",\"next_in\":\"in <n>\",\"when\":\"Once · Wed Jan 1, 09:00\",\"offline_risk\":null,\"ticket_changed\":false,\"last_run\":null,\"created_at\":\"<time>\",\"updated_at\":\"<time>\"}]"
       }
     ],
     "structuredContent": {
@@ -675,7 +675,7 @@
           "days": [
             1
           ],
-          "time": "07:00",
+          "time": "08:30",
           "tz": "UTC",
           "tz_label": "UTC",
           "ends": "never",
@@ -703,7 +703,7 @@
           "runs_count": 0,
           "next_run_at": "<time>",
           "next_in": "in <n>",
-          "when": "Every Tue at 07:00",
+          "when": "Every Tue at 08:30",
           "offline_risk": null,
           "ticket_changed": false,
           "last_run": null,

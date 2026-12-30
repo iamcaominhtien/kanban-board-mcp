@@ -36,6 +36,7 @@ const TYPE_LABELS: Record<IssueType, string> = {
   task: 'Task',
   chore: 'Chore',
   story: 'Story',
+  release: 'Release',
 };
 
 function getDueDateDisplay(dueDate: string | null): { label: string; overdue: boolean } | null {
@@ -111,8 +112,9 @@ export function TicketCard({
       ? (memberMap.get(ticket.reviewRequestedFrom) ?? null)
       : null;
   // A pending ticket shows one signal: the pending chip replaces the blocked lock (TicketPending I)
-  const isBlocked = (ticket.blockedBy ?? []).length > 0 && !ticket.pending;
+  // a finished ticket waits for nothing any more
   const isClosed = ticket.status === 'done' || ticket.status === 'wont_do';
+  const isBlocked = (ticket.blockedBy ?? []).length > 0 && !ticket.pending && !isClosed;
   const isDone = ticket.status === 'done';
   const isReopened = (ticket.reopenCount ?? 0) > 0 && !isClosed;
   const isPending = !!ticket.pending;

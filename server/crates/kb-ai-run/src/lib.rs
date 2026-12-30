@@ -21,10 +21,14 @@ pub mod accounts;
 pub mod cli;
 pub mod clock;
 pub mod compact;
+pub mod driver;
 pub mod health;
 pub mod launch;
 pub mod messaging;
+pub mod outside;
 pub(crate) mod pynum;
+pub mod questions;
+pub mod ready;
 pub mod resources;
 pub mod runner;
 pub mod runs;
@@ -51,6 +55,7 @@ pub mod zones;
 ///   `kb_ai_work` register does not matter: see `seams::TicketSeam`);
 /// - `kb_ai_work::seams::Runs` (`runs.deliver_to_ticket` for the GitHub watcher);
 /// - `kb_draw::hooks::CanvasDelivery` (`messaging.deliver_to_ticket`, `messaging.deliver_to_page`);
+/// - the answers to the questions of the driver of the releases (`driver`);
 /// - `resources::MON.set_on_breach` (`resources.MON.on_breach = _memory_breach`; Python sets no `on_child_breach`).
 ///
 /// The modules of part 3 need nothing registered: `runs` and `launch` call `touches`, `compact` and
@@ -65,6 +70,7 @@ pub fn register() {
     seams::set_runs(Some(Arc::new(seams::RunsSeam)));
     kb_ai::seams::set_ticket_runs(Some(Arc::new(seams::TicketSeam)));
     kb_ai_work::seams::set_runs(Some(Arc::new(seams::WorkRuns)));
+    driver::register();
     kb_draw::hooks::set_canvas_delivery(Box::new(seams::CanvasNotes));
     resources::MON.set_on_breach(Some(Arc::new(|run_id: String, rss_mb: f64, limit_mb: i64| {
         Box::pin(async move { runs::memory_breach(&run_id, rss_mb, limit_mb).await })

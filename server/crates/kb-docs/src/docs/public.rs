@@ -106,7 +106,7 @@ pub async fn set_public_link(session: &Session, page_id: &str, req: &PublicLinkS
         "90d" => Some(90),
         _ => return docs_err(422, "bad_expiry", "A link expires never, or after 7, 30 or 90 days"),
     };
-    let expires_at = days.map(|d| (chrono::Utc::now() + chrono::Duration::days(d)).to_rfc3339());
+    let expires_at = days.map(|d| (kb_base::time::now() + chrono::Duration::days(d)).to_rfc3339());
     match current.filter(|l| !expired(l)) {
         Some(l) => {
             let mut row = kb_db::edit(l);

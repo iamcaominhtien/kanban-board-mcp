@@ -9,8 +9,8 @@ use chrono::{DateTime, Datelike, Duration, Local, TimeZone, Utc};
 use kb_base::time::iso;
 use kb_db::database;
 use kb_db::entities::{
-    ai_chat, ai_run, ai_schedule_run, docs_comment_event, member, notification, notify_event, notify_follow,
-    notify_prefs, project, ticket,
+    ai_chat, ai_question, ai_run, ai_schedule_run, docs_comment_event, member, notification, notify_event,
+    notify_follow, notify_prefs, project, ticket,
 };
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use kb_notify::{EmitFields, NotifyError};
@@ -93,6 +93,18 @@ async fn add_ticket(id: &str, project_id: &str, assignee: Option<&str>) {
     t.title = Set("A ticket".into());
     t.assignee = Set(assignee.map(str::to_string));
     t.insert(&database::conn()).await.expect("ticket");
+}
+
+/// An open question that stops its run.
+async fn add_stop(id: &str, run_id: &str, text: &str) {
+    let mut row = ai_question::new();
+    row.id = Set(id.to_string());
+    row.project_id = Set("p1".to_string());
+    row.run_id = Set(Some(run_id.to_string()));
+    row.asker = Set("{}".to_string());
+    row.level = Set("stops".to_string());
+    row.text = Set(text.to_string());
+    row.insert(&database::conn()).await.expect("question");
 }
 
 async fn add_run(id: &str, ticket_id: Option<&str>, state: &str, change: impl FnOnce(&mut ai_run::ActiveModel)) {
@@ -470,6 +482,18 @@ async fn what_the_features_write() {
     assert!(hoa.done_at.is_some());
     assert!(one_row("linh").await.done_at.is_none());
     assert!(one_row("user").await.done_at.is_none());
+    clear().await;
+
+    // a run that asked twice, one call after the other: its record holds only the last question, and an answer by
+    // the bell would close both
+    add_run("r9", Some("KAN-1"), "needs_input", |r| {
+        r.question = Set(Some(json!({"text": "Deploy now?", "to": "Linh", "options": ["Yes", "No"]}).to_string()));
+    })
+    .await;
+    add_stop("q1", "r9", "Which database?").await;
+    add_stop("q2", "r9", "Deploy now?").await;
+    kb_notify::on_run_question("r9", false, None, None).await;
+    assert_eq!(serde_json::from_str::<Value>(&one_row("linh").await.data).expect("data")["options"], json!([]));
     clear().await;
     add_project("p1", "Proj One").await;
     add_member("mc", "p1", "Claude", "ai", "member").await;

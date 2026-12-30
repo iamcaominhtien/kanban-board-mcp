@@ -1,4 +1,8 @@
 // Helpers that work through the UI the way a person does.
+
+/** The tables of a board's database: what the screens of a move and of Settings > Database count. */
+export const TABLES = 90;
+
 export async function openBoard(s, page = s.page) {
   await page.goto(s.server.base);
   await page.waitForFunction(() => {
@@ -208,4 +212,27 @@ export async function toIdeaList(p) {
   await back.or(p.getByTestId('idea-switcher')).or(p.getByTestId('triage-back')).first().waitFor();
   if (await back.count()) await back.click();
   await p.getByTestId('idea-space').waitFor();
+}
+
+// Clicks a choice or Send of a question card as a person does: the card drops a click on one that appeared or moved
+// less than half a second ago, so it waits until the button has stood still.
+export async function pick(button) {
+  // a choice that comes under a pointer at rest counts from the pointer's next event: that is this one, not the click's
+  await button.hover();
+  await button.evaluate(
+    (el) =>
+      new Promise((done) => {
+        let since = Date.now();
+        let last = el.getBoundingClientRect().top;
+        const look = () => {
+          const { top } = el.getBoundingClientRect();
+          if (top !== last) since = Date.now();
+          last = top;
+          if (Date.now() - since > 700) done();
+          else setTimeout(look, 50);
+        };
+        look();
+      }),
+  );
+  await button.click();
 }

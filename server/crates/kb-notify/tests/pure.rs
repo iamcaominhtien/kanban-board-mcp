@@ -58,9 +58,9 @@ fn recipient_keys_are_lower_case_names_and_the_board_user() {
 
 #[test]
 fn the_kinds_are_the_table_of_the_python_module() {
-    assert_eq!(KINDS.len(), 26);
+    assert_eq!(KINDS.len(), 28);
     assert_eq!(needs_kinds().count(), 15);
-    assert_eq!(info_kinds().count(), 11);
+    assert_eq!(info_kinds().count(), 13);
     assert_eq!(needs_kinds().next().map(|k| k.name), Some("question"));
     assert_eq!(needs_kinds().last().map(|k| k.name), Some("workflow_blocked"));
     assert_eq!(info_kinds().next().map(|k| k.name), Some("ai_finished"));
@@ -89,6 +89,9 @@ fn the_kinds_are_the_table_of_the_python_module() {
 #[test]
 fn a_group_key_is_the_request_for_needs_you_and_the_project_for_information() {
     assert_eq!(group_key("ai_finished", Some("p1"), None, None, None), "ai_finished:p1");
+    // the notes of two releases of one project stay apart
+    let note = group_key("first_part", Some("p1"), Some("ticket"), Some("KAN-9"), Some("KAN-9"));
+    assert_eq!(note, "first_part:release:KAN-9");
     assert_eq!(group_key("ai_finished", None, Some("run"), Some("r1"), Some("KAN-1")), "ai_finished:-");
     assert_eq!(group_key("question", Some("p1"), Some("run"), Some("r1"), None), "question:run:r1");
     assert_eq!(group_key("question", Some("p1"), None, Some("r1"), None), "question:-:r1");

@@ -4,7 +4,7 @@ import { HistoryTab } from './HistoryTab';
 import { ResourcesTab } from './ResourcesTab';
 import { useKnowledge } from '../../api/aiKnowledge';
 import { KnowledgeSection, memoryWaiting } from '../ai/knowledge/KnowledgeSection';
-import { OPEN_RUN_EVENT, takePendingRun } from './runLink';
+import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT, takePendingRun } from './runLink';
 import { TeamPage } from './TeamPage';
 import { FlowTab } from './FlowTab';
 import { SteppedInTab } from './SteppedInTab';
@@ -79,6 +79,14 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
   const touches = useTouches(projectId, '7d');
   // A team page (its roles) replaces tab Now until the person goes back
   const [teamId, setTeamId] = useState<string | null>(null);
+  useEffect(() => {
+    const open = () => {
+      setTeamId(null);
+      setTab('now');
+    };
+    window.addEventListener(OPEN_NEEDS_YOU_EVENT, open);
+    return () => window.removeEventListener(OPEN_NEEDS_YOU_EVENT, open);
+  }, []);
   const actions: NowActions = {
     onOpenTicket,
     onOpenMember,

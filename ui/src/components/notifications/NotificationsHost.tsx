@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { requestAnswerFocus } from '../ai/answerFocus';
+import { requestPictureFocus } from '../release/page/focusPicture';
 import camelcaseKeys from 'camelcase-keys';
 import { useNotificationCounts } from '../../api/notifications';
 import type { NotificationRow } from '../../types/notifications';
@@ -18,6 +20,7 @@ import { isTyping } from './useRowKeys';
 import { useTabTitle } from './useTabTitle';
 import { useCanvas } from '../canvas/CanvasContext';
 import { useSchedules } from '../schedules/SchedulesContext';
+import { OPEN_DIALOG } from '../../utils/openDialogs';
 
 /** The event any part of the app (a toast's "+N more", a settings link) sends to open a notification surface. */
 export const NOTIFICATIONS_EVENT = 'kanban:notifications';
@@ -164,6 +167,9 @@ export function NotificationsHost({
       }
       default:
         // open, reply
+        if (row.kind === 'question') requestAnswerFocus(ticket);
+        if (row.kind === 'first_part' && ticket && typeof row.data?.picture === 'string')
+          requestPictureFocus(ticket, row.data.picture);
         if (row.kind === 'day_card') p.onOpenPage();
         else if (row.targetKind === 'canvas_thread' && typeof row.data?.canvasId === 'string')
           canvasRef.current.present({
@@ -211,7 +217,7 @@ export function NotificationsHost({
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTyping(e.target)) return;
       // Another dialog or an editor (Canvas uses N for a note) keeps its own keys
-      if (document.querySelector('[role="dialog"]:not([aria-label="Notifications"])')) return;
+      if (document.querySelector(`:is(${OPEN_DIALOG}):not([aria-label="Notifications"])`)) return;
       if (e.key === 'n') {
         e.preventDefault();
         setPanelOpen((o) => !o);
