@@ -19,10 +19,7 @@ export function CallScene({ id }: { id: string }) {
   client.defaults.adapter = ((config) =>
     Promise.resolve({
       // only the board is made up; a list of a ticket's questions is empty
-      data:
-        config.url === '/api/home'
-          ? behind(Boolean(state && (state.view.caller || state.cards.has('KAN-211'))), state?.asks)
-          : [],
+      data: config.url === '/api/home' ? behind(state?.asks) : [],
       status: 200,
       statusText: '',
       headers: {},
