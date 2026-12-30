@@ -3,10 +3,10 @@
 // display is, it takes the choice that shows less: a wrong match would put private ticket titles on the wrong screen.
 
 /** The layouts of Home, as `ui/src/home/settings.ts` names them. */
-const LAYOUTS = ['board-shelf', 'board', 'shelf', 'turn', 'side', 'picture'];
-const MOVEMENTS = ['full', 'calm', 'still'];
-const LOCKS = ['board', 'numbers', 'picture'];
-const PERIODS = [1, 7, 14, 30, 'all'];
+const LAYOUTS = new Set(['board-shelf', 'board', 'shelf', 'turn', 'side', 'picture']);
+const MOVEMENTS = new Set(['full', 'calm', 'still']);
+const LOCKS = new Set(['board', 'numbers', 'picture']);
+const PERIODS = new Set([1, 7, 14, 30, 'all']);
 /** The screen ratios a layout stores its places for (`ratioKey` of the UI). */
 const RATIOS = ['16:10', '16:9', '21:9', '9:16'];
 /** The project choice that pins none: the board's columns are the server's pick, and the runs are all runs. */
@@ -169,16 +169,19 @@ function firstEntries(shown, primaryId, before, now) {
   return { entries: numbered(entries), bound };
 }
 
-function place(entry, n) {
-  entry.match.n = n;
+/** Numbers these entries of one group, left to right. */
+function place(group) {
+  group
+    .toSorted((a, b) => a.match.x - b.match.x || a.match.y - b.match.y)
+    .forEach((entry, n) => {
+      entry.match.n = n;
+    });
 }
 
 /** Sets each entry's place among those of its name, left to right. */
 function numbered(entries) {
   const groups = Map.groupBy(entries, (e) => groupOf(e.match));
-  for (const group of groups.values()) {
-    group.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach(place);
-  }
+  for (const group of groups.values()) place(group);
   return entries;
 }
 
@@ -376,7 +379,7 @@ function renumber(entries, conns, found) {
     const here = group.filter((e) => places.has(e.key));
     if (here.length < group.length) continue;
     for (const entry of here) Object.assign(entry.match, { x: places.get(entry.key).x, y: places.get(entry.key).y });
-    here.sort((a, b) => a.match.x - b.match.x || a.match.y - b.match.y).forEach(place);
+    place(here);
   }
 }
 
@@ -407,13 +410,13 @@ const isProject = (value) => value === null || (typeof value === 'string' && val
 const ALLOWED = {
   show: (v) => v === 'home' || v === 'nothing',
   same_as: (v) => v === null || (typeof v === 'string' && /^s\d+$/.test(v)),
-  layout: (v) => LAYOUTS.includes(v),
+  layout: (v) => LAYOUTS.has(v),
   project: isProject,
   last: isProject,
-  days: (v) => PERIODS.includes(v),
+  days: (v) => PERIODS.has(v),
   background: (v) => typeof v === 'string' && v.length <= 40,
-  movement: (v) => MOVEMENTS.includes(v),
-  lock: (v) => LOCKS.includes(v),
+  movement: (v) => MOVEMENTS.has(v),
+  lock: (v) => LOCKS.has(v),
   own: isObject,
   set_up: (v) => v === true,
   hello_shown: (v) => v === true,

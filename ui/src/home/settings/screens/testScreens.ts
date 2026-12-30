@@ -62,7 +62,10 @@ export function app(view: ScreensView) {
       told.adopt = false;
       return true;
     }),
-    write: vi.fn((next: HomeSettings) => ((told.settings = next), true)),
+    write: vi.fn((next: HomeSettings) => {
+      told.settings = next;
+      return true;
+    }),
     act: vi.fn((_action: unknown) => true),
     answer: vi.fn(() => true),
     helloShown: vi.fn(),
@@ -70,7 +73,7 @@ export function app(view: ScreensView) {
     showNumbers: vi.fn(),
     onChange: vi.fn(() => () => {}),
     onOpenSettings: vi.fn(() => () => {}),
-    read: vi.fn(async () => ({ status: 200, etag: '"1"', body: JSON.stringify(board) })),
+    read: vi.fn(() => Promise.resolve({ status: 200, etag: '"1"', body: JSON.stringify(board) })),
   };
   window.electronAPI = { homeScreens: bridge } as unknown as Window['electronAPI'];
   return { bridge, told };
