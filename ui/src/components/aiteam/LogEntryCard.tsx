@@ -276,7 +276,11 @@ export function LogEntryCard(props: Props) {
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, run } = useUndo(full.actionId, entry.id, onSaid, onChanged);
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  // an entry opened by its address may lie far down the list; one already in view does not move
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   useEffect(() => {
     const card = ref.current;
     const onKey = (e: KeyboardEvent) => {

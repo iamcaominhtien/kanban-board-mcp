@@ -3,7 +3,8 @@ import { useContext } from 'react';
 import { useOnline } from '../../hooks/useOnline';
 import type { AssistState } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
-import { clockText } from './roundText';
+import { openLog } from '../aiteam/logLink';
+import { clockText, dayText } from './roundText';
 import './boardAnswer.css';
 
 /** What keeps a question from being asked: the words of the field, and the note above it. */
@@ -27,12 +28,22 @@ export function useHeld(state: AssistState | undefined): Held | null {
   }
   // a limit that has opened since the state was read holds nothing back
   if (blocked?.why !== 'limit' || !blocked.until || Date.parse(blocked.until) <= Date.now()) return null;
-  const field = `Held back by your limit until ${clockText(new Date(blocked.until))}`;
-  return { why: 'limit', field, note: `${field}. The page Today and the log still work.` };
+  const field = `Held back by your limit until ${opens(new Date(blocked.until))}`;
+  return { why: 'limit', field, note: `${field}. The log still works.` };
+}
+
+/** "08:00", or with its day when that is not today: a weekly limit opens days away. */
+function opens(at: Date): string {
+  const day = dayText(at);
+  return day === 'today' ? clockText(at) : `${day.replace(/^on /, '')} ${clockText(at)}`;
 }
 
 /** The note above the field, with the way to connect an account when that is what is missing. */
-export function HeldNote({ held, onLeave }: Readonly<{ held: Held; onLeave: () => void }>) {
+export function HeldNote({
+  held,
+  projectId,
+  onLeave,
+}: Readonly<{ held: Held; projectId: string; onLeave: () => void }>) {
   const { openAiTab } = useContext(AiBoardContext);
   return (
     <output className="as-held">
@@ -47,6 +58,18 @@ export function HeldNote({ held, onLeave }: Readonly<{ held: Held; onLeave: () =
           }}
         >
           Connect an account
+        </button>
+      )}
+      {held.why === 'limit' && (
+        <button
+          type="button"
+          className="as-held-link"
+          onClick={() => {
+            openLog(projectId, projectId, { filters: {}, entry: null });
+            onLeave();
+          }}
+        >
+          Open the log
         </button>
       )}
     </output>

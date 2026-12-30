@@ -28,6 +28,16 @@ pub enum Wish {
     Undo(String),
 }
 
+impl Wish {
+    /// The ticket key or change id the button would act on.
+    #[must_use]
+    pub fn names(&self) -> &str {
+        match self {
+            Self::AskTeam(what) | Self::Undo(what) => what,
+        }
+    }
+}
+
 /// What is inside a marked line, when `line` is one.
 fn marked(line: &str) -> Option<&str> {
     line.trim().trim_matches('`').strip_prefix(START)?.strip_suffix(END).map(str::trim)
@@ -95,7 +105,9 @@ pub async fn check(session: &Session, by: &str, wish: &Wish) -> Result<Option<Va
             };
             let Some(role) = role_of(session, &ticket.project_id, by).await? else { return Ok(None) };
             let line = checkins::line(session, &ticket.id).await?;
-            if line.is_none_or(|line| !line.get("off").is_none_or(Value::is_null)) {
+            // no button when it cannot be pressed, or when pressing it would ask nobody: the board knows already
+            let none = |line: &Value, key: &str| line.get(key).is_none_or(Value::is_null);
+            if line.is_none_or(|line| !none(&line, "off") || !none(&line, "explains")) {
                 return Ok(None);
             }
             let mut offer = json!({"ask_team": ticket.id, "project_id": ticket.project_id});

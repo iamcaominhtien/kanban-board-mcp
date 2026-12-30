@@ -1,11 +1,10 @@
 //! What needs the person now, in one answer: open questions, reviews, what waits for a Yes, the findings by score,
 //! what is due, the runs that are going, what is stuck and what was done since yesterday evening.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Days, Local, NaiveDate};
 use kb_ai_run::health::ENDED;
-use kb_base::time;
 use kb_db::Session;
 use kb_db::entities::{ai_insight, ai_question, ai_run, ai_run_step, board_action, member, project, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
@@ -50,20 +49,33 @@ fn waiting(tickets: &[ticket::Model]) -> BTreeMap<String, Vec<String>> {
     out
 }
 
+/// Every ticket `start` waits for, directly or through others; `start` is one of them when it waits in a circle.
+fn behind(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut next = vec![start];
+    while let Some(at) = next.pop() {
+        for first in waiting.get(at).into_iter().flatten() {
+            if found.insert(first.clone()) {
+                next.push(first);
+            }
+        }
+    }
+    found
+}
+
 /// The way down from `start`, one blocker at a time, until a ticket that waits for nothing or one that was passed.
-/// The second value is true for a circle.
-fn way_down(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> (Vec<String>, bool) {
+fn way_down(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     let mut chain = vec![start.to_string()];
     let mut seen: HashSet<&str> = HashSet::from([start]);
     let mut at = start;
     while let Some(first) = waiting.get(at).and_then(|blockers| blockers.first()) {
         chain.push(first.clone());
         if !seen.insert(first.as_str()) {
-            return (chain, true);
+            break;
         }
         at = first.as_str();
     }
-    (chain, false)
+    chain
 }
 
 /// What is stuck: from each ticket nothing waits for, down to the one that can be done now; and each circle once.
@@ -91,16 +103,45 @@ fn stuck(tickets: &[ticket::Model], names: &HashMap<String, String>) -> Vec<Valu
         if told.contains(start) {
             continue;
         }
-        let (chain, circle) = way_down(start, &waiting);
+        let chain = way_down(start, &waiting);
+        let all = behind(start, &waiting);
         told.extend(chain.iter().cloned());
-        let start_with = if circle { None } else { chain.last().cloned() };
+        let circle = all.contains(start);
+        // what can be done now: everything down there that waits for nothing
+        let start_with: Vec<&String> = all.iter().filter(|id| !waiting.contains_key(*id)).collect();
         out.push(json!({
             "circle": circle,
+            "leads_into_circle": !circle && all.iter().any(|id| behind(id, &waiting).contains(id)),
             "start_with": start_with,
             "chain": chain.iter().map(|id| step(id)).collect::<Vec<_>>(),
         }));
     }
     out
+}
+
+/// The open tickets marked Pending, with what each waits on.
+fn pending(tickets: &[ticket::Model], names: &HashMap<String, String>, now: DateTime<Local>) -> Vec<Value> {
+    tickets
+        .iter()
+        .filter(|t| open(t) && t.pending)
+        .map(|t| {
+            let person = t.pending_member_id.as_ref().and_then(|id| names.get(id));
+            json!({
+                "ticket": t.id,
+                "title": t.title,
+                "waits_on": t.pending_ticket_id.as_ref().or(person).or(t.pending_party.as_ref()),
+                "note": t.pending_note.as_deref().map(cut),
+                "since": t.pending_since.as_deref().map(|at| when::stored(at, now)),
+            })
+        })
+        .collect()
+}
+
+/// When the ticket last went to Review, by its activity log; None when the log does not say.
+fn in_review_since(ticket: &ticket::Model, now: DateTime<Local>) -> Option<String> {
+    let log: Vec<Value> = serde_json::from_str(&ticket.activity_log).unwrap_or_default();
+    let went = log.iter().rev().find(|e| e["field"] == "status" && e["to"] == "review")?;
+    went["at"].as_str().map(|at| when::stored(at, now))
 }
 
 /// The day of a due date, when it is one.
@@ -236,7 +277,7 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
         .filter(|t| t.status == "review" && !worked.contains(t.id.as_str()))
         .map(|t| {
             json!({"ticket": t.id, "title": t.title, "priority": t.priority,
-                   "since": when::stored(&t.updated_at, now)})
+                   "since": in_review_since(t, now)})
         })
         .collect();
     let suggestions: Vec<Value> = board_action::Entity::find()
@@ -255,13 +296,14 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
     let done = log::read(session, project_id, None, range, now).await?;
     let newest = tickets.last().map(|t| t.id.clone());
     Ok(json!({
-        "looked_at": last_look.map_or_else(|| time::iso(&now.to_utc()), |r| r.started_at),
+        "looked_at": last_look.map(|r| r.started_at),
         "questions": questions(session, project_id, now).await?,
         "reviews": reviews,
         "waits_for_your_yes": suggestions,
         "findings": findings(session, project_id).await?,
         "due": due(&tickets, &names, now.date_naive()),
         "stuck": stuck(&tickets, &names),
+        "pending": pending(&tickets, &names, now),
         "running": runs,
         "done_since_yesterday": done,
         "newest_ticket": newest,
@@ -272,7 +314,7 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::way_down;
+    use super::{behind, way_down};
 
     fn waits(pairs: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
         let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -284,15 +326,29 @@ mod tests {
 
     #[test]
     fn a_chain_ends_at_the_ticket_that_can_start() {
-        let (chain, circle) = way_down("A-3", &waits(&[("A-3", "A-2"), ("A-2", "A-1")]));
-        assert_eq!(chain, ["A-3", "A-2", "A-1"]);
-        assert!(!circle);
+        let waiting = waits(&[("A-3", "A-2"), ("A-2", "A-1")]);
+        assert_eq!(way_down("A-3", &waiting), ["A-3", "A-2", "A-1"]);
+        assert!(!behind("A-3", &waiting).contains("A-3"));
+    }
+
+    #[test]
+    fn everything_that_holds_a_ticket_is_behind_it() {
+        let waiting = waits(&[("A-4", "A-3"), ("A-4", "A-2"), ("A-2", "A-1")]);
+        let all: Vec<String> = behind("A-4", &waiting).into_iter().collect();
+        assert_eq!(all, ["A-1", "A-2", "A-3"]);
     }
 
     #[test]
     fn a_circle_ends_where_it_began() {
-        let (chain, circle) = way_down("A-1", &waits(&[("A-1", "A-2"), ("A-2", "A-1")]));
-        assert_eq!(chain, ["A-1", "A-2", "A-1"]);
-        assert!(circle);
+        let waiting = waits(&[("A-1", "A-2"), ("A-2", "A-1")]);
+        assert_eq!(way_down("A-1", &waiting), ["A-1", "A-2", "A-1"]);
+        assert!(behind("A-1", &waiting).contains("A-1"));
+    }
+
+    #[test]
+    fn a_ticket_before_a_circle_is_not_part_of_it() {
+        let waiting = waits(&[("A-3", "A-1"), ("A-1", "A-2"), ("A-2", "A-1")]);
+        assert!(!behind("A-3", &waiting).contains("A-3"));
+        assert!(behind("A-3", &waiting).contains("A-1"));
     }
 }

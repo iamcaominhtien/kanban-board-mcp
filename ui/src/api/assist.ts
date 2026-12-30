@@ -8,6 +8,7 @@ import type {
   BoardAction,
   BoardActionKind,
   BoardActions,
+  Checkin,
   CheckinLine,
   ChatDetail,
   ChatMessage,
@@ -222,7 +223,7 @@ export const assistApi = {
   boardYes: async (id: string, always = false, confirmed = false) =>
     (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always, confirmed })).data,
   /** "Ask the team": looks and asks at once. */
-  askTeam: async (ticketId: string) => (await client.post(`/tickets/${ticketId}/ask-team`)).data,
+  askTeam: async (ticketId: string) => (await client.post<Checkin>(`/tickets/${ticketId}/ask-team`)).data,
   boardNo: async (id: string) => (await client.post<BoardAction>(`/board-ai/actions/${id}/no`)).data,
   /** Takes a change back; `learned` is the kind that went back to "Asks me" by it. */
   boardUndo: async (id: string, confirmed = false) => {

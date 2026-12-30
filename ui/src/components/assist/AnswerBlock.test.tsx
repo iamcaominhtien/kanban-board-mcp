@@ -8,6 +8,7 @@ const retry = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('../../api/assist', () => ({ assistApi: { retry }, assistKeys: {} }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 vi.mock('./AssistContext', () => ({ useAssist: () => null }));
+vi.mock('../MarkdownRenderer', () => ({ MarkdownRenderer: ({ children }: { children: string }) => <p>{children}</p> }));
 
 const answer = (over: Partial<ChatMessage>) =>
   ({
@@ -30,10 +31,10 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     expect(screen.getByText('Reading what happened on the board')).toBeTruthy();
   });
 
-  it('failed: the question is still there, and can be tried again', () => {
+  it('failed: the question is still there, with why, and can be tried again', () => {
     render(<AnswerBlock msg={answer({ state: 'error' })} chat={chat('all')} />);
     expect(screen.getByTestId('answer-error').textContent).toBe(
-      'Couldn’t answer. Your question is still here.Try again',
+      'Couldn’t answer. Your question is still here.exit 1Try again',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledWith('m2', false);
@@ -43,5 +44,23 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     render(<AnswerBlock msg={answer({ state: 'error' })} chat={chat('doc')} />);
     expect(screen.getByTestId('answer-error').textContent).toContain('Couldn’t get an answer');
     expect(screen.getByRole('button', { name: 'Copy error details' })).toBeTruthy();
+  });
+
+  it('puts the focus on Try again when the answer it waited for fails, and not on an old failure', () => {
+    const page = chat('project');
+    const { rerender } = render(<AnswerBlock msg={answer({ state: 'thinking' })} chat={page} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    rerender(<AnswerBlock msg={answer({ state: 'error' })} chat={page} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
+    cleanup();
+    render(<AnswerBlock msg={answer({ state: 'error' })} chat={page} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not show the marked line of the button while the answer is written', () => {
+    const msg = answer({ state: 'streaming', text: 'KAN-1 goes well.\n[[offer: ask_te' });
+    render(<AnswerBlock msg={msg} chat={chat('project')} />);
+    expect(screen.getByTestId('answer-streaming').textContent).not.toContain('offer');
+    expect(screen.getByText('KAN-1 goes well.')).toBeTruthy();
   });
 });

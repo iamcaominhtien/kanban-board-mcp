@@ -436,6 +436,7 @@ pub async fn insert_rows(table: &str, rows: &[serde_json::Value]) {
         "ticket" => put::<e::ticket::Entity>(rows).await,
         "ai_run" => put::<e::ai_run::Entity>(rows).await,
         "board_action" => put::<e::board_action::Entity>(rows).await,
+        "ai_audit" => put::<e::ai_audit::Entity>(rows).await,
         "ai_project_settings" => put::<e::ai_project_settings::Entity>(rows).await,
         "ai_plugin" => put::<e::ai_plugin::Entity>(rows).await,
         "ai_project_knowledge" => put::<e::ai_project_knowledge::Entity>(rows).await,

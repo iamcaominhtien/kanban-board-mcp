@@ -13,6 +13,8 @@ const shown = vi.hoisted(() => ({
   failed: false,
   pending: false,
   online: true,
+  data: undefined as unknown,
+  error: undefined as unknown,
   ask: vi.fn(),
   openLog: vi.fn(),
   close: vi.fn(),
@@ -33,6 +35,8 @@ vi.mock('@tanstack/react-query', () => ({
     isError: shown.failed,
     isSuccess: shown.asked,
     submittedAt: new Date(2026, 2, 10, 15, 10).getTime(),
+    data: shown.data,
+    error: shown.error,
   }),
 }));
 vi.mock('./AssistContext', () => ({ useAssist: () => ({ close: shown.close, onOpenTicket: shown.openTicket }) }));
@@ -65,6 +69,7 @@ const log = (over = {}) => ({
 
 beforeEach(() => {
   Object.assign(shown, { line: undefined, asked: false, failed: false, pending: false, online: true });
+  Object.assign(shown, { data: undefined, error: undefined });
 });
 afterEach(() => {
   cleanup();
@@ -82,12 +87,20 @@ describe('what the page adds to an answer', () => {
 
   it('writes the line of the log under an answer that read it', () => {
     show(message('- KAN-1', { sources: [log()] }));
-    expect(screen.getByText(/^From the log, /)).toBeTruthy();
+    expect(screen.getByText('the log').closest('p')?.textContent).toMatch(/^From the log, /);
+  });
+
+  it('leads from "the log" in the line to the entries it speaks of', () => {
+    const source = log({ until: '2026-03-10T00:00:00Z', ticket: 'KAN-1' });
+    show(message('- KAN-1', { sources: [source] }));
+    fireEvent.click(screen.getByRole('button', { name: 'the log' }));
+    const filters = { since: '2026-03-09T18:00:00Z', until: '2026-03-10T00:00:00Z', ticket: 'KAN-1' };
+    expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters, entry: null });
   });
 
   it('leads to the log for numbers instead of entries', () => {
     show(message('- 412 entries', { sources: [log({ counted: true })] }));
-    expect(screen.queryByText(/^From the log/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'the log' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open them in the log' }));
     const state = { filters: { since: '2026-03-09T18:00:00Z' }, entry: null };
     expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', state);
@@ -96,7 +109,7 @@ describe('what the page adds to an answer', () => {
 
   it('leads to the entry of the change that can be undone', () => {
     show(message('- raised', { sources: [log()], offer: { undo: 'a1', entryId: 'e1', projectId: 'p1' } }));
-    expect(screen.queryByText(/^From the log/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'the log' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Undo it in the log' }));
     expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters: {}, entry: 'e1' });
   });
@@ -107,7 +120,7 @@ describe('"Ask the team" under an answer', () => {
 
   it('asks on a press, and says it uses the plan', () => {
     show(message('- going', { offer }));
-    expect(screen.getByText('Uses your Claude plan')).toBeTruthy();
+    expect(screen.getByText('KAN-1 · Uses your Claude plan')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ask the team' }));
     expect(shown.ask).toHaveBeenCalledOnce();
   });
@@ -133,6 +146,42 @@ describe('"Ask the team" under an answer', () => {
     show(message('- going', { offer }));
     expect(screen.getByRole('alert').textContent).toBe("Couldn't ask the team. Nothing was changed.");
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }));
+  });
+
+  it('says the team was not asked when the board knew already', () => {
+    shown.asked = true;
+    shown.data = { state: 'not_needed', reason: 'question' };
+    shown.line = { explains: 'question', checkin: null };
+    show(message('- going', { offer }));
+    const said = screen.getByRole('status').textContent;
+    expect(said).toBe(
+      'It asked you a question and waits for your answer. The board knew this, so the team was not asked.',
+    );
+    expect(screen.queryByRole('button', { name: 'Ask the team' })).toBeNull();
+  });
+
+  it('says a question did not get there, and can be pressed again', () => {
+    shown.asked = true;
+    shown.data = { state: 'not_needed', reason: 'not_live' };
+    show(message('- going', { offer }));
+    expect(screen.getByRole('status').textContent).toContain('did not reach it');
+    expect(screen.getByRole('button', { name: 'Ask the team' })).toBeTruthy();
+  });
+
+  it('cannot be pressed once the run is over, and says so', () => {
+    shown.line = { off: 'no_run', checkin: null };
+    show(message('- going', { offer }));
+    expect((screen.getByRole('button', { name: 'Ask the team' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('No team works on this ticket now.')).toBeTruthy();
+    expect(screen.queryByText(/Uses your Claude plan/)).toBeNull();
+  });
+
+  it('gives the reason of the server when it refuses', () => {
+    shown.failed = true;
+    const detail = 'No team works on this ticket now.';
+    shown.error = Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data: { detail } } });
+    show(message('- going', { offer }));
+    expect(screen.getByRole('alert').textContent).toContain(detail);
   });
 
   it('cannot be pressed by a person who only reads, and says why', () => {
@@ -161,14 +210,16 @@ describe('the answers of design/detail/states.json', () => {
   ])('%s: the words of the answer, and the line under it', (_state, text, sources, line) => {
     show(message(text, { sources }));
     expect(screen.getByText(text)).toBeTruthy();
-    const said = screen.queryByText(/^From the /);
-    expect(said === null ? null : line?.test(said.textContent ?? '')).toBe(line === null ? null : true);
+    const said = [...document.querySelectorAll('.as-from')]
+      .map((p) => p.textContent ?? '')
+      .find((t) => t.startsWith('From '));
+    expect(said === undefined ? null : line?.test(said)).toBe(line === null ? null : true);
   });
 
   it('vietnamese: the line is in the language of the question', () => {
     const msg = message('Các team đã chạy xong 1 lượt.', { sources: [log()] });
     render(<BoardAnswer msg={msg} chat={chat} question="Tối qua các team làm được gì?" />);
-    expect(screen.getByText(/^Từ nhật ký, /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'nhật ký' }).closest('p')?.textContent).toMatch(/^Từ nhật ký, /);
   });
 });
 
@@ -177,7 +228,7 @@ describe('why the chat cannot be asked', () => {
   const openAiTab = vi.fn();
   function Probe({ blocked }: Readonly<{ blocked?: { why: 'limit' | 'no_account'; until?: string } }>) {
     held = useHeld({ boardAi: { blocked } } as Parameters<typeof useHeld>[0]);
-    return held && <HeldNote held={held} onLeave={shown.close} />;
+    return held && <HeldNote held={held} projectId="p1" onLeave={shown.close} />;
   }
   const probe = (blocked?: Parameters<typeof Probe>[0]['blocked']) =>
     render(
@@ -209,7 +260,14 @@ describe('why the chat cannot be asked', () => {
     probe({ why: 'limit', until });
     const field = `Held back by your limit until ${clockText(new Date(until))}`;
     expect(held?.field).toBe(field);
-    expect(screen.getByRole('status').textContent).toBe(`${field}. The page Today and the log still work.`);
+    expect(screen.getByRole('status').textContent).toBe(`${field}. The log still works.Open the log`);
+    fireEvent.click(screen.getByRole('button', { name: 'Open the log' }));
+    expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters: {}, entry: null });
+  });
+
+  it('gives the day of a limit that opens on another day', () => {
+    probe({ why: 'limit', until: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+    expect(held?.field).toMatch(/^Held back by your limit until [A-Z][a-z]+day \d\d:\d\d$/);
   });
 
   it('leads to the accounts when none is connected', () => {

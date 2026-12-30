@@ -14,6 +14,7 @@
 .as-board .is-ticket-text {
   color: #2e6f40;
   font-weight: 600;
+  transition: color 180ms ease-out;
 }
 .as-board .is-ticket-text:hover {
   color: #275e37;
@@ -44,6 +45,12 @@
 }
 .as-say-link:focus-visible {
   outline: 2px solid #2e6f40;
+}
+/* a link inside a line of words takes the line's own size */
+.as-say-link.as-in-line {
+  display: inline;
+  font-size: inherit;
+  text-decoration: underline;
 }
 .as-from {
   margin: 0;
@@ -102,26 +109,6 @@
 .as-wait {
   animation: as-rise 240ms ease-out;
 }
-.as-held {
-  overflow: hidden;
-  animation: as-unfold 240ms ease-out;
-}
-.as-board .is-ticket-text {
-  transition: color 180ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .as-board,
-  .as-board .as-quotable,
-  .as-asked,
-  .as-ask-failed,
-  .as-wait,
-  .as-held {
-    animation: none;
-  }
-  .as-board .is-ticket-text {
-    transition: none;
-  }
-}
 @media (max-width: 820px) {
   .as-board .is-ticket-text {
     display: inline-flex;
@@ -148,6 +135,8 @@
   background: #fef3d9;
   color: #7a5a06;
   font-size: 12px;
+  overflow: hidden;
+  animation: as-unfold 240ms ease-out;
 }
 .as-held-link {
   padding: 0;
@@ -169,5 +158,18 @@
 @media (max-width: 820px) {
   .as-held-link {
     min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-board,
+  .as-board .as-quotable,
+  .as-asked,
+  .as-ask-failed,
+  .as-wait,
+  .as-held {
+    animation: none;
+  }
+  .as-board .is-ticket-text {
+    transition: none;
   }
 }

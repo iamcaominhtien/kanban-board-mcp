@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnswerSource } from '../../types/boardAnswer';
-import { clipList, sourceLine } from './boardAnswerText';
+import { clipList, logFilters, sourceLine, withoutMarker } from './boardAnswerText';
 
 const NOW = new Date(2026, 2, 10, 9, 0);
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 2, day, hour, minute).toISOString();
@@ -63,5 +63,25 @@ describe('the line under an answer', () => {
     expect(sourceLine([read('log', null)], 'Why?', NOW)).toBeNull();
     expect(sourceLine([read('log', at(1, 0), { counted: true })], 'List all', NOW)).toBeNull();
     expect(sourceLine([], 'Anything?', NOW)).toBeNull();
+  });
+});
+
+describe('the marked line while an answer is written', () => {
+  it('is left out, however much of it has come', () => {
+    for (const end of ['[[', '[[off', '[[offer: undo a1]]', '`[[offer: ask_team KAN-1]]`']) {
+      expect(withoutMarker(`Done.\n${end}`)).toBe('Done.');
+    }
+  });
+
+  it('keeps a text that only has a bracket', () => {
+    expect(withoutMarker('See [1]\n[')).toBe('See [1]\n[');
+    expect(withoutMarker('[[offer: x]] is the marker.\nMore.')).toBe('[[offer: x]] is the marker.\nMore.');
+  });
+});
+
+describe('the filters of a read', () => {
+  it('leaves out what the read did not have', () => {
+    const source = read('log', at(9, 18), { ticket: null });
+    expect(logFilters(source)).toEqual({ since: at(9, 18), until: undefined, ticket: undefined });
   });
 });

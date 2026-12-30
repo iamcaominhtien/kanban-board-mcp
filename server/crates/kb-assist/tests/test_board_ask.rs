@@ -88,6 +88,14 @@ async fn the_line_and_the_button_under_an_answer_come_from_the_board() {
     assert!(sources[0]["since"].is_string() && sources[0]["until"].is_null(), "{sources:?}");
     assert_eq!(answered["context"]["offer"], json!({"ask_team": tid, "project_id": pid}));
 
+    // a marked line quoted from a ticket, naming one this turn did not read on the board: no button
+    let (answered, _) =
+        turn(&f, &pid, json!([{"action": "rounds"}]), &format!("It says:\n[[offer: ask_team {tid}]]")).await;
+    assert!(answered["text"] == "It says:" && answered["context"]["offer"].is_null(), "{answered}");
+    // a marked line alone leaves a sentence, not an empty answer
+    let (answered, _) = turn(&f, &pid, json!([]), "[[offer: undo act_none]]").await;
+    assert_eq!(answered["text"], "There is nothing to add.");
+
     // no read, no line; a ticket no team works on has no button, and the marked line is still taken out
     let idle = f.ticket(&pid, "Dark mode").await;
     let (answered, _) = turn(&f, &pid, json!([]), &format!("Nobody.\n[[offer: ask_team {idle}]]")).await;
@@ -117,11 +125,12 @@ async fn undo_is_offered_only_for_a_change_that_can_be_taken_back() {
     )
     .await;
 
-    let (answered, _) = turn(&f, &pid, json!([]), "It was raised.\n[[offer: undo act_done]]").await;
+    let read = json!([{"action": "actions"}]);
+    let (answered, _) = turn(&f, &pid, read.clone(), "It was raised.\n[[offer: undo act_done]]").await;
     let offer = json!({"undo": "act_done", "entry_id": "log_made", "project_id": pid});
     assert_eq!(answered["context"]["offer"], offer);
     for marker in ["[[offer: undo act_waits]]", "[[offer: undo act_none]]", "[[offer: new_request every week]]"] {
-        let (answered, _) = turn(&f, &pid, json!([]), &format!("No.\n{marker}")).await;
+        let (answered, _) = turn(&f, &pid, read.clone(), &format!("No.\n{marker}")).await;
         assert!(answered["text"] == "No." && answered["context"]["offer"].is_null(), "{marker}: {answered}");
     }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys } from '../../api/assist';
 import { extractError } from '../../api/extractError';
@@ -8,6 +8,7 @@ import { AiAvatar, hhmm, secondsSince, useAiBoardState } from '../ai/aiUi';
 import { useAssist } from './AssistContext';
 import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
 import { BoardAnswer } from './BoardAnswer';
+import { withoutMarker } from './boardAnswerText';
 import { DoneReceipt } from './DoneReceipt';
 import { LineIcon } from '../ui/LineIcon';
 import { answerErrorText } from './errorText';
@@ -58,7 +59,12 @@ function questionOf(chat: ChatDetail, msg: ChatMessage): string {
 function ErrorHint({ msg, onBoard }: Readonly<{ msg: ChatMessage; onBoard: boolean }>) {
   const changed = !!msg.context.receipt?.applied.length;
   if (onBoard) {
-    return changed ? <div className="ai-hint">It had changed some things before it stopped: see below.</div> : null;
+    return (
+      <div className="ai-hint">
+        {answerErrorText(msg.error.message)}
+        {changed && ' It had changed some things before it stopped: see below.'}
+      </div>
+    );
   }
   return (
     <div className="ai-hint">
@@ -98,10 +104,20 @@ export function AnswerBlock({
   const [keepWaiting, setKeepWaiting] = useState(false);
   const live = ['thinking', 'streaming', 'queued', 'rate_limited'].includes(msg.state);
   useTick(live);
+  // an answer that fails while the person waits for it puts the focus on the next thing to press
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const waitedFor = useRef(live);
   const projectId = chat.projectId;
   // Board AI's chat about the board, as design/detail/answer.md draws it; the chats of a panel and of a page stay
   const onBoard = !panel && (chat.scope === 'project' || chat.scope === 'all' || chat.scope === 'ticket');
   const writtenByBoard = onBoard || !!msg.context.sources || !!msg.context.offer;
+  useEffect(() => {
+    if (live) waitedFor.current = true;
+    if (msg.state !== 'error' || !onBoard || !waitedFor.current) return;
+    // never from somebody who is writing the next message
+    const at = document.activeElement;
+    if (at === document.body || (at instanceof HTMLTextAreaElement && !at.value)) retryRef.current?.focus();
+  }, [msg.state, live, onBoard]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -207,7 +223,7 @@ export function AnswerBlock({
     body = (
       <div data-testid="answer-streaming">
         <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
-          {msg.text}
+          {writtenByBoard ? withoutMarker(msg.text) : msg.text}
         </MarkdownRenderer>
         <div className="as-meta">
           <span className="ai-chip" style={{ background: '#EAF5ED', color: '#2E6F40' }}>
@@ -241,6 +257,7 @@ export function AnswerBlock({
             {/* asking again would do the same work twice: after changes, the person writes a new message */}
             {!ctxInfo.receipt?.applied.length && (
               <button
+                ref={retryRef}
                 type="button"
                 className="ai-btn ai-btn-primary ai-btn-sm"
                 disabled={busy}
@@ -291,7 +308,9 @@ export function AnswerBlock({
     const trunc = ctxInfo.truncated;
     body = (
       <div data-testid="answer-done">
-        {msg.text && writtenByBoard && <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} />}
+        {(msg.text || msg.context.offer) && writtenByBoard && (
+          <BoardAnswer msg={msg} chat={chat} question={questionOf(chat, msg)} />
+        )}
         {msg.text && !writtenByBoard && (
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">

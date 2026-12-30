@@ -68,15 +68,35 @@ function moment(at: Date, now: Date, vietnamese: boolean): string {
   return vietnamese ? `${clock} ${date}` : `${date} ${clock}`;
 }
 
+/** The read the line under an answer speaks of. */
+export function lineRead(sources: AnswerSource[]): AnswerSource | undefined {
+  if (sources.some((s) => s.counted)) return undefined;
+  const reads = sources.filter((s) => (s.from === 'today' || s.from === 'log') && s.since);
+  return reads[reads.length - 1];
+}
+
+/** The filters that show in the log what a read of it gave. */
+export function logFilters({ since, until, ticket }: AnswerSource) {
+  return { since: since ?? undefined, until: until ?? undefined, ticket: ticket ?? undefined };
+}
+
+const MARK = '[[offer:';
+
+/** The text of an answer still being written, without the marked line that becomes its button. */
+export function withoutMarker(text: string): string {
+  const at = text.lastIndexOf('\n') + 1;
+  const last = text.slice(at).trim().replace(/^`/, '');
+  const marking = last.startsWith(MARK) || (last.length > 1 && MARK.startsWith(last));
+  return marking ? text.slice(0, at).trimEnd() : text;
+}
+
 /**
  * The line under an answer that read the page of today or the log: "From the look at 08:00." or "From the log,
  * yesterday 18:00 to now.", in Vietnamese when the question is. Null for an answer that read neither, or that gives
  * numbers instead of entries.
  */
 export function sourceLine(sources: AnswerSource[], question: string, now: Date = new Date()): string | null {
-  if (sources.some((s) => s.counted)) return null;
-  const reads = sources.filter((s) => (s.from === 'today' || s.from === 'log') && s.since);
-  const read = reads[reads.length - 1];
+  const read = lineRead(sources);
   if (!read?.since) return null;
   const vi = VIETNAMESE.test(question);
   const from = moment(new Date(read.since), now, vi);

@@ -209,6 +209,18 @@ async fn counted(session: &Session, stmt: Select<ai_audit::Entity>) -> Result<i6
     Ok(n.unwrap_or(0))
 }
 
+/// Whether the entry's run is still going, so that the entry is not told as done: it is the entry that queued the run,
+/// and `goes_on` says so of the run's id.
+pub fn still_at_work(row: &ai_audit::Model, goes_on: impl FnOnce(&str) -> bool) -> bool {
+    row.action == QUEUED && row.run_id.as_deref().is_some_and(goes_on)
+}
+
+/// Whether a run in this state still goes on.
+#[must_use]
+pub fn goes_on(state: &str) -> bool {
+    ACTIVE.contains(&state)
+}
+
 /// The entries for the API: [`audit::enrich`] with `ending`.
 ///
 /// # Errors
@@ -230,7 +242,7 @@ pub async fn describe(session: &Session, rows: &[ai_audit::Model]) -> Result<Vec
     };
     let mut out = audit::enrich(session, rows).await?;
     for (entry, row) in out.iter_mut().zip(rows) {
-        let at_work = row.action == QUEUED && row.run_id.as_ref().is_some_and(|id| working.contains(id));
+        let at_work = still_at_work(row, |id| working.contains(id));
         entry.insert("ending".into(), json!(Ending::of(row, at_work).word()));
     }
     Ok(out)

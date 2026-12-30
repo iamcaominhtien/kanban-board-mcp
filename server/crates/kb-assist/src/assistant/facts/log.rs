@@ -120,7 +120,8 @@ impl Around {
         out.insert("action".into(), json!(row.action));
         out.insert("ticket".into(), json!(row.target));
         out.insert("title".into(), json!(row.target.as_deref().and_then(|t| self.board.ticket(t)).map(|t| &t.title)));
-        out.insert("ending".into(), json!(Ending::of(row, false).word()));
+        let at_work = audit_log::still_at_work(row, |_| run.is_some_and(|run| audit_log::goes_on(&run.state)));
+        out.insert("ending".into(), json!(Ending::of(row, at_work).word()));
         if let Some(by) = &row.reverted_by {
             let at = row.reverted_at.as_deref().map(|at| when::stored(at, self.now));
             out.insert("undone".into(), json!({"by": by, "at": at}));

@@ -360,10 +360,15 @@ export function AssistDock() {
     if (!dockOpen) return undefined;
     const root = document.documentElement;
     root.style.setProperty('--as-dock-w', `${panel.maximized ? 0 : panel.width}px`);
-    // the ticket window stands beside the chat while there is room for both
-    const beside = !panel.maximized && window.innerWidth - panel.width >= TICKET_ROOM;
-    root.style.setProperty('--as-chat-w', `${beside ? panel.width : 0}px`);
+    // the ticket window stands beside the chat while there is room for both, also after the browser is resized
+    const place = () => {
+      const beside = !panel.maximized && window.innerWidth - panel.width >= TICKET_ROOM;
+      root.style.setProperty('--as-chat-w', `${beside ? panel.width : 0}px`);
+    };
+    place();
+    window.addEventListener('resize', place);
     return () => {
+      window.removeEventListener('resize', place);
       root.style.removeProperty('--as-dock-w');
       root.style.removeProperty('--as-chat-w');
     };
@@ -707,7 +712,7 @@ export function AssistDock() {
           </div>
           <SelectToReply containerRef={bodyRef} onReply={quotes.add} disabled={disabled} />
           <div className="as-composer">
-            {held && <HeldNote held={held} onLeave={ctx.close} />}
+            {held && <HeldNote held={held} projectId={projectId} onLeave={ctx.close} />}
             <ReplyTray
               replies={quotes.replies}
               focusId={quotes.focusId}

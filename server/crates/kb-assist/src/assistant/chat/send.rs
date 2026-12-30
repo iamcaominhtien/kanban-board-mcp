@@ -502,8 +502,12 @@ async fn stamp_board_answer(
     said: String,
     ctx: &mut Map<String, Value>,
 ) -> Result<String, DbErr> {
-    let sources: Vec<Value> = facts::take_sources(run_id).iter().map(facts::Source::to_value).collect();
-    let (said, wish) = facts::offer::take(&said);
+    let reads = facts::take_sources(run_id);
+    let sources: Vec<Value> = reads.iter().map(facts::Source::to_value).collect();
+    let marked = said.contains("[[offer:");
+    let (mut said, wish) = facts::offer::take(&said);
+    // a marked line that was only quoted from a ticket names nothing this turn read on the board
+    let wish = wish.filter(|wish| reads.iter().any(|read| read.named.contains(wish.names())));
     let offer = match wish.filter(|_| done) {
         Some(wish) => facts::offer::check(session, by, &wish).await?,
         None => None,
@@ -515,6 +519,8 @@ async fn stamp_board_answer(
     }
     if let Some(offer) = offer {
         ctx.insert("offer".into(), offer);
+    } else if done && marked && said.trim().is_empty() {
+        said = "There is nothing to add.".to_string();
     }
     Ok(said)
 }

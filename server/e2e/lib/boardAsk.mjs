@@ -62,6 +62,15 @@ export async function boardAskSteps(s, { ids, api, base }) {
     await modal.getByRole('button', { name: 'Close', exact: true }).click();
     await modal.waitFor({ state: 'detached' });
     await answer().waitFor();
+    // a browser made narrow has no room beside the chat: the ticket window takes the whole width again
+    const room = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--as-chat-w'));
+    const size = p.viewportSize();
+    await p.setViewportSize({ width: 700, height: size.height });
+    for (let i = 0; (await room()) !== '0px'; i += 1) {
+      if (i === 50) throw new Error('the ticket window is still squeezed: ' + (await room()));
+      await p.waitForTimeout(100);
+    }
+    await p.setViewportSize(size);
   });
 
   await s.step('a long list shows five, then all of them', async () => {
@@ -69,7 +78,8 @@ export async function boardAskSteps(s, { ids, api, base }) {
     await dock().getByRole('button', { name: 'Show all 7' }).waitFor({ timeout: 40000 });
     if ((await answer().getByRole('listitem').count()) !== 5) throw new Error('not five items');
     // the times are by the browser's clock, and the server's runs ahead in this scenario
-    await answer().getByText(/^From the log, .+ to now\.$/).waitFor();
+    const line = answer().locator('p', { has: p.getByRole('button', { name: 'the log' }) });
+    await line.getByText(/^From the log, .+ to now\.$/).waitFor();
     await dock().getByRole('button', { name: 'Show all 7' }).click();
     if ((await answer().getByRole('listitem').count()) !== 7) throw new Error('not all items');
   });
@@ -91,7 +101,14 @@ export async function boardAskSteps(s, { ids, api, base }) {
   await s.step('"Undo it in the log" opens the entry of the change in the Log', async () => {
     await ask('Why is it high?');
     await dock().getByRole('button', { name: 'Undo it in the log' }).click({ timeout: 40000 });
-    await p.getByTestId('at-log').getByTestId('log-entry').waitFor();
+    const card = p.getByTestId('at-log').getByTestId('log-entry');
+    await card.waitFor();
     await dock().waitFor({ state: 'detached' });
+    // the entry lies down the list: the page brings the person to it
+    const inView = (el) => el.getBoundingClientRect().top < window.innerHeight && el.getBoundingClientRect().bottom > 0;
+    for (let i = 0; !(await card.evaluate(inView)); i += 1) {
+      if (i === 50) throw new Error('the entry to undo is not on the screen');
+      await p.waitForTimeout(100);
+    }
   });
 }

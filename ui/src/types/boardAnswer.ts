@@ -9,6 +9,10 @@ export interface AnswerSource {
   until: string | null;
   /** There were too many entries to list, so the answer gives numbers. */
   counted: boolean;
+  /** The one ticket the read was about. */
+  ticket?: string | null;
+  /** The project whose log holds what was counted. */
+  projectId?: string | null;
 }
 
 /** The button under an answer: ask a team how a ticket goes, or take a change of Board AI back in the log. */

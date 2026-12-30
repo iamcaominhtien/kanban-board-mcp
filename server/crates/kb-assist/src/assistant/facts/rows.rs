@@ -138,12 +138,14 @@ pub(super) async fn checkins(
     project_id: &str,
     ticket: Option<&ticket::Model>,
     since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
     limit: Option<usize>,
     now: DateTime<Local>,
 ) -> Result<Value, DbErr> {
     let id = ticket.map(|t| t.id.as_str());
     let since = since.map(|since| since.to_rfc3339());
     let mut rows = checkins::list(session, project_id, id, since.as_deref()).await?;
+    rows.retain(|row| row.get("asked_at").and_then(Value::as_str).is_some_and(|at| within(at, None, until)));
     rows.reverse();
     let total = rows.len();
     let items: Vec<Value> = rows
@@ -201,6 +203,8 @@ async fn how_it_goes(session: &Session, ticket: &ticket::Model, now: DateTime<Lo
         "sub_tasks_ticked": line.get("tasks"),
         "can_ask_team": line.get("off").is_none_or(Value::is_null),
         "cannot_ask_because": line.get("off"),
+        // a command that runs, an open question or a pause: asking would ask nobody
+        "board_already_knows": line.get("explains"),
         "last_change": last_change,
         "updated_at": when::stored(&ticket.updated_at, now),
     }))

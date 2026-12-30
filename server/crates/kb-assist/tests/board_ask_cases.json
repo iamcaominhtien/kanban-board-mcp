@@ -258,7 +258,7 @@
     "KAN-6",
     "KAN-7",
     "KAN-4",
-    "\"start_with\":\"KAN-4\""
+    "\"start_with\":[\"KAN-4\"]"
    ]
   },
   {
@@ -272,7 +272,7 @@
    "facts": [
     "KAN-6",
     "KAN-7",
-    "\"start_with\":\"KAN-4\""
+    "\"start_with\":[\"KAN-4\"]"
    ]
   },
   {
@@ -286,7 +286,7 @@
    "facts": [
     "KAN-11",
     "KAN-9",
-    "\"start_with\":\"KAN-9\""
+    "\"start_with\":[\"KAN-9\"]"
    ]
   }
  ]

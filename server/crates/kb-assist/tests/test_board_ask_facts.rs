@@ -5,7 +5,7 @@ mod common;
 
 use kb_assist::assistant::facts::{self, Action, Query, offer};
 use kb_db::database;
-use kb_db::entities::{ai_insight, board_action, member, project};
+use kb_db::entities::{ai_insight, board_action, board_checkin, member, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
@@ -113,4 +113,104 @@ async fn a_person_who_only_reads_cannot_press_the_button() {
     assert_eq!(read_only["refused"], "You can read this project, not change it.");
     // somebody who is not in the project gets no button at all
     assert_eq!(offer::check(&session, "Somebody Else", &wish).await.expect("check"), None);
+}
+
+/// One ticket as it is now, changed by `edit` and written again.
+async fn edit(id: &str, edit: impl FnOnce(&mut ticket::ActiveModel)) {
+    let session = database::session();
+    let row = ticket::Entity::find_by_id(id).one(&session).await.expect("read").expect("ticket");
+    let mut row = row.into_active_model();
+    edit(&mut row);
+    row.update(&session).await.expect("write");
+    session.commit().await.expect("commit");
+}
+
+#[tokio::test]
+async fn a_review_waits_since_it_went_to_review_and_what_is_pending_is_told() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let reviewed = common::ticket(&pid, "Export", "review").await;
+    let parked = common::ticket(&pid, "Import", "todo").await;
+    let went = json!([{"field": "status", "from": "in-progress", "to": "review", "at": "2001-01-05T09:00:00+00:00"},
+                      {"field": "comment", "at": "2001-03-09T09:00:00+00:00"}]);
+    edit(&reviewed.id, |row| row.activity_log = Set(went.to_string())).await;
+    edit(&parked.id, |row| {
+        row.pending = Set(true);
+        row.pending_party = Set(Some("The bank".into()));
+    })
+    .await;
+    let today = ask(&pid, "user", query(Action::Today)).await;
+    let since = today["reviews"][0]["since"].as_str().expect("since");
+    assert!(since.starts_with("5 Jan 2001"), "{since}");
+    assert_eq!(today["pending"][0]["ticket"], parked.id);
+    assert_eq!(today["pending"][0]["waits_on"], "The bank");
+    // no look yet: there is none to speak of
+    assert!(today["looked_at"].is_null(), "{today}");
+}
+
+#[tokio::test]
+async fn a_run_that_goes_on_is_not_told_as_done() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let (team, _) = common::team(&pid, "Claude Code · Backend", common::TeamOpts::default()).await;
+    let ticket = common::ticket(&pid, "Export", "in-progress").await;
+    let run = common::run(&pid, &team.id, Some(&ticket.id), "running", |_| {}).await;
+    let entry = json!({"id": format!("log_{}", run.id), "seq": 7001, "project_id": pid, "member_name": "Backend",
+                       "run_id": run.id, "action": "run_queued", "target": ticket.id, "result": "ok", "detail": "{}",
+                       "created_at": kb_base::time::now_iso(), "prev_hash": "", "hash": ""});
+    common::insert_rows("ai_audit", &[entry]).await;
+    let log = ask(&pid, "user", query(Action::Log)).await;
+    assert_eq!(log["entries"][0]["ending"], "at_work", "{log}");
+}
+
+#[tokio::test]
+async fn no_button_when_asking_would_ask_nobody() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let (team, _) = common::team(&pid, "Claude Code · Backend", common::TeamOpts::default()).await;
+    // the tool reads a key in capitals, as a person's key is
+    let session = database::session();
+    let mut row = ticket::new();
+    row.id = Set("PAUSED-1".to_string());
+    row.project_id = Set(pid.clone());
+    row.title = Set("Export".to_string());
+    row.status = Set("in-progress".to_string());
+    let ticket = row.insert(&session).await.expect("ticket");
+    session.commit().await.expect("commit");
+    common::run(&pid, &team.id, Some(&ticket.id), "running", |run| run.paused = Set(true)).await;
+    let session = database::session();
+    let wish = offer::Wish::AskTeam(ticket.id.clone());
+    assert_eq!(offer::check(&session, "An Nguyen", &wish).await.expect("check"), None);
+    drop(session);
+    let one = Query { ticket: Some("PAUSED-1"), ..query(Action::Checkins) };
+    let checkins = ask(&pid, "user", one).await;
+    assert_eq!(checkins["now_on_ticket"]["board_already_knows"], "paused", "{checkins}");
+}
+
+#[tokio::test]
+async fn what_the_teams_said_ends_where_the_question_does() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let (team, _) = common::team(&pid, "Claude Code · Backend", common::TeamOpts::default()).await;
+    let ticket = common::ticket(&pid, "Export", "in-progress").await;
+    let run = common::run(&pid, &team.id, Some(&ticket.id), "running", |_| {}).await;
+    let session = database::session();
+    for (id, at) in [("chk_old", "2001-01-05T09:00:00+00:00"), ("chk_new", "2001-03-05T09:00:00+00:00")] {
+        let mut row = <board_checkin::ActiveModel as kb_db::sea_orm::ActiveModelBehavior>::new();
+        row.id = Set(format!("{id}_{}", run.id));
+        row.project_id = Set(pid.clone());
+        row.run_id = Set(run.id.clone());
+        row.ticket_id = Set(ticket.id.clone());
+        row.team = Set("Backend".into());
+        row.known = Set("{}".into());
+        row.question = Set(String::new());
+        row.asked_at = Set(at.into());
+        row.state = Set("answered".into());
+        row.insert(&session).await.expect("check-in");
+    }
+    session.commit().await.expect("commit");
+    let until = facts::moment_given("2001-02-01");
+    assert!(until.is_some());
+    let told = ask(&pid, "user", Query { until, ..query(Action::Checkins) }).await;
+    assert_eq!(told["total"], 1, "{told}");
 }

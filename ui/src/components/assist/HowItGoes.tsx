@@ -8,7 +8,7 @@ import { assistApi, assistKeys, useCheckinLine } from '../../api/assist';
 import { SEND_NOW } from '../../api/sendNow';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { useOnline } from '../../hooks/useOnline';
-import type { CheckinLine } from '../../types/assist';
+import type { Checkin, CheckinLine } from '../../types/assist';
 import { AiAvatar } from '../ai/aiUi';
 import { LineIcon } from '../ui/LineIcon';
 import { clockText } from './roundText';
@@ -55,6 +55,15 @@ function known(line: CheckinLine, now: Date): string | null {
   // the command that runs now, which may not be the one the check-in saw
   if (line.explains !== 'command' || !line.commandSince) return null;
   return `A command has been running for ${minutes(minutesSince(line.commandSince, now))}.`;
+}
+
+/** What a press came to when the board put no question to the team: why, as sentences; null when it asked. */
+export function notAsked(row: Pick<Checkin, 'state' | 'reason'>, line: CheckinLine | undefined, now: Date) {
+  if (row.state !== 'not_needed') return null;
+  if (row.reason === 'not_live') return NOT_LIVE;
+  if (row.reason === 'ended' || !row.reason) return 'The team was not asked: its run ended.';
+  const why = line && known({ ...line, explains: row.reason }, now);
+  return why ? `${why} ${KNEW}` : KNEW;
 }
 
 /** Whether the run went on after a silence and has a step newer than what its team last said. */

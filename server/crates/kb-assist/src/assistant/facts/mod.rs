@@ -14,6 +14,8 @@ pub use blocked::blocked;
 pub use calls::{Source, take as take_sources};
 pub use when::given as moment_given;
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Local, Utc};
 use kb_base::time;
 use kb_db::Session;
@@ -160,23 +162,94 @@ async fn of_project(
         }
         Action::Rounds => rows::rounds(session, &project.id, query.since, query.until, limit, now).await,
         Action::Actions => rows::actions(session, &project.id, ticket, query.since, query.until, limit, now).await,
-        Action::Checkins => rows::checkins(session, &project.id, ticket, query.since, limit, now).await,
+        Action::Checkins => rows::checkins(session, &project.id, ticket, query.since, query.until, limit, now).await,
     }
 }
 
-/// Where the answer comes from, for the line under it.
-fn source(query: Query<'_>, answers: &[Value], now: DateTime<Local>) -> Source {
+/// The keys under which an answer names a ticket or a change that a button may act on.
+const NAMING: [&str; 3] = ["ticket", "action_id", "start_with"];
+
+/// Every ticket key and change id of `value`.
+fn named(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| named(item, out)),
+        Value::Object(map) => {
+            for (key, one) in map {
+                if NAMING.contains(&key.as_str()) {
+                    let texts = one.as_array().map_or_else(|| std::slice::from_ref(one), Vec::as_slice);
+                    out.extend(texts.iter().filter_map(Value::as_str).map(str::to_string));
+                }
+                named(one, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Where the answer comes from, for the line under it. `answers` holds one answer for each project of `ids`.
+fn source(query: Query<'_>, ids: &[&str], answers: &[Value]) -> Source {
     let first = answers.first();
     let text = |key: &str| first.and_then(|a| a.get(key)).and_then(Value::as_str).map(str::to_string);
+    // a board with nothing to tell gets no line: the answer is the one sentence that says so
+    let nothing = !answers.is_empty() && answers.iter().all(|a| a.get("nothing").is_some());
     let since = match query.action {
+        // None before the first look: there is no look to speak of
         Action::Today => text("looked_at"),
-        _ => text("since_time"),
+        _ => text("since_time").filter(|_| !nothing),
     };
+    let counted = ids.iter().zip(answers).find(|(_, a)| a.get("counts_by_member").is_some());
+    let mut keys = BTreeSet::new();
+    answers.iter().for_each(|answer| named(answer, &mut keys));
     Source {
         from: query.action.word(),
-        since: since.or_else(|| (query.action == Action::Today).then(|| time::iso(&now.to_utc()))),
+        since,
         until: query.until.map(|until| time::iso(&until)),
-        counted: answers.iter().any(|a| a.get("counts_by_member").is_some()),
+        counted: counted.is_some(),
+        ticket: query.ticket.map(|key| key.trim().to_uppercase()).filter(|key| !key.is_empty()),
+        project: counted.map(|(id, _)| (*id).to_string()),
+        named: keys,
+    }
+}
+
+/// The most characters of one answer: about 15,000 tokens, which an MCP client still takes from one call.
+const ANSWER_MAX: usize = 60_000;
+
+/// The size and the path of the longest list under a key, `projects` apart: every project stays in the answer.
+fn longest(value: &Value, path: &str) -> Option<(usize, String)> {
+    let escaped = |key: &str| key.replace('~', "~0").replace('/', "~1");
+    let inner: Vec<(Option<&str>, String, &Value)> = match value {
+        Value::Object(map) => {
+            map.iter().map(|(k, v)| (Some(k.as_str()), format!("{path}/{}", escaped(k)), v)).collect()
+        }
+        Value::Array(items) => items.iter().enumerate().map(|(n, v)| (None, format!("{path}/{n}"), v)).collect(),
+        _ => Vec::new(),
+    };
+    inner
+        .into_iter()
+        .flat_map(|(key, path, one)| {
+            let listed = key.is_some_and(|key| key != "projects");
+            let own = one.as_array().filter(|list| listed && list.len() > 1);
+            [own.map(|_| (one.to_string().len(), path.clone())), longest(one, &path)]
+        })
+        .flatten()
+        .max_by_key(|(size, _)| *size)
+}
+
+/// Cuts the longest lists of an answer until it is small enough to be read, and says beside each how many are not shown.
+/// Every list is in the order of what matters first.
+fn fit(answer: &mut Value) {
+    while answer.to_string().len() > ANSWER_MAX {
+        let Some((_, path)) = longest(answer, "") else { return };
+        let Some((parent, key)) = path.rsplit_once('/') else { return };
+        let key = key.replace("~1", "/").replace("~0", "~");
+        let Some(map) = answer.pointer_mut(parent).and_then(Value::as_object_mut) else { return };
+        let Some(list) = map.get_mut(&key).and_then(Value::as_array_mut) else { return };
+        let keep = list.len() * 3 / 4;
+        let cut = list.len() - keep;
+        list.truncate(keep);
+        let note = format!("{key}_not_shown");
+        let before = map.get(&note).and_then(Value::as_u64).unwrap_or(0);
+        map.insert(note, json!(before + cut as u64));
     }
 }
 
@@ -200,6 +273,7 @@ pub async fn answer(
     };
     let asked = projects.iter().filter(|p| ticket.as_ref().is_none_or(|t| t.project_id == p.id));
     let mut answers = Vec::new();
+    let mut ids = Vec::new();
     for project in asked {
         let mut one = of_project(session, project, ticket.as_ref(), query, now).await?;
         if let Value::Object(map) = &mut one {
@@ -209,14 +283,51 @@ pub async fn answer(
             *map = named;
         }
         answers.push(one);
+        ids.push(project.id.as_str());
     }
-    calls::note(run_id, source(query, &answers, now));
-    if query.all_projects {
-        return Ok(json!({"now": when::words(now.to_utc(), now), "projects": answers}));
-    }
-    let mut out = answers.pop().unwrap_or_else(|| json!({}));
+    calls::note(run_id, source(query, &ids, &answers));
+    let mut out =
+        if query.all_projects { json!({"projects": answers}) } else { answers.pop().unwrap_or_else(|| json!({})) };
     if let Value::Object(map) = &mut out {
         map.insert("now".into(), json!(when::words(now.to_utc(), now)));
     }
+    fit(&mut out);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{ANSWER_MAX, fit, named};
+
+    #[test]
+    fn a_long_list_is_cut_from_its_end_and_counted() {
+        let entries: Vec<Value> = (0..400).map(|n| json!({"n": n, "said": "x".repeat(300)})).collect();
+        let mut answer = json!({"projects": [{"project": "A", "entries": entries}, {"project": "B", "entries": []}]});
+        fit(&mut answer);
+        assert!(answer.to_string().len() <= ANSWER_MAX);
+        let kept = answer["projects"][0]["entries"].as_array().expect("entries");
+        assert_eq!(kept[0]["n"], 0);
+        assert_eq!(kept.len() as u64 + answer["projects"][0]["entries_not_shown"].as_u64().expect("count"), 400);
+        assert_eq!(answer["projects"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_short_answer_stays_whole() {
+        let mut answer = json!({"entries": [1, 2, 3]});
+        fit(&mut answer);
+        assert_eq!(answer, json!({"entries": [1, 2, 3]}));
+    }
+
+    #[test]
+    fn only_the_named_fields_name_a_ticket() {
+        let mut keys = Default::default();
+        named(
+            &json!({"stuck": [{"start_with": ["A-1"], "chain": [{"ticket": "A-2"}]}], "note": "A-9",
+                      "actions": [{"action_id": "act_1", "change": {"to": "A-8"}}]}),
+            &mut keys,
+        );
+        assert_eq!(keys.into_iter().collect::<Vec<_>>(), ["A-1", "A-2", "act_1"]);
+    }
 }

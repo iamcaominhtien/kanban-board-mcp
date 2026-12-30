@@ -1,7 +1,7 @@
 //! Which reads of the board a turn of the chat made: the board writes the line under an answer from them, not the AI.
 //! Kept in memory: a turn that the board's restart cuts off has no answer to put a line under.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 const TURNS_MAX: usize = 200;
 
 /// One read of the board in a turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Source {
     /// The action of the tool.
     pub from: &'static str,
@@ -20,13 +20,21 @@ pub struct Source {
     pub until: Option<String>,
     /// Whether there were too many entries to give them all.
     pub counted: bool,
+    /// The one ticket the read was about.
+    pub ticket: Option<String>,
+    /// The project whose log holds what was counted.
+    pub project: Option<String>,
+    /// The ticket keys and change ids the read gave: a button under the answer names one of these, never one that only
+    /// stood in a text.
+    pub named: BTreeSet<String>,
 }
 
 impl Source {
     /// The source as the chat message keeps it.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        json!({"from": self.from, "since": self.since, "until": self.until, "counted": self.counted})
+        json!({"from": self.from, "since": self.since, "until": self.until, "counted": self.counted,
+               "ticket": self.ticket, "project_id": self.project})
     }
 }
 
@@ -64,7 +72,7 @@ mod tests {
     use super::{Source, TURNS_MAX, note, take};
 
     fn source(from: &'static str) -> Source {
-        Source { from, since: None, until: None, counted: false }
+        Source { from, ..Source::default() }
     }
 
     #[test]
