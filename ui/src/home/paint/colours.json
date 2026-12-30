@@ -1,0 +1,179 @@
+{
+  "paintings": ["starry", "sunrise", "lilies", "magpie", "flowers", "city", "garden"],
+  "colours": [
+    {
+      "name": "night",
+      "token": "--navy",
+      "values": ["#13224a", "#17363b", "#1e2857", "#22252e", "#3a2a12", "#2b2b68", "#10241e"]
+    },
+    {
+      "name": "deep",
+      "token": "--blue",
+      "values": ["#2f55b0", "#2c6a73", "#4a55ae", "#4c629c", "#2f6480", "#4756b4", "#4a5aa6"]
+    },
+    {
+      "name": "work",
+      "token": "--work",
+      "values": ["#a3c1ea", "#a8cfcb", "#afc0f0", "#b4c4ea", "#a9cfdd", "#a8b8f2", "#b7c1ee"]
+    },
+    {
+      "name": "pale",
+      "token": "--sky",
+      "values": ["#d6e3f7", "#dbe9e3", "#dde3f8", "#e0e7f6", "#ddebec", "#dadff8", "#e2e6f7"]
+    },
+    {
+      "name": "milk",
+      "token": "--card-todo",
+      "values": ["#f7f0d8", "#f6ebdc", "#f4f2e6", "#f6f0e9", "#fff8e2", "#f6eee2", "#f9f3e3"]
+    },
+    {
+      "name": "review",
+      "token": "--yellow",
+      "values": ["#f8d04a", "#f6b765", "#f7bfcb", "#f0cb87", "#ffc933", "#ffd877", "#f4d04f"]
+    },
+    {
+      "name": "needs you",
+      "token": "--orange",
+      "values": ["#f4a02c", "#f07a48", "#f58e54", "#eb9a58", "#f0803a", "#ffae4a", "#f2704c"]
+    },
+    {
+      "name": "dark green",
+      "token": "--paint-cypress",
+      "values": ["#1d3b30", "#2e4b33", "#1d4b3d", "#1f4f58", "#3b541d", "#1d4f45", "#35601f"]
+    },
+    {
+      "name": "done",
+      "token": "--green",
+      "values": ["#a5cba0", "#b7d09a", "#a2d096", "#a6d0cc", "#a8c96a", "#8fd0b2", "#b4d07c"]
+    },
+    {
+      "name": "red",
+      "token": "--paint-roof-bad",
+      "values": ["#d9482b", "#c93f27", "#d8412c", "#b4452c", "#b23a12", "#d23b36", "#b3261c"]
+    },
+    {
+      "name": "ink",
+      "token": "--night",
+      "values": ["#0e1a3a", "#0f2529", "#121a3c", "#15171e", "#241806", "#11102a", "#0b1712"]
+    },
+    {
+      "name": "own AI",
+      "token": "--own",
+      "values": ["#c9cdf5", "#d3c9dc", "#d8c8f0", "#d6d0e4", "#d5cbe6", "#d6c4f4", "#dccbee"]
+    },
+    {
+      "name": "overdue",
+      "token": "--late",
+      "values": ["#ee7f3b", "#e2937a", "#ec7f92", "#d98670", "#e8a07c", "#f0786a", "#e9909e"]
+    },
+    {
+      "name": "apps",
+      "token": "--navy-deep",
+      "values": ["#1b2e62", "#1f464c", "#283470", "#2e323e", "#4b3719", "#3a3a80", "#1b3a2f"]
+    },
+    {
+      "name": "next",
+      "token": "--butter",
+      "values": ["#fbe7a1", "#fbd9b4", "#fbddd6", "#f6e2c2", "#ffe9a0", "#ffe9b8", "#fbe8a6"]
+    },
+    {
+      "name": "panel",
+      "token": "--paper",
+      "values": ["#fffbee", "#fff8ee", "#fefbf4", "#fffcf8", "#fffcf0", "#fffbf4", "#fffdf5"]
+    },
+    {
+      "name": "panel shade",
+      "token": "--sand",
+      "values": ["#efe3bc", "#ebd9c2", "#e6e0ea", "#e5dfda", "#eedfb4", "#e6dde0", "#e6e3d2"]
+    },
+    {
+      "name": "panel shade 2",
+      "token": "--sand-soft",
+      "values": ["#f3e9c8", "#f3e5d2", "#efeaf2", "#eee8e3", "#f6ebc8", "#efe8ea", "#efecdc"]
+    },
+    {
+      "name": "hover",
+      "token": "--navy-hover",
+      "values": ["#1d3268", "#235058", "#2d3a78", "#363b4a", "#55401f", "#3c3c86", "#1f4236"]
+    },
+    {
+      "name": "waits row",
+      "token": "--paint-waiting",
+      "values": ["#c3d6f2", "#c4ddd8", "#c8d4f6", "#cad6f1", "#c4dee7", "#c6d1f8", "#ced5f5"]
+    },
+    {
+      "name": "queue",
+      "token": "--paint-wave-light",
+      "values": ["#6f95db", "#7fb0ae", "#8c9be0", "#8ea3d6", "#7fb2c6", "#8092e2", "#8c9ae0"]
+    },
+    {
+      "name": "dim",
+      "token": "--paint-wave-night",
+      "values": ["#20366f", "#2a5960", "#36427f", "#3a4152", "#5a431e", "#45458c", "#254b3e"]
+    },
+    {
+      "name": "butter soft",
+      "token": "--butter-soft",
+      "values": ["#ffe9bf", "#ffdcc2", "#ffdfc9", "#fbe0c4", "#ffe0c2", "#ffe3bc", "#ffe0ce"]
+    },
+    {
+      "name": "quiet",
+      "token": "--quiet",
+      "values": ["#45506b", "#48595a", "#4c5070", "#54565f", "#5e5034", "#50506e", "#465348"]
+    },
+    {
+      "name": "label",
+      "token": "--label",
+      "values": ["#b9c9ea", "#bbd3cf", "#c2c9ee", "#c3cadb", "#e2d3ae", "#c0c4ea", "#bcd0c0"]
+    },
+    {
+      "name": "wave",
+      "token": "--paint-wave",
+      "values": ["#4a74cf", "#4c8d94", "#6a76cc", "#7288c2", "#5d93ad", "#6a79d2", "#6c7ccb"]
+    },
+    {
+      "name": "cream deep",
+      "token": "--paint-cream-deep",
+      "values": ["#fbf0cc", "#fbe6d0", "#fdebdd", "#faead6", "#fbebc4", "#ffefd2", "#fcefd0"]
+    },
+    {
+      "name": "house",
+      "token": "--paint-house",
+      "values": ["#3a5590", "#3e6b70", "#4a5896", "#565e74", "#6b5128", "#50509a", "#3f6453"]
+    },
+    {
+      "name": "wave dim",
+      "token": "--paint-wave-dim",
+      "values": ["#2a407a", "#2f5f65", "#36437f", "#40475a", "#5c4520", "#45458c", "#2f5546"]
+    },
+    {
+      "name": "line blue",
+      "token": "--paint-line-blue",
+      "values": ["#8aa9e8", "#86bdba", "#95a6ec", "#93a8dc", "#86bacd", "#8e9fee", "#98a6e6"]
+    }
+  ],
+  "extras": {
+    "sunrise": { "--paint-brown": "#843b00" },
+    "lilies": { "--paint-brown": "#843b00" },
+    "magpie": {
+      "--paint-brown": "#843b00",
+      "--clock-ink": "#1b1408",
+      "--shadow-clock": "0 0 22px rgba(255, 250, 225, 0.95), 0 0 6px rgba(255, 250, 225, 0.8)"
+    },
+    "flowers": {
+      "--paint-brown": "#843b00",
+      "--clock-ink": "#1b1408",
+      "--shadow-clock": "0 0 22px rgba(255, 250, 225, 0.95), 0 0 6px rgba(255, 250, 225, 0.8)"
+    },
+    "city": {
+      "--paint-brown": "#843b00",
+      "--radius-14": "4px",
+      "--radius-18": "6px",
+      "--radius-22": "6px",
+      "--radius-24": "6px",
+      "--radius-26": "8px",
+      "--radius-30": "8px"
+    },
+    "garden": { "--paint-brown": "#843b00" }
+  }
+}

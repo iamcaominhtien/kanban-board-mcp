@@ -47,6 +47,8 @@ export interface HomeSettings {
   askAi?: boolean;
   /** The lock screen; read it with `readLock`, which leaves out what this version does not know. */
   lock?: LockPrefs;
+  /** The painting of Home, lock and call; read it with `paintingOf`, which shows The Starry Night for the rest. */
+  background?: string;
   /** Missing until a widget was arranged: the ratio without an entry has the default places. */
   own?: Own;
   /** The project Home shows; `null` lets the server pick. */

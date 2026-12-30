@@ -12,7 +12,9 @@ import { LockView } from '../lock/LockView';
 import { readLock } from '../lock/prefs';
 import { useStage } from '../lock/useStage';
 import { Painting } from '../Painting';
-import { DEFAULTS, type HomeSettings } from '../settings';
+import { PaintingContext } from '../paint/context';
+import { paintingOf } from '../paint/paintings';
+import { DEFAULTS, loadSettings, type HomeSettings } from '../settings';
 import type { HomeSnapshot } from '../types';
 import { useBox } from '../useWindow';
 import sample from './designSnapshot.json';
@@ -40,6 +42,7 @@ function Page({ state, loaded }: { state: LockPageState; loaded: HomeSnapshot })
   return (
     <CastContext.Provider value={cast}>
       <LockView
+        background={loadSettings().background}
         box={box}
         data={data}
         state={state.state ?? 'ready'}
@@ -54,7 +57,11 @@ function Page({ state, loaded }: { state: LockPageState; loaded: HomeSnapshot })
 
 function Panel({ state, loaded }: { state: LockPanelState; loaded: HomeSnapshot }) {
   const box = useBox();
-  const [settings, setSettings] = useState<HomeSettings>(() => ({ ...DEFAULTS, lock: state.prefs }));
+  const [settings, setSettings] = useState<HomeSettings>(() => ({
+    ...DEFAULTS,
+    lock: state.prefs,
+    background: loadSettings().background,
+  }));
   const change = (part: Partial<HomeSettings>) => {
     setSettings((s) => ({ ...s, ...part }));
     return true;
@@ -66,19 +73,21 @@ function Panel({ state, loaded }: { state: LockPanelState; loaded: HomeSnapshot 
     else if (state.look) first?.classList.add(state.look);
   }, [state]);
   return (
-    <main className="desk" style={deskStyle(box)}>
-      <Painting box={box} />
-      <LockSettings
-        box={box}
-        settings={settings}
-        change={change}
-        snapshot={callBoard(loaded)}
-        now={timeOf([14, 32])}
-        off={Boolean(state.off)}
-        line={state.line}
-        onDone={() => undefined}
-      />
-    </main>
+    <PaintingContext.Provider value={paintingOf(settings.background)}>
+      <main className="desk" style={deskStyle(box)} data-painting={paintingOf(settings.background)}>
+        <Painting box={box} />
+        <LockSettings
+          box={box}
+          settings={settings}
+          change={change}
+          snapshot={callBoard(loaded)}
+          now={timeOf([14, 32])}
+          off={Boolean(state.off)}
+          line={state.line}
+          onDone={() => undefined}
+        />
+      </main>
+    </PaintingContext.Provider>
   );
 }
 

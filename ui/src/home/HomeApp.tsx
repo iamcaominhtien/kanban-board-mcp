@@ -36,6 +36,8 @@ import { designCols, floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, t
 import { OPENING_MS, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
+import { PaintingContext } from './paint/context';
+import { paintingOf } from './paint/paintings';
 import { placesAsked } from './places';
 import { ratioKey, useHomeSettings, type HomeSettings, type Movement } from './settings';
 import { Shelf } from './Shelf';
@@ -602,175 +604,188 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const hidden = board ? facts.hidden : [];
   const empty = board && nothing;
 
+  const painting = paintingOf(settings.background);
   if (desk.painting) {
     return (
-      <main className={deskClass} style={deskStyle(box)}>
-        <Painting box={box} />
-      </main>
+      <PaintingContext.Provider value={painting}>
+        <main className={deskClass} style={deskStyle(box)} data-painting={painting}>
+          <Painting box={box} />
+        </main>
+      </PaintingContext.Provider>
     );
   }
 
   return (
     <CastContext.Provider value={here}>
-      <main className={deskClass} style={deskStyle(box)}>
-        <Painting box={box} />
-        {desk.role && (
-          <DesktopLine
-            left={box.left}
-            middle={desk.underIcons}
-            view={desk.view}
-            lost={desk.link !== undefined || state === 'offline'}
-            offline={desk.link === 'offline'}
-            onRetry={reading.retry}
-          />
-        )}
-        {mode !== 'arrange' && (
-          <div className={proposed} {...covered}>
-            <TopRow
-              box={box}
-              offered={offered}
-              buttons={
-                asked
-                  ? null
-                  : {
-                      open: layouts.open === 'layouts',
-                      onLayouts: () => layouts.show('layouts'),
-                      onSettings: () => layouts.show('settings'),
-                    }
-              }
-              bare={noProject || boardState === 'failed' || !board}
-              header={{
-                project,
-                projects: data?.projects ?? [],
-                days: period,
-                quiet: off || opening !== null,
-                off,
-                hidden,
-                onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
-                onProject: (id) => change({ project: id }),
-                onDays: (days) => change({ days }),
-              }}
-              lines={{
-                reading,
-                opening,
-                otherWaits,
-                waiting: held.waiting,
-                pointer: held.pointer,
-                hold: held.handlers,
-                onShowNow: showNow,
-                onSave: retryOf(arranging),
-                onKeptBack: putBackOf(layouts),
-                desktop: desk.role !== null,
-              }}
-              onWidgets={() => arranging.enter('gallery')}
+      <PaintingContext.Provider value={painting}>
+        <main className={deskClass} style={deskStyle(box)} data-painting={painting}>
+          <Painting box={box} />
+          {desk.role && (
+            <DesktopLine
+              left={box.left}
+              middle={desk.underIcons}
+              view={desk.view}
+              lost={desk.link !== undefined || state === 'offline'}
+              offline={desk.link === 'offline'}
+              onRetry={reading.retry}
             />
+          )}
+          {mode !== 'arrange' && (
+            <div className={proposed} {...covered}>
+              <TopRow
+                box={box}
+                offered={offered}
+                buttons={
+                  asked
+                    ? null
+                    : {
+                        open: layouts.open === 'layouts',
+                        onLayouts: () => layouts.show('layouts'),
+                        onSettings: () => layouts.show('settings'),
+                      }
+                }
+                bare={noProject || boardState === 'failed' || !board}
+                header={{
+                  project,
+                  projects: data?.projects ?? [],
+                  days: period,
+                  quiet: off || opening !== null,
+                  off,
+                  hidden,
+                  onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
+                  onProject: (id) => change({ project: id }),
+                  onDays: (days) => change({ days }),
+                }}
+                lines={{
+                  reading,
+                  opening,
+                  otherWaits,
+                  waiting: held.waiting,
+                  pointer: held.pointer,
+                  hold: held.handlers,
+                  onShowNow: showNow,
+                  onSave: retryOf(arranging),
+                  onKeptBack: putBackOf(layouts),
+                  desktop: desk.role !== null,
+                }}
+                onWidgets={() => arranging.enter('gallery')}
+              />
+            </div>
+          )}
+          {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
+          <div className={mode === 'arrange' ? 'dimmed' : undefined} {...covered}>
+            {project && empty && (
+              <Nothing
+                box={box}
+                days={period}
+                project={project.name}
+                older={older}
+                off={off}
+                onShowAll={() => change({ days: 'all' })}
+                onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
+              />
+            )}
+            {board && !noProject && !empty && !desk.starting && (
+              <BoardArea
+                data={data}
+                held={held.handlers}
+                // a card whose question was put off brings it in front
+                ask={(action) => {
+                  if (action.command !== 'open-ticket' || !called.takeCard(action.ticket)) ask(action);
+                }}
+                box={box}
+                columns={columns}
+                state={boardState}
+                rows={rows}
+                now={now}
+                off={off}
+                question={question}
+                still={still}
+              />
+            )}
           </div>
-        )}
-        {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
-        <div className={mode === 'arrange' ? 'dimmed' : undefined} {...covered}>
-          {project && empty && (
-            <Nothing
-              box={box}
-              days={period}
-              project={project.name}
-              older={older}
-              off={off}
-              onShowAll={() => change({ days: 'all' })}
-              onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
-            />
+          {!noProject && !desk.starting && (
+            <div {...outOfReach(held_back)}>
+              <WidgetsArea
+                box={box}
+                arranging={arranging}
+                hands={hands}
+                places={places}
+                shown={{
+                  snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
+                  later: called.putOffIds,
+                  // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
+                  called:
+                    called.holding ||
+                    called.view.card !== null ||
+                    called.view.row.length > 0 ||
+                    (called.view.calm?.again === true && called.onlyPutOff),
+                  state: boardState,
+                  now,
+                  off,
+                  backAt: away?.backAt,
+                  otherProject: otherThanApps(project, appShows),
+                  ask,
+                  retry: reading.retry,
+                }}
+                layout={layout}
+                live={!still}
+                scene={scene}
+              />
+            </div>
           )}
-          {board && !noProject && !empty && !desk.starting && (
-            <BoardArea
-              data={data}
-              held={held.handlers}
-              // a card whose question was put off brings it in front
-              ask={(action) => {
-                if (action.command !== 'open-ticket' || !called.takeCard(action.ticket)) ask(action);
-              }}
-              box={box}
-              columns={columns}
-              state={boardState}
-              rows={rows}
-              now={now}
-              off={off}
-              question={question}
-              still={still}
-            />
+          {board && !noProject && !empty && !desk.starting && data && mode !== 'arrange' && (
+            <div {...outOfReach(held_back)}>
+              <RestingTeams
+                box={box}
+                snapshot={data}
+                columns={columns}
+                places={places}
+                rows={rows}
+                off={off}
+                ask={ask}
+              />
+            </div>
           )}
-        </div>
-        {!noProject && !desk.starting && (
-          <div {...outOfReach(held_back)}>
-            <WidgetsArea
+          {!noProject && !desk.starting && (
+            <div {...outOfReach(held_back)}>
+              <CallStage
+                view={called.view}
+                panel={called.panel}
+                room={{ width: box.width, height: box.height, head: box.head }}
+                actions={called.actions}
+                quiet={called.quiet}
+                look={staged?.look}
+              />
+            </div>
+          )}
+          {layouts.open === 'layouts' && mode === 'closed' && (
+            <Menu
               box={box}
+              layouts={layouts}
               arranging={arranging}
-              hands={hands}
+              data={data}
               places={places}
-              shown={{
-                snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
-                later: called.putOffIds,
-                // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
-                called:
-                  called.holding ||
-                  called.view.card !== null ||
-                  called.view.row.length > 0 ||
-                  (called.view.calm?.again === true && called.onlyPutOff),
-                state: boardState,
-                now,
-                off,
-                backAt: away?.backAt,
-                otherProject: otherThanApps(project, appShows),
-                ask,
-                retry: reading.retry,
-              }}
-              layout={layout}
-              live={!still}
-              scene={scene}
+              now={now}
+              settings={settings}
+              read={layout}
             />
-          </div>
-        )}
-        {board && !noProject && !empty && !desk.starting && data && mode !== 'arrange' && (
-          <div {...outOfReach(held_back)}>
-            <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
-          </div>
-        )}
-        {!noProject && !desk.starting && (
-          <div {...outOfReach(held_back)}>
-            <CallStage
-              view={called.view}
-              panel={called.panel}
-              room={{ width: box.width, height: box.height, head: box.head }}
-              actions={called.actions}
-              quiet={called.quiet}
-              look={staged?.look}
+          )}
+          <Proposed box={box} layouts={layouts} arranging={arranging} />
+          {layouts.open === 'settings' && (
+            <SettingsPanel
+              settings={settings}
+              change={change}
+              projects={data?.projects ?? []}
+              loading={layout.layout === 'loading'}
+              unreadable={layout.layout === 'failed'}
+              onRead={layout.read}
+              onDone={() => layouts.close('gear')}
+              lock={{ box, snapshot: data, now, off }}
             />
-          </div>
-        )}
-        {layouts.open === 'layouts' && mode === 'closed' && (
-          <Menu
-            box={box}
-            layouts={layouts}
-            arranging={arranging}
-            data={data}
-            places={places}
-            now={now}
-            settings={settings}
-            read={layout}
-          />
-        )}
-        <Proposed box={box} layouts={layouts} arranging={arranging} />
-        {layouts.open === 'settings' && (
-          <SettingsPanel
-            settings={settings}
-            change={change}
-            projects={data?.projects ?? []}
-            loading={layout.layout === 'loading'}
-            unreadable={layout.layout === 'failed'}
-            onRead={layout.read}
-            onDone={() => layouts.close('gear')}
-            lock={{ box, snapshot: data, now, off }}
-          />
-        )}
-      </main>
+          )}
+        </main>
+      </PaintingContext.Provider>
     </CastContext.Provider>
   );
 }

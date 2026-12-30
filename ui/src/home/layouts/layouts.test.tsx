@@ -235,6 +235,19 @@ describe('a wish', () => {
 describe('the settings', () => {
   const settings = () => press('Settings, Home and lock screen');
 
+  it('offer the paintings under "Background", and draw a stored name they do not know as the first', async () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ background: 'no-such-painting' }));
+    await open();
+    expect(document.querySelector('.desk')?.getAttribute('data-painting')).toBe('starry');
+    await settings();
+    await press('Background: The Starry Night');
+    const list = screen.getByRole('listbox', { name: 'Background' });
+    expect(list.querySelector('[aria-selected="true"]')?.textContent).toBe('The Starry Night✓');
+    expect(list.querySelector('img')?.getAttribute('src')).toContain('starry-night');
+    await press(/The Starry Night/, 'option');
+    expect(stored().background).toBe('starry');
+  });
+
   it('follow a new period at once and remember it', async () => {
     await open();
     await settings();
