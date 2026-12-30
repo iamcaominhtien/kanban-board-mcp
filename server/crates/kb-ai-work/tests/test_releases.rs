@@ -997,10 +997,10 @@ async fn test_a_ticket_that_leaves_takes_no_code_of_the_release_along() {
     assert_eq!((base_of(1).await.as_str(), base_of(2).await.as_str()), ("release/5.12", "main"));
     assert_eq!(merge(2).await["merged"], true);
 
-    // another release may take it as it is, and the ticket says what comes along
+    // another release may take it in, and the ticket says that it cannot join with that code
     let other = new_release(&b.pid, "5.13").await.expect("a release");
     releases::add(&other, b.id(1), Asker::Person).await.expect("added");
-    assert!(b.ticket(1).await.work_log.contains("that code joins release 5.13 with it"));
+    assert!(b.ticket(1).await.work_log.contains("It joins release 5.13 only once that code is in main"));
     releases::move_out(&other, b.id(1)).await.expect("moved out");
     // what the sentence says helps
     common::git(&b.folder_of(1).await, &["rebase", "-q", "--onto", "main", "release/5.12"]);
@@ -1032,15 +1032,19 @@ async fn test_a_ticket_that_never_was_in_the_release_takes_no_code_of_it_along()
     b.folder(0).await;
     common::git(&b.folder_of(0).await, &["merge", "-q", &tip(&stacked, "HEAD")]);
     b.work(0, &[("a.txt", "a")]).await;
+    // the release takes it only once that work is in the base branch
+    let said = format!("{:?}", b.join(0).await);
+    assert!(said.contains(&format!("also holds code of {}", plain[1])), "{said}");
+    // the other holds nothing but its own work, though somebody else took it
+    assert_eq!(merge(&plain[1]).await["merged"], true);
+    let before = tip(&b.repo, "main");
     b.join(0).await.expect("joined");
     common::git(&merged, &["merge", "-q", "--no-edit", "release/5.12"]);
     let refused = merge(&plain[0]).await["refused"].as_str().expect("refused").to_string();
     assert!(refused.contains("also holds code of release 5.12"), "{refused}");
     let card = kb_ai_work::worktrees::not_handed_over(&database::session(), &plain[0]).await.expect("an answer");
     assert_eq!(card, Some(refused));
-    assert_eq!(tip(&b.repo, "main"), b.main);
-    // the other holds nothing but its own work, though that is in the release too
-    assert_eq!(merge(&plain[1]).await["merged"], true);
+    assert_eq!(tip(&b.repo, "main"), before);
     releases::close(&b.key, ME).await.expect("closed");
     assert!(merge(&plain[0]).await["refused"].is_string(), "also when the release is closed");
 }

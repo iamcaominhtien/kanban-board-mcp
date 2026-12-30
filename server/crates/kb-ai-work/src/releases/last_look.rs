@@ -1255,8 +1255,16 @@ fn closed(lines: Vec<Line>, rows: &[release_ticket::Model]) -> Vec<Line> {
 
 async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
     let checks = checks_line(session, seen).await?;
-    let tickets = tickets_line(seen);
-    let pass = pass_line(session, seen, tickets.ok, checks.ok).await?;
+    let mut tickets = tickets_line(seen);
+    // the last pass runs all the same: it is Go that waits
+    let all_in = tickets.ok;
+    if all_in
+        && let Some((_, repo, head)) = &seen.standing
+        && let Some(why) = super::whose::why_go(session, &seen.release, repo, head).await
+    {
+        tickets = Line::with("tickets", "open", why);
+    }
+    let pass = pass_line(session, seen, all_in, checks.ok).await?;
     let over = seen.look.pass.as_ref().filter(|pass| pass.state == PassState::Done && covers(seen));
     let notes = match over {
         Some(pass) if has_notes(&seen.ticket, &pass.at) => Line::done("notes"),

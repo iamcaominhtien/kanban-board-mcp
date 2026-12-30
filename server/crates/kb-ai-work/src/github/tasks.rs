@@ -214,6 +214,10 @@ pub async fn act(project_id: &str, changes: &[Value]) -> Result<(), Error> {
             // its code goes on with a release: a pull request it had before starts nothing
             continue;
         }
+        if crate::releases::keeps_from_pushing(ticket_id).await {
+            // the run would push another ticket's code
+            continue;
+        }
         let kind = change.get("kind").and_then(Value::as_str).unwrap_or("");
         let result = if kind == "review_comments" {
             comments_to_dev(ticket_id).await.map(|_| ())
