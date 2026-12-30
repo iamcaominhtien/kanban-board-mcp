@@ -72,6 +72,8 @@ CREATE TABLE ai_audit (
 	reverted_by VARCHAR, 
 	prev_hash VARCHAR NOT NULL, 
 	hash VARCHAR NOT NULL, 
+	content_hash VARCHAR, 
+	emptied_at VARCHAR, 
 	PRIMARY KEY (id)
 );
 
@@ -81,7 +83,7 @@ CREATE INDEX ix_ai_audit_project_id ON ai_audit (project_id);
 
 CREATE INDEX ix_ai_audit_run_id ON ai_audit (run_id);
 
-CREATE INDEX ix_ai_audit_seq ON ai_audit (seq);
+CREATE UNIQUE INDEX ix_ai_audit_seq ON ai_audit (seq);
 
 CREATE TABLE ai_chat (
 	id VARCHAR NOT NULL, 
@@ -337,6 +339,7 @@ CREATE TABLE ai_project_settings (
 	lessons_mode VARCHAR NOT NULL, 
 	lessons_max INTEGER NOT NULL, 
 	ops VARCHAR NOT NULL, 
+	audit_retention_confirmed VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 
@@ -1928,4 +1931,22 @@ CREATE TABLE board_seen (
 	member_id VARCHAR NOT NULL, 
 	seen_at VARCHAR NOT NULL, 
 	PRIMARY KEY (project_id, member_id)
+);
+
+CREATE TABLE ai_audit_state (
+	id VARCHAR NOT NULL, 
+	baseline_seq INTEGER NOT NULL, 
+	last_seq INTEGER NOT NULL, 
+	last_hash VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	checked_at VARCHAR, 
+	checked_entries INTEGER, 
+	failed_at VARCHAR, 
+	broken VARCHAR, 
+	notified VARCHAR, 
+	running_at VARCHAR, 
+	check_day VARCHAR, 
+	empty_day VARCHAR, 
+	removed VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
 );

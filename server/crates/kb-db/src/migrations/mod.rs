@@ -110,6 +110,7 @@ mod m_e7f1a2b3c4d5_ai_run_context;
 mod m_e8b0c2d4f6a9_board_seen;
 mod m_e8b0d2f4a6c9_board_lookup_indexes;
 mod m_e8f9a0b1c2d3_ai_run_limit_defaults;
+mod m_f0a2c4e6b8d1_audit_care;
 mod m_f1a2b3c4d5e6_add_idea_ticket_table;
 mod m_f1c3e5a7b9d2_run_hold_index_on_servers;
 mod m_f3a4b5c6d7e8_diagrams;
@@ -358,6 +359,7 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "c5e7a9b1d3f5" => m_c5e7a9b1d3f5_board_action::upgrade(conn).await,
         "d6f8a0c2e4b6" => m_d6f8a0c2e4b6_board_checkin::upgrade(conn).await,
         "e8b0c2d4f6a9" => m_e8b0c2d4f6a9_board_seen::upgrade(conn).await,
+        "f0a2c4e6b8d1" => m_f0a2c4e6b8d1_audit_care::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -486,7 +488,8 @@ mod tests {
                 "b2d4f6a8c1e3",
                 "c5e7a9b1d3f5",
                 "d6f8a0c2e4b6",
-                "e8b0c2d4f6a9"
+                "e8b0c2d4f6a9",
+                "f0a2c4e6b8d1"
             ]
         );
     }

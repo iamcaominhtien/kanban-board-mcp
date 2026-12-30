@@ -418,7 +418,14 @@ fn set_column(settings: &mut ai_project_settings::Model, key: &str, value: &Valu
         "board_runs_per_day" => settings.board_runs_per_day = int_column(key, value)?,
         "board_at_cap" => settings.board_at_cap = text(),
         "run_memory_limit_mb" => settings.run_memory_limit_mb = int_column(key, value)?.unwrap_or_default(),
-        "audit_retention_days" => settings.audit_retention_days = int_column(key, value)?,
+        "audit_retention_days" => {
+            let days = int_column(key, value)?;
+            // another number than the one an admin agreed to: nothing is emptied until they agree again
+            if days != settings.audit_retention_days {
+                settings.audit_retention_confirmed = None;
+            }
+            settings.audit_retention_days = days;
+        }
         "permission_mode" => settings.permission_mode = text(),
         "lessons_mode" => settings.lessons_mode = text(),
         "lessons_max" => settings.lessons_max = int_column(key, value)?.unwrap_or_default(),
@@ -454,7 +461,13 @@ async fn patch_ai_settings(
     if let Some(why) = ops.and_then(svc_ops::refused) {
         return Err(ApiError::unprocessable(why));
     }
+    // another number drops an admin's yes about old texts: only a person does that
+    let of_a_run = activity::current_ai().as_ref().is_some_and(kb_base::pyjson::truthy);
     let settings = change_settings(&session, &project_id, |settings| {
+        let stored = settings.audit_retention_days.map(i64::from);
+        if of_a_run && data.get("audit_retention_days").is_some_and(|days| days.as_i64() != stored) {
+            return Err(ApiError::forbidden("Only a person can decide this."));
+        }
         for (key, value) in &data {
             if key == "deny_list" || key == "ops" {
                 continue;

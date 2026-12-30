@@ -491,7 +491,7 @@ pub async fn answer_seeing(
             ..audit::Entry::default()
         },
     )
-    .await?;
+    .await;
     Ok(row)
 }
 

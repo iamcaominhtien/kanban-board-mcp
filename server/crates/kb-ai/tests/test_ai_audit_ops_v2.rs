@@ -2,15 +2,16 @@
 //! (`services/ai/ops.py`), in one process with its own database. The two Python tests that go through HTTP routes and a
 //! team's run (`test_creating_a_team_and_running_it_leave_audit_entries`, `test_the_settings_route_saves_ops_and_reads_them_back`)
 //! wait for `teams`, `runs` and the REST routes. The rest of `audit` (chain check, filters, trace, retention) has no
-//! Python test of its own; `audit_chain_filters_trace_and_retention` covers it here.
+//! Python test of its own; `audit_chain_filters_and_trace` covers it here (retention: `test_audit_care`).
 
 mod common;
 
 use kb_ai::audit::{self, Entry, Filters};
+use kb_ai::audit_care;
 use kb_ai::ops;
 use kb_base::{activity, ctx};
 use kb_db::database;
-use kb_db::entities::{ai_audit, ai_project_settings};
+use kb_db::entities::{ai_audit, ai_audit_state, ai_project_settings};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
@@ -32,6 +33,7 @@ async fn record(project_id: &str, action: &str) -> ai_audit::Model {
 async fn test_entries_are_chained_by_hash_and_numbered() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let a = audit::record(
         &pid,
@@ -63,6 +65,7 @@ async fn test_entries_are_chained_by_hash_and_numbered() {
 async fn test_concurrent_records_keep_one_unbroken_chain() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let futs: Vec<_> = (0..8)
         .map(|i| {
@@ -186,9 +189,10 @@ async fn ops_are_saved_in_the_settings_row_and_read_back() {
 }
 
 #[tokio::test]
-async fn audit_chain_filters_trace_and_retention() {
+async fn audit_chain_filters_and_trace() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let (m, _t) = common::team(&pid, "Dev team", common::TeamOpts::default()).await;
     let tk = common::ticket(&pid, "Fix", "todo").await;
@@ -230,10 +234,8 @@ async fn audit_chain_filters_trace_and_retention() {
     let three = audit::record(&pid, "team_paused", "approved", Entry::default()).await.expect("record");
 
     let session = database::session();
-    assert_eq!(
-        audit::verify_chain(&session).await.expect("chain"),
-        json!({"ok": true, "broken_at": null, "checked": 3}).as_object().expect("object").clone()
-    );
+    let verdict = audit_care::verify(&session).await.expect("chain");
+    assert_eq!((verdict.broken, verdict.entries), (None, 3));
 
     let all = audit::list_entries(&session, &pid, &Filters::default(), 100, None).await.expect("list");
     assert_eq!(all.iter().map(|e| e.seq).collect::<Vec<_>>(), [3, 2, 1], "newest first");
@@ -296,28 +298,6 @@ async fn audit_chain_filters_trace_and_retention() {
         audit::trace(&session, &three).await.expect("trace")[0],
         json!({"text": "team_paused", "trust": null, "chip": "Approval"})
     );
-
-    // a row edited behind the board's back breaks the chain at that row
-    let mut forged: ai_audit::ActiveModel = two.clone().into();
-    forged.result = Set("allowed".into());
-    // an entry only an older board wrote: the retention below still keeps it a year
-    forged.action = Set("injection_detected".into());
-    forged.update(&session).await.expect("update");
-    session.commit().await.expect("commit");
-    let broken = audit::verify_chain(&database::session()).await.expect("chain");
-    assert_eq!(broken["ok"], json!(false));
-    assert_eq!(broken["broken_at"], json!(two.id));
-
-    // retention: nothing is removed while no project has a retention; then entries older than it go from the start of the
-    // chain, blocked ones stay a year at least
-    assert_eq!(audit::prune().await.expect("prune"), 0, "the project settings were never created");
-    let settings = kb_ai::store::get_settings(&session, &pid).await.expect("settings");
-    assert_eq!(settings.audit_retention_days, Some(90));
-    let later = chrono::Utc::now() + chrono::Duration::days(100);
-    assert_eq!(audit::prune_at(later).await.expect("prune"), 1, "the first entry is old enough, the blocked one stays");
-    assert_eq!(entries(&pid).await.iter().map(|e| e.seq).collect::<Vec<_>>(), [2, 3]);
-    let much_later = chrono::Utc::now() + chrono::Duration::days(400);
-    assert_eq!(audit::prune_at(much_later).await.expect("prune"), 2);
 }
 
 /// A name the log has no sentence for is refused, so nobody adds an action without one.
@@ -325,8 +305,9 @@ async fn audit_chain_filters_trace_and_retention() {
 async fn an_action_that_is_not_listed_is_refused() {
     let _lock = common::init().await;
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let refused = audit::record(&pid, "team_renamed", "info", Entry::default()).await;
-    assert!(refused.is_err_and(|e| e.to_string().contains("team_renamed")));
+    assert_eq!(refused, None);
     assert!(entries(&pid).await.is_empty());
 }

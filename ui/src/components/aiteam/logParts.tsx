@@ -10,6 +10,14 @@ export function clockTime(iso: string): string {
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** `30 December`, with the year when it is not this one. */
+export function dayMonth(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const month = d.toLocaleDateString('en-GB', { month: 'long' });
+  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${month}${year}`;
+}
+
 /** "Today", "Yesterday" or "Friday 9 October". */
 export function dayName(iso: string, now = new Date()): string {
   const d = new Date(iso);
@@ -18,9 +26,7 @@ export function dayName(iso: string, now = new Date()): string {
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
   const weekday = d.toLocaleDateString('en-GB', { weekday: 'long' });
-  const month = d.toLocaleDateString('en-GB', { month: 'long' });
-  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
-  return `${weekday} ${d.getDate()} ${month}${year}`;
+  return `${weekday} ${dayMonth(iso, now)}`;
 }
 
 /** Grey bars where lines will come. */

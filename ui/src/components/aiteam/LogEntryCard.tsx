@@ -8,7 +8,8 @@ import { personName } from '../assist/suggestionText';
 import { keptText, type Taken } from '../assist/useSuggestionAnswers';
 import { FocusButton } from './FocusButton';
 import { changeOf, fieldWords, gap, sentenceOf } from './logWords';
-import { clockTime, dayName, LogFace, Skeleton } from './logParts';
+import { clockTime, dayMonth, dayName, LogFace, Skeleton } from './logParts';
+import { useBroughtIntoList } from './useBroughtIntoList';
 
 const PUT_BACK = 'Put back. Board AI leaves this kind of change on the ticket alone for 30 days.';
 const RIGHT = 'You can read this project, not change it.';
@@ -27,6 +28,8 @@ const ARROWS: Record<string, string> = {
   due_date: 'Due',
   status: 'Status',
   assignee: 'Given to',
+  start_date: 'Starts',
+  tags: 'Tags',
 };
 
 interface Props {
@@ -41,6 +44,8 @@ interface Props {
   onOpenRun: (runId: string) => void;
   /** After an Undo, so that the list shows how the entry ended. */
   onChanged: () => void;
+  /** What the check found wrong with this entry; it stands in place of what the entry says. */
+  wrong?: [string, string][];
 }
 
 type Fact = [string, React.ReactNode];
@@ -50,6 +55,25 @@ function Change({ field, old, next }: { field: string; old: string; next: string
   return (
     <span className="lg-change">
       {field}: <span className="lg-old">{old}</span> → <span className="lg-new">{next}</span>
+    </span>
+  );
+}
+
+/** An AI from outside: each short field it changed as old → new, then the names of the other fields. */
+function outsideChanges(changes: { field: string; old: unknown; new: unknown }[], fields: unknown[]): React.ReactNode {
+  const shown = new Set<unknown>(changes.map((c) => c.field));
+  const others = fields.filter((f) => !shown.has(f));
+  return (
+    <span key="changes" className="lg-changes">
+      {changes.map((c) => (
+        <Change
+          key={c.field}
+          field={ARROWS[c.field] ?? fieldWords(c.field)}
+          old={fieldWords(c.old)}
+          next={fieldWords(c.new)}
+        />
+      ))}
+      {others.length > 0 ? <span>{others.map(fieldWords).join(', ')}</span> : null}
     </span>
   );
 }
@@ -70,7 +94,8 @@ function changedFacts(entry: LogEntry): Fact[] {
   if (typeof change.tag === 'string') return [['What changed', `Tags: added ${change.tag}`]];
   if (typeof change.comment === 'string') return [['What changed', 'A comment was written.']];
   if (Array.isArray(change.criteria)) return [['What changed', 'The criteria were written.']];
-  const { from, to, fields, what } = entry.detail as Record<string, unknown>;
+  const { from, to, fields, changes, what } = entry.detail as Record<string, unknown>;
+  if (Array.isArray(changes) && Array.isArray(fields)) return [['What changed', outsideChanges(changes, fields)]];
   if (Array.isArray(fields)) return [['What changed', fields.map(fieldWords).join(', ')]];
   if (from !== undefined && to !== undefined) return [['What changed', `${fieldWords(from)} → ${fieldWords(to)}`]];
   if (typeof what === 'string') return [['What changed', what]];
@@ -145,7 +170,18 @@ interface Openers {
   onOpenRun: (runId: string) => void;
 }
 
+/** What stands in place of the text of an entry the nightly job emptied. */
+function emptiedFacts(entry: LogEntry, since: string, you: string): Fact[] {
+  const who = entry.emptiedBy ? personName(entry.emptiedBy, you) : 'An admin';
+  const chose = entry.emptiedDays ? ` ${who} chose ${entry.emptiedDays} days.` : '';
+  return [
+    ['Text', `Emptied on ${dayMonth(since)}.${chose}`],
+    ['What stays', 'Who, what, when and how it ended.'],
+  ];
+}
+
 function factsOf(entry: OneEntry, you: string, { onOpenTicket, onOpenRun }: Openers): Fact[] {
+  if (entry.emptiedAt) return emptiedFacts(entry, entry.emptiedAt, you);
   const facts: Fact[] = [...saidFacts(entry), ...changedFacts(entry), ...decidedFacts(entry, you)];
   if (entry.runId) {
     const run = entry.runId;
@@ -178,7 +214,8 @@ function factsOf(entry: OneEntry, you: string, { onOpenTicket, onOpenRun }: Open
   return facts;
 }
 
-function Facts({ list }: { list: Fact[] }) {
+/** The names and values of an open entry. */
+export function Facts({ list }: { list: Fact[] }) {
   return (
     <dl className="lg-facts">
       {list.map(([name, value]) => (
@@ -269,30 +306,15 @@ function Answer({ text, bad }: { text: string; bad: boolean }) {
   return <output className="lg-line">{text}</output>;
 }
 
-/**
- * Scrolls the list that holds the card, and nothing around it: `scrollIntoView` would also move the page, and put the
- * heading and the tabs under the top bar.
- */
-function bringIntoList(card: HTMLElement) {
-  let list = card.parentElement;
-  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
-  if (!list) return;
-  const [at, frame] = [card.getBoundingClientRect(), list.getBoundingClientRect()];
-  if (at.top < frame.top || at.bottom > frame.bottom) list.scrollTop += at.top - frame.top - 8;
-}
-
 /** The open entry, in the place of its line. */
 export function LogEntryCard(props: Props) {
-  const { entry, you, offline, said, onSaid, onClose, onOpenTicket, onOpenRun, onChanged } = props;
+  const { entry, you, offline, said, onSaid, onClose, onOpenTicket, onOpenRun, onChanged, wrong } = props;
   const query = useLogEntry(entry.id);
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, run } = useUndo(full.actionId, entry.id, onSaid, onChanged);
   const ref = useRef<HTMLElement>(null);
-  // an entry opened by its address may lie far down the list; one already in view does not move
-  useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-    if (ref.current) bringIntoList(ref.current);
-  }, []);
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useBroughtIntoList(ref);
   useEffect(() => {
     const card = ref.current;
     const onKey = (e: KeyboardEvent) => {
@@ -304,7 +326,7 @@ export function LogEntryCard(props: Props) {
   const words = sentenceOf(full, you);
   const { who, did, face } = words;
   // a change on a ticket that is gone cannot be put back
-  const undoable = full.actionId && full.undoWhy !== 'already_undone' && !full.ticketGone && !said?.kept;
+  const undoable = !wrong && full.actionId && full.undoWhy !== 'already_undone' && !full.ticketGone && !said?.kept;
   // said again when the entry is opened later or somebody else put it back; it wins over an Undo that seemed to fail
   const putBack = full.undoWhy === 'already_undone' && !said?.kept && (!said || said.bad);
   const answer = putBack ? { text: 'Put back.', bad: false } : said;
@@ -351,7 +373,7 @@ export function LogEntryCard(props: Props) {
       </div>
       {full.undoWhy === 'no_right' ? <p className="lg-line">{RIGHT}</p> : null}
       {answer ? <Answer text={answer.text} bad={answer.bad} /> : null}
-      <Facts list={factsOf(full, you, { onOpenTicket, onOpenRun })} />
+      <Facts list={wrong ?? factsOf(full, you, { onOpenTicket, onOpenRun })} />
       {ask ? (
         <fieldset className="lg-ask">
           <legend>Undo, and stop the team?</legend>
@@ -373,7 +395,7 @@ export function LogEntryCard(props: Props) {
           </span>
         </fieldset>
       ) : null}
-      {query.isLoading ? (
+      {query.isLoading && !wrong ? (
         <div aria-busy="true">
           <p className="lg-muted">Loading what was around it…</p>
           <Skeleton />
@@ -389,7 +411,7 @@ export function LogEntryCard(props: Props) {
           </FocusButton>
         </div>
       ) : null}
-      <AroundIt entry={full} around={query.data?.around ?? []} you={you} />
+      {wrong ? null : <AroundIt entry={full} around={query.data?.around ?? []} you={you} />}
     </section>
   );
 }

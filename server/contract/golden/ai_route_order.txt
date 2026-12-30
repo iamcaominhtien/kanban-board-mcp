@@ -162,6 +162,10 @@ POST /ai/power/wake
 GET /projects/{project_id}/ai/log
 GET /ai/log/{entry_id}
 GET /ai/log-actions
+GET /projects/{project_id}/ai/log/check
+POST /projects/{project_id}/ai/log/check
+GET /projects/{project_id}/ai/log/retention
+PATCH /projects/{project_id}/ai/log/retention
 GET /projects/{project_id}/questions
 GET /questions
 GET /projects/{project_id}/outside-ais

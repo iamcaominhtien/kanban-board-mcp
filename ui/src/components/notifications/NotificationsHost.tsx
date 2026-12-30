@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { buildLogLink } from '../aiteam/logAddress';
 import { requestAnswerFocus } from '../ai/answerFocus';
 import { requestPictureFocus } from '../release/page/focusPicture';
 import camelcaseKeys from 'camelcase-keys';
@@ -188,6 +189,9 @@ export function NotificationsHost({
         if (row.kind === 'day_card') p.onOpenPage();
         // the morning note: its block of Board AI leads to the page
         else if (row.data?.board) openBoardAi();
+        // a wrong entry of the log: the Log tab, where the check says what it found
+        else if (row.targetKind === 'log' && row.projectId)
+          window.location.assign(buildLogLink(row.projectId, { filters: {}, entry: null }));
         else if (row.targetKind === 'canvas_thread' && typeof row.data?.canvasId === 'string')
           canvasRef.current.present({
             id: row.data.canvasId,

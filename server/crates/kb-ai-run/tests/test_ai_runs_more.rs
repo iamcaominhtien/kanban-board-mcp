@@ -13,8 +13,8 @@ use common::runs_env::{Env, assign, last_run, wait};
 use kb_ai::{quota, transcripts};
 use kb_ai_run::runs;
 use kb_db::database;
-use kb_db::entities::{ai_account_state, ai_audit, ai_run_transcript};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::entities::{ai_account_state, ai_audit, ai_audit_state, ai_run_transcript};
+use kb_db::sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::json;
 
 fn git(cwd: &std::path::Path, args: &[&str]) {
@@ -68,6 +68,7 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     let env = Env::start(&[("FAKE_CLAUDE_MODE", "v2")]).await;
     // (Python starts on a new database: the entries of the project are the first ones)
     common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
     let (pid, _) = common::project().await;
     let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
@@ -99,6 +100,64 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     assert!(last.run_id.is_some() && last.target.as_deref() == Some(tid.as_str()));
     assert_eq!(rows.iter().map(|r| r.seq).collect::<Vec<_>>(), (1..=rows.len() as i32).collect::<Vec<_>>());
     env.stop().await;
+}
+
+#[tokio::test]
+async fn a_tool_call_claude_code_refused_is_one_entry_of_the_log() {
+    let _guard = common::init().await;
+    let denied = r#"[{"tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/x"}},
+        {"tool_name": "Write", "tool_input": {"file_path": "/tmp/notes.md", "content": "LONGTEXT-MARKER"}},
+        {"tool_name": "mcp__kanban__manage_ticket", "tool_input": {"description": "LONGTEXT-MARKER", "title": "x"}}]"#;
+    let env = Env::start(&[("FAKE_CLAUDE_MODE", "finish"), ("FAKE_CLAUDE_DENIED", denied)]).await;
+    common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
+    let (pid, _) = common::project().await;
+    common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    run_button(&tid).await;
+    wait(&tid, &["finished", "failed"], 30.0).await;
+    let session = database::session();
+    let refused = ai_audit::Entity::find()
+        .filter(ai_audit::Column::ProjectId.eq(pid.as_str()))
+        .filter(ai_audit::Column::Action.eq("guard_refused"))
+        .order_by_asc(ai_audit::Column::Seq)
+        .all(&session)
+        .await
+        .expect("entries");
+    assert_eq!(refused.len(), 3);
+    let input =
+        |at: usize| serde_json::from_str::<serde_json::Value>(&refused[at].detail).expect("detail")["input"].clone();
+    // of a tool that writes, where or what, never the text
+    assert_eq!((input(1), input(2)), (json!("/tmp/notes.md"), json!("description, title")));
+    let entry = &refused[0];
+    assert_eq!((entry.result.as_str(), entry.target.as_deref()), ("denied", Some(tid.as_str())));
+    let detail: serde_json::Value = serde_json::from_str(&entry.detail).expect("detail");
+    assert_eq!(detail["tool"], json!("Bash"));
+    assert!(detail["input"].as_str().expect("input").contains("rm -rf /tmp/x"), "{detail}");
+    env.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_starts_and_ends_as_before_when_the_log_cannot_be_written() {
+    let _guard = common::init().await;
+    let env = Env::start(&[("FAKE_CLAUDE_MODE", "finish")]).await;
+    common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
+    let (pid, _) = common::project().await;
+    common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    sql("CREATE TRIGGER log_down BEFORE INSERT ON ai_audit BEGIN SELECT RAISE(ABORT, 'the log is down'); END").await;
+    run_button(&tid).await;
+    let run = wait(&tid, &["finished", "failed"], 30.0).await;
+    sql("DROP TRIGGER log_down").await;
+    assert_eq!(run["state"], "finished", "{run}");
+    env.stop().await;
+}
+
+async fn sql(statement: &str) {
+    let session = database::session();
+    session.execute_unprepared(statement).await.expect(statement);
+    session.commit().await.expect("commit");
 }
 
 // `tests/test_ai_transcripts_v2.py`

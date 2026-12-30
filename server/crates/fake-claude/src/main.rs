@@ -730,6 +730,11 @@ fn main() {
     result.insert("total_cost_usd".into(), json!(0.01));
     result.insert("usage".into(), json!({"input_tokens": 100, "output_tokens": 20}));
     result.insert("session_id".into(), json!(session));
+    // the tool calls Claude Code refused, as its result event lists them (`permission_denials`)
+    if let Some(denied) = env_set("FAKE_CLAUDE_DENIED") {
+        let denied: Value = serde_json::from_str(&denied).unwrap_or_else(|_| crash("FAKE_CLAUDE_DENIED is not JSON"));
+        result.insert("permission_denials".into(), denied);
+    }
     emit(Value::Object(result));
     if mode == "linger" {
         // it answered, but a server it started in the background keeps it open (a web server to look at its frames)

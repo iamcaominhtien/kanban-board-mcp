@@ -1,15 +1,29 @@
 /** AI Team › Log: what every AI did, newest first, in plain words (design/detail/log.md, `log.page`, `log.entry`). */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useAiTeams } from '../../api/ai';
-import { useLogEntry, useLogHead, useLogPages, type LogCounts, type LogEntry, type LogFilters } from '../../api/aiLog';
+import {
+  useLogCare,
+  useLogCareActions,
+  useLogEntry,
+  useLogHead,
+  useLogPages,
+  type Broken,
+  type LogCounts,
+  type LogEntry,
+  type LogFilters,
+} from '../../api/aiLog';
 import { useOnline } from '../../hooks/useOnline';
 import { FocusButton } from './FocusButton';
+import { LogCheck, LogGap } from './LogCheck';
+import { shownFacts } from './logCareWords';
 import { LogEntryCard, type Said } from './LogEntryCard';
+import { LogKeep } from './LogKeep';
 import { openRun } from './runLink';
 import { ENDING_WORDS, WHAT, gap, sentenceOf } from './logWords';
 import {
   DAYS,
   WHOLE_KEY,
+  buildLogLink,
   dayValue,
   daysOf,
   rangeOf,
@@ -27,10 +41,11 @@ interface Props {
 }
 
 const NOT_HERE =
-  'What the teams and your own Claude Code change on tickets and Docs pages. What Board AI changes from its chat. ' +
-  'What the board refused. What an AI only read. What people changed on tickets by hand.';
+  'What an AI only read. What people changed on tickets by hand. Secrets are hidden before an entry is written.';
 
 const OFFLINE = 'Not connected';
+/** How many numbers above a wrong place "Show it" still lists. */
+const ABOVE_SHOWN = 3;
 
 const count = (n: number) => n.toLocaleString('en-US');
 
@@ -328,22 +343,114 @@ interface DaysProps {
   open: string | null;
   onOpen: (id: string) => void;
   card: (entry: LogEntry) => React.ReactNode;
+  /** The number that is not there, and what stands in its place. */
+  gapAt?: { seq: number; node: React.ReactNode };
 }
 
 /** The entries under the names of their days; the open one as its card. */
-function DayList({ entries, you, open, onOpen, card }: DaysProps) {
-  return byDay(entries).map(([name, list]) => (
+function DayList({ entries, you, open, onOpen, card, gapAt }: DaysProps) {
+  // newest first: the gap stands above the first entry with a smaller number
+  const below = gapAt && entries.find((e) => e.seq < gapAt.seq)?.id;
+  const days = byDay(entries).map(([name, list]) => (
     <section key={name}>
       <h2 className="lg-h2">{name}</h2>
       <ul className="lg-lines">
         {list.map((entry) => (
-          <li key={entry.id}>
-            {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
-          </li>
+          <Fragment key={entry.id}>
+            {entry.id === below ? <li>{gapAt?.node}</li> : null}
+            <li>
+              {entry.id === open ? card(entry) : <Line entry={entry} you={you} onOpen={() => onOpen(entry.id)} />}
+            </li>
+          </Fragment>
         ))}
       </ul>
     </section>
   ));
+  // with no entry before it on the list, the place of the gap stands on its own at the end
+  return (
+    <>
+      {days}
+      {gapAt && !below ? gapAt.node : null}
+    </>
+  );
+}
+
+interface Shows {
+  projectId: string;
+  found: Broken | null | undefined;
+  /** The wrong entry of the address the tab was opened on. */
+  start: number | undefined;
+  setFilters: (filters: LogFilters) => void;
+  setOpen: (id: string | null) => void;
+}
+
+/**
+ * The wrong place "Show it" opened: the list goes to its day, and it stays so while the check still names it. One of
+ * another project is shown on that project's log.
+ */
+function useShown({ projectId, found, start, setFilters, setOpen }: Shows) {
+  const [seq, setSeq] = useState<number | null>(start ?? null);
+  const showIt = (broken: Broken) => {
+    const filters = broken.at ? rangeOf('one', dayValue(broken.at)) : {};
+    if (broken.projectId && broken.projectId !== projectId) {
+      const state = { filters, entry: broken.entryId, wrong: broken.seq };
+      window.location.assign(buildLogLink(broken.projectId, state));
+      return;
+    }
+    setFilters(filters);
+    setOpen(broken.entryId);
+    setSeq(broken.seq);
+  };
+  const closeShown = () => {
+    setSeq(null);
+    setFilters({});
+    setOpen(null);
+  };
+  return { shown: found && found.seq === seq ? found : null, seq, setShown: setSeq, showIt, closeShown };
+}
+
+/** The right column: the check, how long texts are kept, and what the log does not hold. */
+function Side(props: {
+  projectId: string;
+  care: ReturnType<typeof useLogCare>;
+  /** The log itself is on the screen: only then does the check say on its own that it could not be loaded. */
+  logShown: boolean;
+  offline: boolean;
+  empty: boolean;
+  shown: boolean;
+  onShow: (broken: Broken) => void;
+}) {
+  const { projectId, care, offline, empty } = props;
+  const actions = useLogCareActions(projectId);
+  // nothing to keep or to empty while the log has no entry
+  const keeps = care.data && !(empty && care.data.keep.days === null);
+  return (
+    <aside className="lg-side">
+      {care.data ? (
+        <LogCheck
+          care={care.data}
+          empty={empty}
+          offline={offline}
+          shown={props.shown}
+          onShow={props.onShow}
+          onCheck={actions.check}
+        />
+      ) : null}
+      {care.isError && !care.data && props.logShown ? (
+        <p className="lg-line lg-bad" role="alert">
+          Couldn’t load the check of the log.{' '}
+          <button type="button" className="lg-link" onClick={() => void care.refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {keeps ? <LogKeep care={care.data} offline={offline} actions={actions} /> : null}
+      <section className="lg-care">
+        <h2 className="lg-h2">What is not here</h2>
+        <p>{NOT_HERE}</p>
+      </section>
+    </aside>
+  );
 }
 
 /** How many of `latest` came after the newest of the first page shown; none before there is one. */
@@ -351,6 +458,68 @@ function waitingFor(first: { entries: LogEntry[] } | undefined, latest: LogEntry
   if (!first) return 0;
   const top = first.entries[0]?.seq ?? 0;
   return latest.filter((e) => e.seq > top).length;
+}
+
+interface NoticesProps {
+  online: boolean;
+  /** When the list was last read. */
+  at: number;
+  /** The entries that came meanwhile. */
+  waiting: number;
+  onReload: () => void;
+}
+
+/** What stands over the list: that the board is not connected, and that there are new entries. */
+function Notices({ online, at, waiting, onReload }: Readonly<NoticesProps>) {
+  const since = at ? `, at ${clockTime(new Date(at).toISOString())}` : '';
+  return (
+    <>
+      {!online ? (
+        <output className="lg-line lg-warn">Not connected. This is what the board last said{since}.</output>
+      ) : null}
+      {waiting > 0 ? (
+        <div className="lg-waiting">
+          <button
+            type="button"
+            className="lg-btn"
+            aria-disabled={!online}
+            title={online ? undefined : OFFLINE}
+            onClick={() => online && onReload()}
+          >
+            {newWords(waiting)}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The list while it is read, and when it could not be. */
+function Loading({ pages, onRetry }: Readonly<{ pages: ReturnType<typeof useLogPages>; onRetry: () => void }>) {
+  return (
+    <>
+      {pages.isLoading ? (
+        <div aria-busy="true">
+          <p className="lg-muted">Loading</p>
+          <Skeleton />
+        </div>
+      ) : null}
+      {pages.isError && !pages.data ? (
+        <p className="lg-line lg-bad" role="alert">
+          Couldn’t load the log.{' '}
+          <FocusButton
+            className="lg-link"
+            onClick={() => {
+              void pages.refetch();
+              onRetry();
+            }}
+          >
+            Try again
+          </FocusButton>
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 /** `id` when the entries loaded do not hold it, `null` while none are loaded. */
@@ -370,11 +539,25 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
   }, [projectId]);
   const [filters, setFilters] = useState<LogFilters>(start.filters);
   const [open, setOpen] = useState<string | null>(start.entry);
-  useEffect(() => syncLogAddress(projectId, { filters, entry: open }), [projectId, filters, open]);
   useEffect(() => () => syncLogAddress(projectId, null), [projectId]);
   const online = useOnline();
-  const pages = useLogPages(projectId, filters);
+  const care = useLogCare(projectId);
+  const found = care.data?.broken;
+  const { shown, seq, setShown, showIt, closeShown } = useShown({
+    projectId,
+    found,
+    start: start.wrong,
+    setFilters,
+    setOpen,
+  });
+  // the wrong place stands near the top, also on a day with more entries than a page holds
+  const anchor = shown ? shown.seq + ABOVE_SHOWN + 1 : undefined;
+  const pages = useLogPages(projectId, filters, anchor);
   const head = useLogHead(projectId, filters);
+  useEffect(
+    () => syncLogAddress(projectId, { filters, entry: open, wrong: seq ?? undefined }),
+    [projectId, filters, open, seq],
+  );
   // how a line ended follows the newest answer; nothing on the screen moves for it
   const ends = new Map(head.data?.entries.map((e) => [e.id, e.ending]));
   const entries = (pages.data?.pages.flatMap((p) => p.entries) ?? []).map((e) => ({
@@ -382,7 +565,8 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     ending: ends.get(e.id) ?? e.ending,
   }));
   const you = pages.data?.pages[0]?.you ?? '';
-  const waiting = waitingFor(pages.data?.pages[0], head.data?.entries);
+  // a list that starts further down has newer entries by its nature, not because they just came
+  const waiting = anchor ? 0 : waitingFor(pages.data?.pages[0], head.data?.entries);
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
   const [said, setSaid] = useState<Record<string, Said>>({});
@@ -411,6 +595,10 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     setFrom(entries.length);
     void pages.fetchNextPage();
   };
+  const gapAt =
+    shown?.fault === 'missing' && pages.data
+      ? { seq: shown.seq, node: <LogGap broken={shown} onClose={closeShown} /> }
+      : undefined;
   const card = (entry: LogEntry) => (
     <LogEntryCard
       entry={entry}
@@ -418,7 +606,9 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       offline={!online}
       said={said[entry.id]}
       onSaid={(answer) => setSaid((before) => ({ ...before, [entry.id]: answer }))}
+      wrong={entry.id === shown?.entryId ? shownFacts(shown) : undefined}
       onClose={() => {
+        if (entry.id === shown?.entryId) return closeShown();
         closed.current = entry.id;
         setOpen(null);
       }}
@@ -438,6 +628,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
         onFilters={(next) => {
           setFilters(next);
           setOpen(null);
+          setShown(null);
         }}
         counts={counts}
         loading={pages.isLoading}
@@ -445,48 +636,22 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       />
       <div className="lg-cols">
         <div className="lg-main" ref={main}>
-          {!online ? (
-            <output className="lg-line lg-warn">
-              Not connected. This is what the board last said
-              {pages.dataUpdatedAt ? `, at ${clockTime(new Date(pages.dataUpdatedAt).toISOString())}` : ''}.
-            </output>
-          ) : null}
-          {waiting > 0 ? (
-            <div className="lg-waiting">
-              <button
-                type="button"
-                className="lg-btn"
-                aria-disabled={!online}
-                title={online ? undefined : OFFLINE}
-                onClick={() => online && reload()}
-              >
-                {newWords(waiting)}
-              </button>
-            </div>
-          ) : null}
+          <Notices online={online} at={pages.dataUpdatedAt} waiting={waiting} onReload={reload} />
           {elsewhere ? <OpenElsewhere projectId={projectId} id={elsewhere} render={card} /> : null}
-          {pages.isLoading ? (
-            <div aria-busy="true">
-              <p className="lg-muted">Loading</p>
-              <Skeleton />
-            </div>
-          ) : null}
-          {pages.isError && !pages.data ? (
-            <p className="lg-line lg-bad" role="alert">
-              Couldn’t load the log.{' '}
-              <FocusButton className="lg-link" onClick={() => void pages.refetch()}>
-                Try again
-              </FocusButton>
-            </p>
-          ) : null}
+          <Loading pages={pages} onRetry={() => void care.refetch()} />
           {pages.data && entries.length === 0 ? <Empty filtered={filtered} onClear={() => setFilters({})} /> : null}
-          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} />
+          <DayList entries={entries} you={you} open={open} onOpen={setOpen} card={card} gapAt={gapAt} />
           {entries.length > 0 ? <Older pages={pages} filtered={filtered} off={!online} onOlder={older} /> : null}
         </div>
-        <aside className="lg-side">
-          <h2 className="lg-h2">What is not here yet</h2>
-          <p>{NOT_HERE}</p>
-        </aside>
+        <Side
+          projectId={projectId}
+          care={care}
+          logShown={!!pages.data}
+          offline={!online}
+          empty={!filtered && counts?.total === 0}
+          shown={!!shown}
+          onShow={showIt}
+        />
       </div>
     </div>
   );

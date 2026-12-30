@@ -24955,6 +24955,158 @@
     }
    }
   },
+  "/projects/{project_id}/ai/log/check": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Log Care",
+    "description": "The check of the log and how long this project keeps its texts.",
+    "operationId": "get_log_care_projects__project_id__ai_log_check_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Start Log Check",
+    "description": "Checks the whole log now.",
+    "operationId": "start_log_check_projects__project_id__ai_log_check_post",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/projects/{project_id}/ai/log/retention": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Preview Log Retention",
+    "description": "How many texts a choice of days would empty.",
+    "operationId": "preview_log_retention_projects__project_id__ai_log_retention_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Days"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Set Log Retention",
+    "description": "Keeps the choice of days, confirmed by an admin.",
+    "operationId": "set_log_retention_projects__project_id__ai_log_retention_patch",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/ai/log-actions": {
    "get": {
     "tags": [

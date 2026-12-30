@@ -11,7 +11,8 @@
 //! Modes (`FAKE_CLAUDE_MODE`, default `finish`): `finish`, `logged_out`, `no_conversation`, `run_logged_out`, `silent`,
 //! `spawn`, `window`, `network`, `crash`, `too_long`, `dev_server`, `skill`, `sleep`, `ticks`, `rate_limit`, `fail`,
 //! `wait_question`, `assistant`, `v2`, `v2_ask` (anything that starts with `v2`), `linger`. Subcommands: `--version`,
-//! `auth status`, `auth logout`, `auth login`, and the one-shot `--output-format json`.
+//! `auth status`, `auth logout`, `auth login`, and the one-shot `--output-format json`. `FAKE_CLAUDE_DENIED` (a JSON
+//! list of `{tool_name, tool_input}`) is put in the successful result as its `permission_denials`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

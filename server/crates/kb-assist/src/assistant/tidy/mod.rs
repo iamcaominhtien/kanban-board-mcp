@@ -103,7 +103,7 @@ async fn note(row: &board_action::Model, result: &str, undoer: Option<&str>) -> 
         member_id: None,
         run_id: None,
     };
-    audit::record(&row.project_id, &format!("board_ai_{}", row.kind), result, entry).await?;
+    audit::record(&row.project_id, &format!("board_ai_{}", row.kind), result, entry).await;
     Ok(())
 }
 

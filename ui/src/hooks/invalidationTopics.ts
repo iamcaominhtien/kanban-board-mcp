@@ -41,6 +41,12 @@ const TOPIC_KEYS: Record<string, QueryKey[]> = {
   docs_highlights: [['docs', 'highlights']],
   // An AI from outside asked a question
   outside: [['ai', 'outside']],
+  // The check of the log ended, its days changed or old texts were emptied. Not the pages being read.
+  log: [
+    ['ailog', 'care'],
+    ['ailog', 'head'],
+    ['ailog', 'entry'],
+  ],
 };
 
 /** What an SSE message asks to refetch: topic names, or null for everything. */

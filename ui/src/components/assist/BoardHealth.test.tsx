@@ -46,6 +46,8 @@ const shown = vi.hoisted(() => ({
   event: undefined as ((data: string) => void) | undefined,
   ticket: undefined as unknown,
   members: [] as { id: string; name: string }[],
+  /** How the check of the log is; tested for itself in aiteam. */
+  logCare: undefined as unknown,
 }));
 const openTicket = vi.hoisted(() => vi.fn());
 const askChat = vi.hoisted(() => vi.fn());
@@ -68,6 +70,10 @@ vi.mock('../../api/assist', () => ({
     dataUpdatedAt: NOW.getTime(),
     refetch: shown.refetchActions,
   }),
+}));
+vi.mock('../../api/aiLog', () => ({
+  useLogCare: () => ({ data: shown.logCare }),
+  useLogCareActions: () => ({}),
 }));
 vi.mock('../../api/tickets', async (original) => ({
   ...(await original<typeof import('../../api/tickets')>()),
@@ -2017,5 +2023,24 @@ describe('the keys from the heading of the page', () => {
     heading.focus();
     fireEvent.keyDown(heading, { key: 'ArrowDown' });
     expect(document.activeElement?.getAttribute('data-key')).toBe('y');
+  });
+});
+
+describe('the log that is not in order', () => {
+  afterEach(() => {
+    shown.logCare = undefined;
+  });
+
+  it('says so on the page, with the way to the red card', () => {
+    shown.logCare = { state: 'broken', broken: { fault: 'missing' }, keep: { days: null } };
+    open();
+    const line = screen.getByTestId('log-broken-line');
+    expect(line.textContent).toBe('The log is not in order: one entry is missing. Open the log');
+    expect(within(line).getByRole('link', { name: 'Open the log' }).getAttribute('href')).toContain('aiteam=log');
+  });
+
+  it('says nothing while the log is in order', () => {
+    open();
+    expect(screen.queryByTestId('log-broken-line')).toBeNull();
   });
 });

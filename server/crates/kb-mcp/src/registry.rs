@@ -148,7 +148,7 @@ pub async fn call_tool_for(name: &str, arguments: Map<String, Value>, include_id
         return error_result(&message);
     };
     let outcome = match validate_arguments(&format!("{name}Arguments"), &entry["inputSchema"], &arguments) {
-        Ok(validated) => (tool.run)(validated).await,
+        Ok(validated) => crate::call_log::logged(name, &arguments, (tool.run)(validated)).await,
         Err(text) => Err(ToolError::Value(text)),
     };
     match outcome {

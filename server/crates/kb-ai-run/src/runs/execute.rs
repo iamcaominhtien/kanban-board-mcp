@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use kb_ai::context::RunContext;
 use kb_ai::store::{get_profile, loads, now_iso, py_int};
-use kb_ai::{guard, quota, steps, transcripts};
+use kb_ai::{audit, guard, quota, steps, transcripts};
 use kb_ai_work::worktrees;
 use kb_base::ctx::BoxFuture;
 use kb_base::secrets::redact;
 use kb_base::{ctx, events, pyjson, time};
 use kb_db::Session;
 use kb_db::database;
-use kb_db::entities::{ai_account, ai_run, ai_run_message, ticket};
+use kb_db::entities::{ai_account, ai_run, ai_run_message, member, ticket};
 use kb_db::sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
@@ -614,6 +614,12 @@ async fn drive_inner(
             None => Value::Null,
         }
     };
+    if let Some(result) = &result
+        && let Err(why) = record_refusals(run_id, result).await
+    {
+        // the run goes on to its end: only the log lacks an entry
+        tracing::warn!("The refused tool calls of run {run_id} were not logged: {why}");
+    }
     if let Some(timed_out) = timed_out {
         end(run_id, "failed", Some(timed_out), EndOpts::default()).await?;
         return Ok(None);
@@ -657,6 +663,56 @@ async fn drive_inner(
     }
     end(run_id, "failed", Some(&reason), EndOpts::default()).await?;
     Ok(None)
+}
+
+/// What the log keeps of the input of a refused call: of a tool that writes, the file or the names of its arguments, so
+/// that no text is copied into the log; of any other, the whole input.
+fn refused_input(tool: &str, input: Option<&Value>) -> String {
+    let Some(input) = input else { return String::new() };
+    if matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
+        let path = ["file_path", "notebook_path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str));
+        return path.unwrap_or_default().to_string();
+    }
+    match input.as_object() {
+        Some(arguments) if tool.starts_with("mcp__") => {
+            let mut names: Vec<&str> = arguments.keys().map(String::as_str).collect();
+            names.sort_unstable();
+            names.join(", ")
+        }
+        _ => pyjson::dumps(input),
+    }
+}
+
+/// One entry in the log of the AIs for each tool call Claude Code itself refused, as the run's result lists them.
+async fn record_refusals(run_id: &str, result: &Value) -> Result<(), DbErr> {
+    let Some(denials) = result.get("denials").and_then(Value::as_array).filter(|d| !d.is_empty()) else {
+        return Ok(());
+    };
+    let (run, member) = {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let member = member::Entity::find_by_id(run.member_id.as_str()).one(&session).await?;
+        (run, member)
+    };
+    for denial in denials {
+        let tool = denial.get("tool").and_then(Value::as_str).unwrap_or_default();
+        let input = refused_input(tool, denial.get("input"));
+        let detail = Map::from_iter([
+            ("tool".to_string(), denial.get("tool").cloned().unwrap_or(Value::Null)),
+            // redacted before it is cut, so no secret is left half shown
+            ("input".to_string(), json!(clip(&redact(&input), 500))),
+        ]);
+        let entry = audit::Entry {
+            member_id: Some(run.member_id.clone()),
+            member_name: member.as_ref().map_or_else(String::new, |m| m.name.clone()),
+            on_behalf_of: Some(run.started_by.clone()),
+            run_id: Some(run.id.clone()),
+            target: run.ticket_id.clone(),
+            detail,
+        };
+        audit::record(&run.project_id, audit::GUARD_REFUSED, "denied", entry).await;
+    }
+    Ok(())
 }
 
 async fn attach_result(writer: &StepWriter, res: &Value) -> Result<(), DbErr> {

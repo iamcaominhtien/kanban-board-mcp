@@ -58,11 +58,11 @@ fn recipient_keys_are_lower_case_names_and_the_board_user() {
 
 #[test]
 fn the_kinds_are_the_table_of_the_python_module() {
-    assert_eq!(KINDS.len(), 28);
-    assert_eq!(needs_kinds().count(), 15);
+    assert_eq!(KINDS.len(), 29);
+    assert_eq!(needs_kinds().count(), 16);
     assert_eq!(info_kinds().count(), 13);
     assert_eq!(needs_kinds().next().map(|k| k.name), Some("question"));
-    assert_eq!(needs_kinds().last().map(|k| k.name), Some("workflow_blocked"));
+    assert_eq!(needs_kinds().last().map(|k| k.name), Some("log_broken"));
     assert_eq!(info_kinds().next().map(|k| k.name), Some("ai_finished"));
     assert!(is_needs("mention") && !is_needs("comment") && !is_needs("nope"));
     // the kinds a person can dismiss: the ones that do not close by themselves are not
@@ -78,11 +78,12 @@ fn the_kinds_are_the_table_of_the_python_module() {
             "offline",
             "run_stuck",
             "board_fault",
-            "window_urgent"
+            "window_urgent",
+            "log_broken"
         ]
     );
     let desktop: Vec<&str> = KINDS.iter().filter(|k| k.desktop).map(|k| k.name).collect();
-    assert_eq!(desktop.len(), 14);
+    assert_eq!(desktop.len(), 15);
     assert!(!desktop.contains(&"offline"));
 }
 

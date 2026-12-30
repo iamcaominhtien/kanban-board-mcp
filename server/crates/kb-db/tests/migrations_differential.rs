@@ -71,7 +71,10 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
 
 /// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
 /// what the column adds to the table's SQL on SQLite.
-const POST_PYTHON: [(&str, &str, &str); 9] = [
+const POST_PYTHON: [(&str, &str, &str); 12] = [
+    ("ai_audit", "content_hash", ", content_hash VARCHAR"),
+    ("ai_audit", "emptied_at", ", emptied_at VARCHAR"),
+    ("ai_project_settings", "audit_retention_confirmed", ", audit_retention_confirmed VARCHAR"),
     ("idea_advice", "facts", ", facts VARCHAR"),
     ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
@@ -98,6 +101,7 @@ fn strip_post_python_tables(dump: &mut Value) {
         "board_action",
         "board_checkin",
         "board_seen",
+        "ai_audit_state",
     ] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");
@@ -184,6 +188,7 @@ fn strip_post_python_columns(dump: &mut Value) {
             }
         }
     }
+    restore_log_number_index(dump);
     if let Some(entry) = dump["data"].get_mut("alembic_version") {
         let quoted_head = format!("'{}'", schema::head_revision());
         let quoted_py = format!("'{}'", differential::PYTHON_HEAD);
@@ -197,6 +202,18 @@ fn strip_post_python_columns(dump: &mut Value) {
             }
         }
     }
+}
+
+/// f0a2c4e6b8d1 makes the log's `seq` index unique: asserted here, then put back as the 4.x baseline has it.
+fn restore_log_number_index(dump: &mut Value) {
+    let indexes = dump["schema"]["indexes"].as_array_mut().expect("indexes");
+    let index = indexes
+        .iter_mut()
+        .filter_map(Value::as_array_mut)
+        .find(|r| r.iter().any(|v| v == "ai_audit") && r.iter().any(|v| v == "ix_ai_audit_seq"))
+        .expect("ix_ai_audit_seq");
+    assert_eq!(index[2], "1", "one number per entry");
+    index[2] = Value::String("0".into());
 }
 
 /// c1e3a5b7d9f2 turns weekly grooming off in every row, which the Python server never did.

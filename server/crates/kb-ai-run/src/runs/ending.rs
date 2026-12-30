@@ -713,7 +713,7 @@ async fn end_inner(
             detail,
         },
     )
-    .await?;
+    .await;
     let ticket_id = run.ticket_id.clone().filter(|t| !t.is_empty());
     if !quiet {
         if let (true, Some(member), Some(ticket_id)) = (state == "failed", &member, &ticket_id) {

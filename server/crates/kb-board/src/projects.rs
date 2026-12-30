@@ -1,7 +1,9 @@
 //! Projects (`services/projects.py`).
 
 use kb_db::Session;
-use kb_db::entities::{META, TableMeta, docs_ai_settings, idea_ticket, project, table_meta, ticket};
+use kb_db::entities::{
+    META, TableMeta, ai_audit, ai_audit_state, docs_ai_settings, idea_ticket, project, table_meta, ticket,
+};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Alias, Expr, ExprTrait, Query, SimpleExpr};
 use kb_db::sea_orm::{
@@ -221,6 +223,10 @@ pub async fn delete_project(session: &Session, project_id: &str) -> Result<bool,
 
     // `reversed(SQLModel.metadata.sorted_tables)`: META lists parents before children
     for table in META.iter().rev() {
+        // as late as it can be: the writers of the log wait from here to the commit
+        if table.name == "ai_audit" {
+            remember_removed_entries(session, project_id).await?;
+        }
         if let Some(condition) = _owned_by(table, project_id, &[]) {
             let stmt = Query::delete().from_table(Alias::new(table.name)).and_where(condition).to_owned();
             session.execute(&stmt).await?;
@@ -235,6 +241,50 @@ pub async fn delete_project(session: &Session, project_id: &str) -> Result<bool,
     session.execute(&stmt).await?;
     session.commit().await?;
     Ok(true)
+}
+
+/// Writes down which numbers of the log of the AIs go with a project, each run of them with the hash of its last
+/// entry, so that the check of the log steps over them instead of calling them missing.
+///
+/// The row of the chain in `ai_audit_state` stays locked until the session commits: no entry is written meanwhile.
+async fn remember_removed_entries(session: &Session, project_id: &str) -> Result<(), DbErr> {
+    let Some(state) = session.read_for_edit::<ai_audit_state::Entity, _>(ai_audit_state::ROW_ID).await? else {
+        return Ok(()); // no entry was ever written
+    };
+    // the check starts at the baseline; the lock reads what is there now, also under MariaDB's snapshot
+    let entries: Vec<(i32, String)> = ai_audit::Entity::find()
+        .select_only()
+        .column(ai_audit::Column::Seq)
+        .column(ai_audit::Column::Hash)
+        .filter(ai_audit::Column::ProjectId.eq(project_id))
+        .filter(ai_audit::Column::Seq.gte(state.baseline_seq))
+        .order_by_asc(ai_audit::Column::Seq)
+        .lock_exclusive()
+        .into_tuple()
+        .all(session)
+        .await?;
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let runs = entries.into_iter().map(|(seq, hash)| (seq, seq, hash)).collect();
+    let stored = session.read_for_edit::<ai_audit_state::Entity, _>(ai_audit_state::REMOVED_ID).await?;
+    let before = stored.as_ref().and_then(|row| serde_json::from_str(&row.removed).ok()).unwrap_or_default();
+    let merged = ai_audit_state::merged(before, runs);
+    let text = serde_json::to_string(&merged).map_err(|err| DbErr::Custom(err.to_string()))?;
+    match stored {
+        Some(row) => {
+            let mut row = kb_db::edit(row);
+            row.removed = Set(text);
+            row.update(session).await?;
+        }
+        None => {
+            let mut row = ai_audit_state::new();
+            row.id = Set(ai_audit_state::REMOVED_ID.to_string());
+            row.removed = Set(text);
+            row.insert(session).await?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

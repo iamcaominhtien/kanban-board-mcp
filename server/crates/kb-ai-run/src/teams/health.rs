@@ -190,7 +190,7 @@ pub async fn health_check() -> Result<usize, Error> {
                     ..Default::default()
                 },
             )
-            .await?;
+            .await;
         }
     }
     session.commit().await?;

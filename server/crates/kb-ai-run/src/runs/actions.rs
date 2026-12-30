@@ -374,7 +374,7 @@ async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) ->
                 ..audit::Entry::default()
             },
         )
-        .await?;
+        .await;
         let mut data = Map::new();
         data.insert("rss_mb".into(), rss_value);
         data.insert("limit_mb".into(), limit_value);
@@ -410,7 +410,7 @@ async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) ->
             ..audit::Entry::default()
         },
     )
-    .await?;
+    .await;
     let (text, why) = if by == "system" {
         // no notification for a restart (Notifications board, owner decision on PR #331): it is written on the run
         (

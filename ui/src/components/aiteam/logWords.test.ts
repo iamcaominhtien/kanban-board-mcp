@@ -49,6 +49,52 @@ describe('the sentences of the log', () => {
     expect(say('board_ai_tag', { ...change, result: 'undone' })).toContain('took back a change of Board AI');
   });
 
+  // as `kb_mcp::call_log` keeps a writing call: the tool, the action or item, and the names of what was written
+  it.each<[string, Record<string, unknown>, string]>([
+    ['ticket_created', { fields: ['priority', 'title'] }, 'created KAN-1'],
+    ['ticket_changed', { fields: ['description'] }, 'changed the text of KAN-1'],
+    [
+      'ticket_changed',
+      { fields: ['due_date', 'priority', 'title'] },
+      'changed the due date, the priority and 1 more of KAN-1',
+    ],
+    ['ticket_changed', { item: 'comment', action: 'add', fields: ['text'] }, 'commented on KAN-1'],
+    ['ticket_changed', { item: 'criterion', action: 'toggle', fields: [] }, 'changed the criteria of KAN-1'],
+    ['ticket_changed', { fields: [] }, 'changed KAN-1'],
+    ['ticket_deleted', { fields: [] }, 'deleted KAN-1'],
+  ])('says %s from the call that wrote it', (action, detail, did) => {
+    expect(say(action, { detail })).toBe(`Backend team ${did}`);
+  });
+
+  it('names a Docs page by its title, and says so when it has none left', () => {
+    const page = { target: 'b1f0', detail: { action: 'comment', fields: ['body'] } };
+    expect(say('page_changed', { ...page, pageTitle: 'Release notes' })).toBe(
+      'Backend team commented on the page “Release notes”',
+    );
+    expect(say('page_created', { target: 'b1f0' })).toBe('Backend team created a Docs page');
+    expect(say('page_deleted', { target: 'b1f0', pageTitle: 'Old' })).toBe('Backend team deleted the page “Old”');
+  });
+
+  it('says what the nightly job emptied, and what Claude Code refused', () => {
+    expect(say('log_emptied', { detail: { days: 90, count: 1 } })).toBe(
+      'The board started to empty the text of 1 entry older than 90 days',
+    );
+    expect(say('log_emptied', { detail: { days: 30, count: 430 } })).toContain('430 entries older than 30 days');
+    expect(say('guard_refused', { detail: { tool: 'Bash' } })).toBe(
+      'Backend team was not allowed to use Bash on KAN-1',
+    );
+  });
+
+  it('keeps a whole sentence for an entry whose text is emptied', () => {
+    const emptied = { emptiedAt: '2026-12-30T03:00:00Z', result: 'done' };
+    expect(say('board_ai_status', emptied)).toBe('Board AI moved KAN-1');
+    expect(say('board_ai_assign', emptied)).toBe('Board AI changed who has KAN-1');
+    expect(say('board_ai_tag', { ...emptied, result: 'refused' })).toBe('You said no to Board AI: add a tag to KAN-1');
+    expect(say('team_health', emptied)).toBe('The board found a change in the health of Backend team');
+    expect(say('ticket_changed', emptied)).toBe('Backend team changed KAN-1');
+    expect(say('run_finished', emptied)).toBe('Backend team finished a run on KAN-1');
+  });
+
   it('shows the stored name of an action it has no sentence for', () => {
     const unknown = sentenceOf(entry('something_new'), 'user');
     expect(`${unknown.who}${gap(unknown)}${unknown.did}`).toBe('Backend team: something_new, KAN-1');
