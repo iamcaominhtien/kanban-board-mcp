@@ -32,6 +32,9 @@ import './assets/fonts/fonts.css';
 import { Board, type BoardProps } from './Board';
 import { RestingTeams } from './characters/RestingTeams';
 import { CastContext, useCastLog } from './characters/stage';
+import { DesktopLine } from './desktop/DesktopLine';
+import { useDeskHome } from './desktop/useDesktop';
+import type { DesktopScene } from './desktop/view';
 import './home.css';
 import { Header } from './Header';
 import { designCols, floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, type Box } from './layout';
@@ -152,12 +155,15 @@ interface LineProps {
   onSave?: () => void;
   /** Set after "Keep": takes the kept layout back. */
   onKeptBack?: () => void;
+  /** Behind the desktop the line about a lost server is `DesktopLine`'s. */
+  desktop: boolean;
 }
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
-function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow, onSave, onKeptBack }: LineProps) {
+function Lines(props: LineProps) {
+  const { reading, opening, otherWaits, waiting, pointer, hold, onShowNow, onSave, onKeptBack, desktop } = props;
   // one key for each kind of line: a new one rises while the old one fades
-  if (reading.state === 'offline' && reading.since !== null) {
+  if (reading.state === 'offline' && reading.since !== null && !desktop) {
     return <Line key="offline">Not connected since {clock(reading.since)}</Line>;
   }
   if (reading.state === 'failed') {
@@ -508,6 +514,7 @@ interface HomeAppProps {
   movement?: Movement;
   sample?: boolean;
   scene?: Scene;
+  desktop?: DesktopScene;
 }
 
 /**
@@ -515,15 +522,19 @@ interface HomeAppProps {
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
  * @param props.sample - The board is made up: its project is not one to keep.
  * @param props.scene - How a page of design states opens the gallery or arranging; nothing is stored then.
+ * @param props.desktop - How a page of design states shows Home behind the desktop.
  */
-export default function HomeApp({ movement: forced, sample = false, scene }: HomeAppProps) {
+export default function HomeApp({ movement: forced, sample = false, scene, desktop }: HomeAppProps) {
   useNoSplash();
   const { status } = useBackendStatus();
   const [settings, change] = useHomeSettings();
   const gone = useCallback(() => change({ project: null }), [change]);
   const away = useAway();
   const { project: chosen, days } = settings;
-  const reading = useSnapshot({ project: chosen, days, since: away?.since }, status === 'ready', gone);
+  const desk = useDeskHome(desktop);
+  // a screen with only the painting shows nothing of the board
+  const wanted = status === 'ready' && !desk.painting;
+  const reading = useSnapshot({ project: chosen, days, since: away?.since }, wanted, gone, desk.pace);
   const { data, state } = reading;
   const windowBox = useBox();
   const layouts = useLayouts(settings);
@@ -535,7 +546,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   useStartProject(settings, change);
   const allowed = useStill(forced ?? settings.movement);
   // without a connection the pictures of the last reading stand
-  const movement = state === 'offline' ? 'still' : allowed;
+  const movement = state === 'offline' || desk.still ? 'still' : allowed;
   // nothing but a character moves by itself with "Calm"
   const still = movement !== 'full';
   const cast = useCastLog(data, movement, reading.answers);
@@ -571,10 +582,28 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const hidden = board ? facts.hidden : [];
   const empty = board && nothing;
 
+  if (desk.painting) {
+    return (
+      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+        <Painting box={box} />
+      </main>
+    );
+  }
+
   return (
     <CastContext.Provider value={cast}>
       <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
         <Painting box={box} />
+        {desk.role && (
+          <DesktopLine
+            left={box.left}
+            middle={desk.underIcons}
+            view={desk.view}
+            lost={desk.link !== undefined || state === 'offline'}
+            offline={desk.link === 'offline'}
+            onRetry={reading.retry}
+          />
+        )}
         {mode !== 'arrange' && (
           <div {...covered}>
             <TopRow
@@ -617,6 +646,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
                       document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
                     }
                   : undefined,
+                desktop: desk.role !== null,
               }}
               onWidgets={() => arranging.enter('gallery')}
             />
@@ -635,7 +665,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
               onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
             />
           )}
-          {board && !noProject && !empty && (
+          {board && !noProject && !empty && !desk.starting && (
             <BoardArea
               data={data}
               held={held.handlers}
@@ -651,7 +681,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
             />
           )}
         </div>
-        {!noProject && (
+        {!noProject && !desk.starting && (
           <div {...outOfReach(held_back)}>
             <WidgetsArea
               box={box}
@@ -674,7 +704,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
             />
           </div>
         )}
-        {board && !noProject && !empty && data && mode !== 'arrange' && (
+        {board && !noProject && !empty && !desk.starting && data && mode !== 'arrange' && (
           <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
         )}
         {layouts.open === 'layouts' && mode === 'closed' && (

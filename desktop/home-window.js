@@ -29,16 +29,19 @@ function homeCommand(action) {
  * @param {() => object|null} deps.getMain - the app's own window, null while it is closed
  * @param {() => void} deps.createMain
  * @param {(message: object) => void} deps.send - brings the app's window to the front and sends it an app command
+ * @param {(sender: object) => boolean} [deps.hears] - whether a page that is not the Home window is Home too: one
+ *   behind the desktop
  */
-function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, createMain, send }) {
+function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, createMain, send, hears = () => false }) {
   let win = null;
   // the last command for an app window that is still loading, and the app page that listens once it has loaded
   let pending = null;
   let listening = null;
   const isOpen = () => Boolean(win && !win.isDestroyed());
 
-  function open() {
+  function open(query) {
     if (isOpen()) {
+      if (query) win.loadFile(indexFile(), { query });
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
@@ -49,13 +52,13 @@ function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, cr
     win.on('closed', () => {
       win = null;
     });
-    win.loadFile(indexFile(), { query: { home: '1' } });
+    win.loadFile(indexFile(), { query: query ?? { home: '1' } });
     return win;
   }
 
-  /** A click on Home; only the Home window is heard. */
+  /** A click on Home; only Home is heard, as a window or behind the desktop. */
   function ask(event, action) {
-    if (!isOpen() || event.sender !== win.webContents) return;
+    if (!(isOpen() && event.sender === win.webContents) && !hears(event.sender)) return;
     const command = homeCommand(action);
     if (!command) return;
     const main = getMain();

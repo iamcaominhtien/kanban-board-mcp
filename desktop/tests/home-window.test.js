@@ -156,3 +156,53 @@ test('the View menu has Home, also while the app window is closed, and main.js r
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /case 'open-home':\s+return void home\.open\(\);/);
 });
+
+// ── Home behind the desktop (home.js) ─────────────────────────────────────
+
+test('a page behind the desktop is heard like the Home window, and no other', () => {
+  const { Window } = fakeWindows();
+  const sent = [];
+  const main = new Window({});
+  const behind = {};
+  const home = createHomeWindow({
+    BrowserWindow: Window,
+    options: () => ({}),
+    indexFile: () => 'index.html',
+    wire: () => {},
+    getMain: () => main,
+    createMain: () => {},
+    send: (message) => sent.push(message),
+    hears: (sender) => sender === behind,
+  });
+  home.ready({ sender: main.webContents });
+  home.ask({ sender: {} }, { command: 'new-project' });
+  home.ask({ sender: behind }, { command: 'new-project' });
+  assert.deepStrictEqual(sent, [{ command: 'new-project' }]);
+});
+
+test('Home as a window after the desktop layer failed opens with its role, and an open one loads it too', () => {
+  const { home, made } = setup();
+  const query = { home: '1', desktop: 'window' };
+  const win = home.open(query);
+  assert.deepStrictEqual(win.loaded, ['/ui/dist/index.html', { query }]);
+  const open = setup().home;
+  const plain = open.open();
+  open.open(query);
+  assert.deepStrictEqual(plain.loaded, ['/ui/dist/index.html', { query }]);
+  assert.strictEqual(made.length, 1);
+});
+
+test('the View menu has "Home on the desktop", checked while on, only where Home can go there', () => {
+  const build = (homeDesktop) =>
+    flattenItems(buildMenuTemplate({
+      appName: 'Kanban Board', version: '1.0.0', platform: 'linux', backendRunning: true, windowOpen: true,
+      currentView: 'board', update: {}, dispatch: () => {}, homeDesktop,
+    }));
+  assert.strictEqual(build(null).find((item) => item.id === 'home-desktop'), undefined);
+  for (const on of [true, false]) {
+    const item = build({ on }).find((entry) => entry.id === 'home-desktop');
+    assert.strictEqual(item.label, 'Home on the desktop');
+    assert.strictEqual(item.type, 'checkbox');
+    assert.strictEqual(item.checked, on);
+  }
+});

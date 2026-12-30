@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAssist } from '../assist/AssistContext';
 import { useToast } from '../Toast';
 import type { HomeAction } from '../../home/actions';
+import { DesktopQuestion } from '../../home/desktop/DesktopQuestion';
 import { emitAppCommand, useAppCommand, type AppCommand } from '../../utils/appCommands';
 import { AboutWindow, KeyboardShortcutsWindow, ReportIssueWindow, WhatsNewWindow } from './DesktopWindows';
 
@@ -44,6 +45,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
   const toast = useToast();
   const assist = useAssist();
   const [open, setOpen] = useState<Window | null>(null);
+  // the page shown before Home goes behind the desktop for the first time (View › Home on the desktop)
+  const [first, setFirst] = useState(false);
   const latest = useRef({ view, onSettings, onNewTicket, onHome, onView, toast });
   latest.current = { view, onSettings, onNewTicket, onHome, onView, toast };
 
@@ -79,6 +82,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
             },
           });
         }
+        case 'home-desktop-first':
+          return setFirst(true);
         default: {
           const key = String(msg.command);
           if (WINDOWS.includes(key as Window)) return setOpen(key as Window);
@@ -101,10 +106,15 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
     if (assist && !assist.open) assist.toggle();
   });
 
-  if (!api || !open) return null;
+  if (!api || (!open && !first)) return null;
   const close = () => setOpen(null);
+  const turnOn = () => {
+    setFirst(false);
+    void api.homeDesktop?.set({ on: true });
+  };
   return (
     <>
+      {first && <DesktopQuestion saved onYes={turnOn} onNo={() => setFirst(false)} />}
       {open === 'shortcuts' && <KeyboardShortcutsWindow onClose={close} />}
       {open === 'whats-new' && <WhatsNewWindow onClose={close} />}
       {open === 'report-issue' && <ReportIssueWindow onClose={close} />}

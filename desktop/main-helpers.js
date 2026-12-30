@@ -439,12 +439,26 @@ function readPreferences(file) {
   return { ...DEFAULT_PREFERENCES };
 }
 
+/**
+ * What to write and what to remember when this copy changes a preference. Other copies of the app write the same file,
+ * so `written` starts from what is there now. A copy that does not hold the single-instance lock keeps its own word on
+ * Home in `kept`: what the file says of it is another copy's, and this one must not act on it.
+ */
+function mergePreferences({ file, own, change, holds }) {
+  const written = { ...file, ...change };
+  return { written, kept: holds ? written : { ...written, home: own.home, homeKde: own.homeKde, ...change } };
+}
+
 function writePreferences(file, preferences) {
+  const next = `${file}.${process.pid}.new`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(preferences, null, 2), 'utf8');
+    // written beside and moved over: a write cut short leaves what was there
+    fs.writeFileSync(next, JSON.stringify(preferences, null, 2), 'utf8');
+    fs.renameSync(next, file);
     return true;
   } catch {
+    fs.rmSync(next, { force: true });
     return false;
   }
 }
@@ -580,8 +594,10 @@ function isAppUrl(url, appUrl) {
  * The page holds its unload while words typed in it are not saved, and Electron then keeps the window open without a
  * word. Asks instead: "Leave" lets it close, "Stay" (also Escape) keeps it and the words.
  */
-function askBeforeLosingDrafts(dialog, win) {
+function askBeforeLosingDrafts(dialog, win, onStay) {
   return (event) => {
+    // a window hidden behind the desktop cannot ask anything
+    if (win.isVisible?.() === false) win.show();
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: ['Stay', 'Leave'],
@@ -592,6 +608,7 @@ function askBeforeLosingDrafts(dialog, win) {
     });
     // cancelling this event overrides the page's hold
     if (choice === 1) event.preventDefault();
+    else onStay?.();
   };
 }
 
@@ -645,6 +662,7 @@ module.exports = {
   postWake,
   readPreferences,
   writePreferences,
+  mergePreferences,
   StartupProfiler,
   buildBackendLaunchSpec,
   prepareProgramsPath,

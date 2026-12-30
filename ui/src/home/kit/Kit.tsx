@@ -10,6 +10,7 @@ import '../home.css';
 import '../tokens.css';
 import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
+import { DesktopScene } from './DesktopScene';
 import { GalleryScene } from './GalleryScene';
 import { LayoutScene } from './LayoutScene';
 import './kit.css';
@@ -114,11 +115,11 @@ const BOARD_SAMPLES: readonly KitState[] = (['open_board', 'new_ticket'] as cons
   }));
 });
 
-/** The page: a state of the gallery or of arranging is Home itself, everything else the widgets alone. */
+/** The page: a state of the gallery, of arranging or of the desktop is Home itself, the rest the widgets alone. */
 export default function Kit({ only }: { only: string | null }) {
   if (only?.startsWith('gallery.')) return <GalleryScene id={only} />;
   if (only?.startsWith('layouts.')) return <LayoutScene id={only} />;
-  return <Widgets only={only} />;
+  return only?.startsWith('desktop.') ? <DesktopScene id={only} /> : <Widgets only={only} />;
 }
 
 /** The widgets, each size and state alone. */
