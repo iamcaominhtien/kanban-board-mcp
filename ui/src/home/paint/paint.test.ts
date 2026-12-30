@@ -8,6 +8,7 @@ import { boxOf } from '../layout';
 import { createElement } from 'react';
 import table from './colours.json';
 import { DRAWINGS } from './drawings';
+import { aboutIn, ITEMS } from '../arrange/catalog';
 import { Card } from '../Card';
 import type { CardView } from '../cards';
 import { PaintingContext } from './context';
@@ -143,5 +144,49 @@ describe('the drawings', () => {
       expect(at(paint, 0), id).not.toBe(at(paint, 1));
       expect(at(paint, 1), id).not.toContain('NaN');
     }
+  });
+});
+
+describe('the clock of Woman in the Garden', () => {
+  const left = (background: string, width: number, height: number) => {
+    const { container, unmount } = render(
+      createElement(LockView, {
+        background,
+        box: boxOf(width, height),
+        data: null,
+        state: 'ready',
+        since: null,
+        now: 0,
+        prefs: { show: 'board', titles: 'shown' },
+      }),
+    );
+    const box = boxOf(width, height);
+    const at = Number.parseInt(container.querySelector<HTMLElement>('.lock-time')!.style.left, 10);
+    unmount();
+    return (at + 170) / box.width;
+  };
+
+  it('stands clear of the white roses on wide screens, and in the middle everywhere else', () => {
+    for (const [w, h] of [
+      [1920, 1080],
+      [2560, 1080],
+    ])
+      expect(left('garden', w, h)).toBeCloseTo(0.22, 1);
+    for (const [w, h] of [
+      [1600, 1000],
+      [1080, 1920],
+    ])
+      expect(left('garden', w, h)).toBeCloseTo(0.5, 1);
+    expect(left('sunrise', 1920, 1080)).toBeCloseTo(0.5, 1);
+  });
+});
+
+describe('what the gallery says of a widget', () => {
+  it('names no cypress and no star on a painting that draws none', () => {
+    const item = (id: string) => ITEMS.find((i) => i.id === id)!;
+    expect(aboutIn(item('tokens'), 'starry')).toBe('One cypress for each day.');
+    expect(aboutIn(item('tokens'), 'magpie')).toBe('One mark for each day.');
+    expect(aboutIn(item('done_today'), 'garden')).toBe('One mark for each ticket.');
+    expect(aboutIn(item('people'), 'garden')).toBe(item('people').about);
   });
 });

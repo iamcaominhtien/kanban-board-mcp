@@ -181,6 +181,7 @@ const SETTINGS: Record<string, LayoutState> = {
   failed: settings({ layout: 'failed' }),
   open: settings(),
   choosing: settings({}, click(list('Movement'))),
+  choosing_background: settings({}, click(list('Background'))),
   choosing_start: settings({}, click(list('Project at start'))),
   choosing_days: settings({}, click(list('Show changes from'))),
   choosing_layout: settings({}, click(list('Start with'))),
@@ -200,7 +201,7 @@ const SETTINGS: Record<string, LayoutState> = {
 const named = (part: string, states: Record<string, LayoutState>) =>
   Object.entries(states).map(([name, value]) => [`layouts.${part}.${name}`, value] as const);
 
-/** The states by the design's name. Those of pieces not built yet (Background, lock screen, displays) are not here. */
+/** The states by the design's name. Those of pieces not built yet (lock screen, displays) are not here. */
 export const LAYOUT_STATES: Record<string, LayoutState> = Object.fromEntries([
   ...named('home', HOME),
   ...named('menu', MENU),

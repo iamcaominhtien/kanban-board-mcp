@@ -2,6 +2,7 @@
  * What the gallery lists: the categories, one line about each widget, and why one is offered "For you now"
  * (`design/detail/gallery.md`). The Board widget is not listed: it is for a layout without a board.
  */
+import type { PaintingId } from '../paint/paintings';
 import { gone } from '../widgets/away';
 import type { HomeSnapshot, Status } from '../types';
 
@@ -128,3 +129,13 @@ export function matching(query: string, nameOf: (id: string) => string): Item[] 
     return [nameOf(i.id), i.about, ...columns].some((words) => words.toLocaleLowerCase().includes(wanted));
   });
 }
+
+/** The lines that name a drawing only The Starry Night has, as the other paintings say them. */
+const PAINTED_ABOUT: Readonly<Record<string, string>> = {
+  tokens: 'One mark for each day.',
+  done_today: 'One mark for each ticket.',
+};
+
+/** What a widget is, in the words that fit the painting on screen. */
+export const aboutIn = (item: Item, painting: PaintingId): string =>
+  (painting === 'starry' ? undefined : PAINTED_ABOUT[item.id]) ?? item.about;

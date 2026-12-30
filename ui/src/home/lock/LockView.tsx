@@ -7,7 +7,7 @@ import { deskStyle } from '../desk';
 import '../home.css';
 import { shownColumns, type Box } from '../layout';
 import { Painting } from '../Painting';
-import { PaintingContext } from '../paint/context';
+import { PaintingContext, usePainting } from '../paint/context';
 import { paintingOf } from '../paint/paintings';
 import '../tokens.css';
 import type { HomeSnapshot, HomeTicket } from '../types';
@@ -78,8 +78,11 @@ function AsOf({ at }: { at: number }) {
 
 function Clock({ box, now, asOf, head }: { box: Box; now: number; asOf: number | null; head: number }) {
   const [look, top] = CLOCKS[box.ratio];
+  const painting = usePainting();
+  // on a wide screen the white roses of the garden stand in the middle: its clock stands left of them
+  const aside = painting === 'garden' && (box.ratio === '16x9' || box.ratio === '21x9');
   const style: CSSProperties = {
-    left: Math.round(box.width / 2) - 170,
+    left: Math.round(box.width * (aside ? 0.22 : 0.5)) - 170,
     top: box.ratio === '9x16' ? Math.min(top, head - 240) : top,
   };
   // a 12-hour time says AM or PM small beside it, so that the clock stays one line
