@@ -344,6 +344,8 @@
   line-height: var(--leading-help);
 }
 .desk .call-rows {
+  margin-inline: calc(var(--space-6) * -1);
+  padding-inline: var(--space-6);
   max-height: var(--size-360);
   overflow: auto;
 }
@@ -352,6 +354,12 @@
 }
 .desk .call-rows-more {
   mask-image: var(--mask-fade);
+}
+/* a box that scrolls cuts what stands outside it: the focus ring goes inside, blue enough for sand and orange */
+.desk .call-rows button:focus-visible,
+.desk .call-stack button:focus-visible {
+  outline-color: var(--ring);
+  outline-offset: calc(var(--space-3) * -1);
 }
 .desk .call-item {
   display: flex;
@@ -372,7 +380,10 @@
 }
 .desk button.call-pick {
   border-top: 0;
-  width: 100%;
+  /* reaches into the sides of its box, so that the ring stands off the face */
+  margin-inline: calc(var(--space-6) * -1);
+  padding-inline: var(--space-6);
+  width: calc(100% + var(--space-12));
   flex-shrink: 0;
   text-align: left;
   border-radius: var(--radius-12);

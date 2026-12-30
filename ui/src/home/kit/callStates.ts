@@ -26,84 +26,132 @@ const FRONTEND = '#2FA866';
 const BACKEND = '#4A48B8';
 const colorOfTeam = (team: string) => (team === 'Frontend team' ? FRONTEND : BACKEND);
 
-// ---- the board of design/source/CallTry, with the characters on their cards
-type Worker = [role: string, team: string, state: 'ask' | 'work' | 'rest'];
+// ---- the board of `design/detail/cast.js`, `boardOf`, with the characters on their cards
+type Worker = [role: string, team: string, state: 'ask' | 'work' | 'done'];
 
-const ticket = (
-  key: string,
-  title: string,
-  status: string,
-  worker?: Worker,
-  why: HomeTicket['why'] = 'changed',
-): HomeTicket => ({
-  key,
-  title,
-  status,
-  priority: 'medium',
-  parent: null,
-  why,
-  updatedAt: null,
-  tasksDone: worker ? 4 : 0,
-  tasksTotal: worker ? 6 : 0,
-  person: null,
-  worker: worker
-    ? { kind: 'team', role: worker[0], name: worker[1], color: colorOfTeam(worker[1]), state: worker[2] }
-    : null,
-  note: null,
-  runId: worker ? `run-${key}` : null,
-  startedAt: null,
-  lastStepAt: null,
-});
+interface Sample {
+  key: string;
+  title: string;
+  status: string;
+  worker?: Worker;
+  why?: HomeTicket['why'];
+  note?: string;
+  initials?: string;
+  /** What the card says once its question is answered and the work goes on. */
+  atWork?: string;
+}
 
-const PM_TICKET = ticket('KAN-211', 'Note about hidden tickets', 'review', ['pm', 'Frontend team', 'ask'], 'waits');
-const BOARD: HomeTicket[] = [
-  ticket('KAN-152', 'Fix ghost card after a cancelled drag', 'todo'),
-  ticket('KAN-160', 'Shortcut to jump between columns', 'todo'),
-  ticket('KAN-208', 'Old links still open', 'in-progress', ['security', 'Backend team', 'ask'], 'waits'),
-  ticket(
-    'KAN-145',
-    'Import retries after a dropped connection',
-    'in-progress',
-    ['developer', 'Backend team', 'work'],
-    'running',
-  ),
-  ticket('KAN-161', 'Say when a filter hides a new ticket', 'in-progress'),
-  ticket('KAN-207', 'A link opens the same filters', 'review', ['reviewer', 'Frontend team', 'ask'], 'waits'),
-  ticket('KAN-158', 'Guide page for filters', 'review', undefined, 'review'),
-  ticket('KAN-157', 'Same speed with 400 tickets', 'testing', ['qa', 'Backend team', 'work'], 'running'),
-  ticket('KAN-159', 'Filter by a deleted tag says so', 'done'),
-  ticket('KAN-153', 'Copy the link from the bar', 'done'),
-  ticket('KAN-154', 'Short words in the address', 'done'),
+const PM: Worker = ['pm', 'Frontend team', 'ask'];
+const SECURITY: Worker = ['security', 'Backend team', 'ask'];
+const REVIEWER: Worker = ['reviewer', 'Frontend team', 'ask'];
+
+// those with `atWork` wait while their question does
+const BOARD: Sample[] = [
+  { key: 'KAN-152', title: 'Fix ghost card after a cancelled drag', status: 'todo', initials: 'HM' },
+  { key: 'KAN-160', title: 'Shortcut to jump between columns', status: 'todo', initials: 'AN' },
+  { key: 'KAN-208', title: 'Old links still open', status: 'in-progress', worker: SECURITY, atWork: 'Step 4 of 6' },
+  {
+    key: 'KAN-145',
+    title: 'Import retries after a dropped connection',
+    status: 'in-progress',
+    worker: ['developer', 'Backend team', 'work'],
+    why: 'running',
+    note: 'Step 2 of 6',
+  },
+  {
+    key: 'KAN-161',
+    title: 'Say when a filter hides a new ticket',
+    status: 'in-progress',
+    worker: ['developer', 'Backend team', 'work'],
+  },
+  { key: 'KAN-211', title: 'Note about hidden tickets', status: 'review', worker: PM, atWork: 'Sent back twice' },
+  {
+    key: 'KAN-207',
+    title: 'A link opens the same filters',
+    status: 'review',
+    worker: REVIEWER,
+    atWork: 'Review round 1',
+  },
+  {
+    key: 'KAN-158',
+    title: 'Guide page for filters',
+    status: 'review',
+    worker: ['guest', 'Your Claude Code', 'done'],
+    why: 'review',
+  },
+  {
+    key: 'KAN-157',
+    title: 'Same speed with 400 tickets',
+    status: 'testing',
+    worker: ['qa', 'Backend team', 'work'],
+    why: 'running',
+    note: 'Step 4 of 6',
+  },
+  { key: 'KAN-159', title: 'Filter by a deleted tag says so', status: 'done' },
+  { key: 'KAN-153', title: 'Copy the link from the bar', status: 'done' },
+  { key: 'KAN-154', title: 'Short words in the address', status: 'done' },
 ];
 
+/** Whose face stands on the card, as the board lists it. */
+function workerOf([role, name, state]: Worker): HomeTicket['worker'] {
+  const outside = role === 'guest';
+  return { kind: outside ? 'outside' : 'team', role, name, color: outside ? null : colorOfTeam(name), state };
+}
+
+/** The ticket as the board lists it: waiting for its answer, or with the work going on. */
+function ticket(sample: Sample, asking: ReadonlySet<string>): HomeTicket {
+  const { key, title, status, worker, atWork, initials, why = 'changed', note = null } = sample;
+  const waits = asking.has(key);
+  const resumed = atWork !== undefined && !waits;
+  let said = { why, note };
+  if (waits) said = { why: 'waits', note: 'Waits for you' };
+  if (resumed) said = { why: 'running', note: atWork };
+  let shown = worker;
+  if (worker && (waits || resumed)) shown = [worker[0], worker[1], waits ? 'ask' : 'work'];
+  return {
+    key,
+    title,
+    status,
+    priority: 'medium',
+    parent: null,
+    ...said,
+    updatedAt: null,
+    tasksDone: 0,
+    tasksTotal: 0,
+    person: initials ? { name: initials, initials } : null,
+    worker: shown ? workerOf(shown) : null,
+    runId: worker ? `run-${key}` : null,
+    startedAt: null,
+    lastStepAt: null,
+  };
+}
+
+/** How many tickets each column of the sample has, shown or not. */
 const NAMES = {
-  todo: 'To do',
-  'in-progress': 'In progress',
-  review: 'Review',
-  testing: 'Testing',
-  done: 'Done',
+  todo: ['To do', 2],
+  'in-progress': ['In progress', 3],
+  review: ['Review', 3],
+  testing: ['Testing', 1],
+  done: ['Done', 7],
 } as const;
 
 function columnsOf(tickets: HomeTicket[]): HomeColumn[] {
   return (Object.keys(NAMES) as (keyof typeof NAMES)[]).map((status) => {
-    const own = tickets.filter((t) => t.status === status);
-    return { status, name: NAMES[status], total: own.length, tickets: own };
+    const [name, total] = NAMES[status];
+    return { status, name, total, tickets: tickets.filter((t) => t.status === status) };
   });
 }
 
-/** The same ticket once it has its answer: the work on it runs again. */
-const PM_AT_WORK = ticket('KAN-211', 'Note about hidden tickets', 'review', ['pm', 'Frontend team', 'work'], 'running');
-
-/** Home behind a call; the PM's ticket waits only while the PM asks. */
-export function behind(asks: boolean, questions: Question[] = []): HomeSnapshot {
+/** Home behind a call. A ticket waits only while one of `questions` asks about it. */
+export function behind(questions: Question[] = []): HomeSnapshot {
+  const asking = new Set(questions.flatMap((q) => q.ticketId ?? []));
   return {
     at: new Date(NOW).toISOString(),
     project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
     projects: [{ id: 'p1', name: 'KAN', prefix: 'KAN', open: 12, waits: 3 }],
     days: 7,
-    // once answered it moves below the others, so a short column keeps the cards the other states are about
-    columns: columnsOf(asks ? [PM_TICKET, ...BOARD] : [...BOARD, PM_AT_WORK]),
-    reviews: [],
+    columns: columnsOf(BOARD.map((sample) => ticket(sample, asking))),
+    reviews: [{ key: 'KAN-158', title: 'Guide page for filters', by: 'Your Claude Code', since: null }],
     questions,
     release: null,
   };
@@ -226,7 +274,7 @@ const PM_STORY = { sub: 'KAN-211 was sent back twice. It holds up the release.',
 const NEWS_WORDS = { text: 'The guide page for filters is ready to read.' };
 
 function entries(): Map<string, Entry> {
-  const snapshot = behind(true);
+  const snapshot = behind();
   const all = Object.values(PEOPLE).map((q) => {
     const entry = questionEntry(q, snapshot);
     return q.ticketId === 'KAN-211' ? { ...entry, ...PM_STORY } : entry;
