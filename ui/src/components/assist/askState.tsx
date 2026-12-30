@@ -4,7 +4,8 @@ import { useOnline } from '../../hooks/useOnline';
 import type { AssistState } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { openLog } from '../aiteam/logLink';
-import { clockText, dayText } from './roundText';
+import { LineIcon } from '../ui/LineIcon';
+import { untilText } from './roundText';
 import './boardAnswer.css';
 
 /** What keeps a question from being asked: the words of the field, and the note above it. */
@@ -28,14 +29,8 @@ export function useHeld(state: AssistState | undefined): Held | null {
   }
   // a limit that has opened since the state was read holds nothing back
   if (blocked?.why !== 'limit' || !blocked.until || Date.parse(blocked.until) <= Date.now()) return null;
-  const field = `Held back by your limit until ${opens(new Date(blocked.until))}`;
+  const field = `Held back by your limit until ${untilText(new Date(blocked.until))}`;
   return { why: 'limit', field, note: `${field}. The page Today and the log still work.` };
-}
-
-/** "08:00", or with its day when that is not today: a weekly limit opens days away. */
-function opens(at: Date): string {
-  const day = dayText(at);
-  return day === 'today' ? clockText(at) : `${day.replace(/^on /, '')} ${clockText(at)}`;
 }
 
 /** The note above the field, with the way to connect an account when that is what is missing. */
@@ -47,7 +42,8 @@ export function HeldNote({
   const { openAiTab } = useContext(AiBoardContext);
   return (
     <output className="as-held">
-      <span>{held.note}</span>
+      <LineIcon name="warning" size={13} />
+      <span className="as-held-words">{held.note}</span>
       {held.why === 'no_account' && (
         <button
           type="button"

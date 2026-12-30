@@ -83,11 +83,12 @@ export function logFilters({ since, until, ticket }: AnswerSource) {
 const MARK = '[[offer:';
 
 /** The text of an answer still being written, without the marked line that becomes its button. */
-export function withoutMarker(text: string): string {
+export function withoutMarker(written: string): string {
+  const text = written.trimEnd();
   const at = text.lastIndexOf('\n') + 1;
   const last = text.slice(at).trim().replace(/^`/, '');
   const marking = last.startsWith(MARK) || (last.length > 1 && MARK.startsWith(last));
-  return marking ? text.slice(0, at).trimEnd() : text;
+  return marking ? text.slice(0, at).trimEnd() : written;
 }
 
 /**
@@ -101,7 +102,12 @@ export function sourceLine(sources: AnswerSource[], question: string, now: Date 
   const vi = VIETNAMESE.test(question);
   const from = moment(new Date(read.since), now, vi);
   if (read.from === 'today') return vi ? `Theo lượt xem lúc ${from}.` : `From the look at ${from}.`;
-  const to = read.until ? moment(new Date(read.until), now, vi) : null;
+  const end = read.until ? new Date(read.until) : null;
+  let to = end ? moment(end, now, vi) : null;
+  // after a start on another day, a bare clock does not say which day it ends
+  if (end && to === clockText(end) && from !== clockText(new Date(read.since))) {
+    to = vi ? `${to} hôm nay` : `today ${to}`;
+  }
   if (vi) return `Từ nhật ký, ${from} đến ${to ?? 'giờ'}.`;
   return `From the log, ${from} to ${to ?? 'now'}.`;
 }

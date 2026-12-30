@@ -24,6 +24,8 @@ pub struct Source {
     pub ticket: Option<String>,
     /// The project whose log holds what was counted.
     pub project: Option<String>,
+    /// Whether the read was of more than one project: then no one log holds all of it.
+    pub several: bool,
     /// The ticket keys and change ids the read gave: a button under the answer names one of these, never one that only
     /// stood in a text.
     pub named: BTreeSet<String>,
@@ -34,7 +36,7 @@ impl Source {
     #[must_use]
     pub fn to_value(&self) -> Value {
         json!({"from": self.from, "since": self.since, "until": self.until, "counted": self.counted,
-               "ticket": self.ticket, "project_id": self.project})
+               "ticket": self.ticket, "project_id": self.project, "several": self.several})
     }
 }
 

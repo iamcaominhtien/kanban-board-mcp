@@ -55,7 +55,14 @@ pub fn take(text: &str) -> (String, Option<Wish>) {
             lines.pop();
             continue;
         }
-        let Some(inside) = marked(last) else { break };
+        let Some(inside) = marked(last) else {
+            // a marked line that was not finished is no button, and nothing to read either
+            if !last.trim().trim_start_matches('`').starts_with(START) {
+                break;
+            }
+            lines.pop();
+            continue;
+        };
         if wish.is_none() {
             wish = inside.split_once(' ').and_then(|(word, what)| {
                 let what = what.trim().to_string();
@@ -151,6 +158,11 @@ mod tests {
         let (text, wish) = take("That takes a goal.\n[[offer: new_request every week]]");
         assert_eq!(text, "That takes a goal.");
         assert_eq!(wish, None);
+    }
+
+    #[test]
+    fn a_marked_line_that_was_not_finished_is_taken_out() {
+        assert_eq!(take("Done.\n[[offer: ask_team KAN-1"), ("Done.".to_string(), None));
     }
 
     #[test]

@@ -82,6 +82,14 @@ export async function boardAskSteps(s, { ids, api, base }) {
     await line.getByText(/^From the log, .+ to now\.$/).waitFor();
     await dock().getByRole('button', { name: 'Show all 7' }).click();
     if ((await answer().getByRole('listitem').count()) !== 7) throw new Error('not all items');
+    // the keys are linked a moment later: the focus waits for the first new one
+    const onKey = () => document.activeElement?.classList.contains('is-ticket-text');
+    for (let i = 0; !(await p.evaluate(onKey)); i += 1) {
+      if (i === 50) throw new Error('the focus is not on a key of the longer list');
+      await p.waitForTimeout(100);
+    }
+    const style = await answer().locator('.is-ticket-text').first().evaluate((el) => getComputedStyle(el).textDecorationLine);
+    if (style !== 'underline') throw new Error('a key does not look like a link: ' + style);
   });
 
   await s.step('"Ask the team" under an answer asks at once, and the chat says when', async () => {
@@ -110,5 +118,14 @@ export async function boardAskSteps(s, { ids, api, base }) {
       if (i === 50) throw new Error('the entry to undo is not on the screen');
       await p.waitForTimeout(100);
     }
+    // only the list scrolled: the heading and the tabs stayed where they were
+    const moved = await card.evaluate((el) => {
+      const out = [];
+      for (let at = el.parentElement; at; at = at.parentElement) {
+        if (at.scrollTop && !/auto|scroll/.test(getComputedStyle(at).overflowY)) out.push(at.className || at.tagName);
+      }
+      return out;
+    });
+    if (moved.length) throw new Error('the page around the log moved: ' + moved.join(', '));
   });
 }

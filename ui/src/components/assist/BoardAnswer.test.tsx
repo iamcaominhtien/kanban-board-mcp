@@ -40,13 +40,15 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }));
 vi.mock('./AssistContext', () => ({ useAssist: () => ({ close: shown.close, onOpenTicket: shown.openTicket }) }));
+// whether keys are links yet: the real one asks the board first
+const linking = vi.hoisted(() => ({ late: false }));
 vi.mock('../MarkdownRenderer', () => ({
   // lists and keys as the real one writes them, without the lookups behind a key
   MarkdownRenderer: ({ children }: { children: string }) => (
     <ul>
       {children.split('\n').map((line) => (
         <li key={line}>
-          <span className="is-ticket-text" tabIndex={0}>
+          <span className={linking.late ? 'not-yet' : 'is-ticket-text'} tabIndex={0}>
             {line.replace('- ', '')}
           </span>
         </li>
@@ -83,6 +85,28 @@ describe('what the page adds to an answer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
     expect(document.activeElement?.textContent).toBe('KAN-6');
     expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('gives the focus to the first new key also when it is linked only later', async () => {
+    linking.late = true;
+    show(message([1, 2, 3, 4, 5, 6, 7].map((n) => `- KAN-${n}`).join('\n')));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
+    screen.getByText('KAN-6').className = 'is-ticket-text';
+    screen.getByText('KAN-6').closest('li')?.append(document.createElement('i'));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('KAN-6'));
+    linking.late = false;
+  });
+
+  it('does not show the marked line of an answer the person stopped', () => {
+    const stopped = { ...message('KAN-1 goes well.\n[[offer: ask_team KAN-1]]\n'), state: 'stopped' as const };
+    show(stopped);
+    expect(screen.queryByText(/offer/)).toBeNull();
+  });
+
+  it('leads to no one log when several projects were read', () => {
+    show(message('- KAN-1', { sources: [log({ several: true })] }));
+    expect(screen.getByText(/^From the log, /)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'the log' })).toBeNull();
   });
 
   it('writes the line of the log under an answer that read it', () => {
@@ -158,6 +182,21 @@ describe('"Ask the team" under an answer', () => {
       'It asked you a question and waits for your answer. The board knew this, so the team was not asked.',
     );
     expect(screen.queryByRole('button', { name: 'Ask the team' })).toBeNull();
+  });
+
+  it('gives the button back once what the board knew is over', () => {
+    shown.asked = true;
+    shown.data = { state: 'not_needed', reason: 'command' };
+    shown.line = { explains: null, checkin: null };
+    show(message('- going', { offer }));
+    expect(screen.getByRole('button', { name: 'Ask the team' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('the team was not asked');
+  });
+
+  it('gives the day of a limit that holds the team back for days', () => {
+    shown.line = { off: 'limit', limitUntil: new Date(Date.now() + 3 * 86_400_000).toISOString(), checkin: null };
+    show(message('- going', { offer }));
+    expect(screen.getByText(/^Held back by your limit until [A-Z][a-z]+day \d\d:\d\d\.$/)).toBeTruthy();
   });
 
   it('says a question did not get there, and can be pressed again', () => {

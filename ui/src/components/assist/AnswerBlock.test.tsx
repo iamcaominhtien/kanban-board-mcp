@@ -57,6 +57,16 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('leaves the focus where the person is writing something else', () => {
+    const page = chat('project');
+    const other = document.body.appendChild(document.createElement('textarea'));
+    const { rerender } = render(<AnswerBlock msg={answer({ state: 'thinking' })} chat={page} />);
+    other.focus();
+    rerender(<AnswerBlock msg={answer({ state: 'error' })} chat={page} />);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
   it('does not show the marked line of the button while the answer is written', () => {
     const msg = answer({ state: 'streaming', text: 'KAN-1 goes well.\n[[offer: ask_te' });
     render(<AnswerBlock msg={msg} chat={chat('project')} />);

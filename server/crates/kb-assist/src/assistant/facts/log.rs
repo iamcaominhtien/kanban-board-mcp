@@ -185,7 +185,9 @@ pub(super) async fn read(
     range: Range,
     now: DateTime<Local>,
 ) -> Result<Value, DbErr> {
-    let since = range.since.or_else(|| ticket.is_none().then(|| when::yesterday_evening(now)));
+    // "everything before" has no start of its own: the usual one would leave it empty
+    let usual = ticket.is_none() && range.until.is_none();
+    let since = range.since.or_else(|| usual.then(|| when::yesterday_evening(now)));
     let filters = Filters {
         target: ticket.map(|t| t.id.clone()),
         since: since.map(|since| time::iso(&since)),

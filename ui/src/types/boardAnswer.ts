@@ -13,6 +13,8 @@ export interface AnswerSource {
   ticket?: string | null;
   /** The project whose log holds what was counted. */
   projectId?: string | null;
+  /** The read was of more than one project: no one log holds all of it. */
+  several?: boolean;
 }
 
 /** The button under an answer: ask a team how a ticket goes, or take a change of Board AI back in the log. */

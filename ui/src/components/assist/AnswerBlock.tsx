@@ -116,7 +116,8 @@ export function AnswerBlock({
     if (msg.state !== 'error' || !onBoard || !waitedFor.current) return;
     // never from somebody who is writing the next message
     const at = document.activeElement;
-    if (at === document.body || (at instanceof HTMLTextAreaElement && !at.value)) retryRef.current?.focus();
+    const chatField = at instanceof HTMLTextAreaElement && at.dataset.testid === 'assist-input' && !at.value;
+    if (at === document.body || chatField) retryRef.current?.focus();
   }, [msg.state, live, onBoard]);
 
   const act = async (fn: () => Promise<unknown>) => {

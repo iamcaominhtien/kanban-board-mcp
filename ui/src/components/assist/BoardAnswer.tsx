@@ -1,5 +1,5 @@
 /** The text of an answer of Board AI and what the page adds to it: the cut list, where it comes from, the button. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { assistApi, assistKeys, useCheckinLine } from '../../api/assist';
@@ -11,15 +11,27 @@ import type { AnswerOffer, AnswerSource } from '../../types/boardAnswer';
 import { openLog } from '../aiteam/logLink';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useAssist } from './AssistContext';
-import { LIST_SHOWN, clipList, lineRead, logFilters, sourceLine } from './boardAnswerText';
+import { LIST_SHOWN, clipList, lineRead, logFilters, sourceLine, withoutMarker } from './boardAnswerText';
 import { notAsked, whyOff } from './HowItGoes';
 import { clockText } from './roundText';
 import './boardAnswer.css';
 
 const takeFocus = (el: HTMLElement | null) => el?.focus();
 
-/** "Ask the team" under an answer: what was asked, or why it could not be. */
-function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string }>) {
+/** What stands where "Ask the team" was offered. */
+interface Asking {
+  /** When the team was asked: the sentence that says so takes the place of the button. */
+  askedAt: number | string | null;
+  /** Why a press put no question to the team, as sentences. */
+  unasked: string | null;
+  /** The board knows now why the team is quiet: there is nothing to press. */
+  known: boolean;
+  /** Why the button cannot be pressed now. */
+  why: string | null;
+}
+
+/** How asking stands, by the press made here and by what the ticket says now. */
+function useAsking(offer: AnswerOffer, since: string) {
   const ticketId = offer.askTeam ?? '';
   const online = useOnline();
   const queryClient = useQueryClient();
@@ -34,11 +46,22 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
   // asked from here, or from the ticket since this answer was written
   const latest = line?.checkin;
   const asked = latest?.state === 'asked' && Date.parse(latest.askedAt) >= Date.parse(since) ? latest.askedAt : null;
-  const askedAt = ask.isSuccess && !unasked ? ask.submittedAt : asked;
-  const lost = ask.data?.reason === 'not_live';
+  const pressed = ask.isSuccess && !unasked ? (ask.data?.askedAt ?? ask.submittedAt) : null;
   // what the ticket says now counts, not what held when the answer was written
   const off = line ? whyOff(line, online) : null;
-  const why = offer.refused ?? (off && `${off}.`);
+  const state: Asking = {
+    askedAt: pressed ?? asked,
+    unasked,
+    known: !!unasked && ask.data?.reason !== 'not_live' && !!line?.explains,
+    why: offer.refused ?? (off && `${off}.`),
+  };
+  return { ...state, ask };
+}
+
+/** "Ask the team" under an answer: what was asked, or why it could not be. */
+function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string }>) {
+  const { askedAt, unasked, known, why, ask } = useAsking(offer, since);
+  const plan = useId();
   const refusal = isAxiosError(ask.error) && ask.error.response?.status === 409 ? extractError(ask.error) : null;
 
   if (askedAt) {
@@ -48,7 +71,7 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
       </output>
     );
   }
-  if (unasked && !lost) {
+  if (known) {
     return (
       <output className="as-asked" tabIndex={-1} ref={takeFocus}>
         {unasked}
@@ -69,19 +92,24 @@ function AskTeam({ offer, since }: Readonly<{ offer: AnswerOffer; since: string 
             Ask the team
           </button>
         ) : (
-          <button
-            type="button"
-            className="ai-btn"
-            ref={ask.isError ? takeFocus : undefined}
-            aria-disabled={ask.isPending}
-            onClick={() => {
-              if (!ask.isPending) ask.mutate();
-            }}
-          >
-            {ask.isError ? 'Try again' : 'Ask the team'}
-          </button>
+          <>
+            <button
+              type="button"
+              className="ai-btn"
+              ref={ask.isError ? takeFocus : undefined}
+              aria-disabled={ask.isPending}
+              aria-describedby={plan}
+              onClick={() => {
+                if (!ask.isPending) ask.mutate();
+              }}
+            >
+              {ask.isError ? 'Try again' : 'Ask the team'}
+            </button>
+            <span className="as-plan" id={plan}>
+              {offer.askTeam} · Uses your Claude plan
+            </span>
+          </>
         )}
-        {!why && <span className="as-plan">{ticketId} · Uses your Claude plan</span>}
       </div>
       {why && <p className="as-from">{why}</p>}
     </>
@@ -102,21 +130,36 @@ export function BoardAnswer({
   const ctx = useAssist();
   const [open, setOpen] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
-  const clipped = useMemo(() => clipList(msg.text), [msg.text]);
+  // a turn the person stopped keeps its words as they came, the marked line too
+  const said = msg.state === 'stopped' ? withoutMarker(msg.text) : msg.text;
+  const clipped = useMemo(() => clipList(said), [said]);
   const sources = msg.context.sources ?? [];
   const offer = msg.context.offer;
   // an answer with a button says what to do next; the line is for one that only reports
   const line = offer ? null : sourceLine(sources, question);
   // "the log" in the line leads to the entries it speaks of
-  const linked = line?.match(/^(From |Từ )(the log|nhật ký)(, .*)$/);
+  const linked = line && !sources.some((s) => s.several) ? /^(From |Từ )(the log|nhật ký)(, .*)$/.exec(line) : null;
   const counted = sources.find((s) => s.counted);
 
   // the focus goes to the first key that came in with the rest of the list
   useEffect(() => {
-    if (!open) return;
-    const lists = [...(textRef.current?.querySelectorAll('ul, ol') ?? [])];
-    const first = lists.find((list) => list.children.length > LIST_SHOWN)?.children[LIST_SHOWN];
-    (first?.querySelector<HTMLElement>('.is-ticket-text') ?? textRef.current)?.focus();
+    const box = textRef.current;
+    if (!open || !box) return undefined;
+    const go = () => {
+      const lists = [...box.querySelectorAll('ul, ol')];
+      const first = lists.find((list) => list.children.length > LIST_SHOWN)?.children[LIST_SHOWN];
+      const key = first?.querySelector<HTMLElement>('.is-ticket-text');
+      key?.focus();
+      return !!key;
+    };
+    if (go()) return undefined;
+    // a key is a link only once the board has said it is a ticket: the text waits with the focus until then
+    box.focus();
+    const linked = new MutationObserver(() => {
+      if (document.activeElement !== box || go()) linked.disconnect();
+    });
+    linked.observe(box, { childList: true, subtree: true });
+    return () => linked.disconnect();
   }, [open]);
 
   // where the chat leaves no room for the ticket beside it, it makes way; the chat is there again when it is opened
@@ -137,7 +180,7 @@ export function BoardAnswer({
       {/* a passage selected here can be replied to (quoteReplies.tsx) */}
       <div key={open ? 'all' : 'cut'} className="as-quotable" ref={textRef} tabIndex={-1}>
         <MarkdownRenderer untrusted docs={{ projectId: chat.projectId, onOpenTicket: openTicket, ticketsAsText: true }}>
-          {clipped && !open ? clipped.text : msg.text}
+          {clipped && !open ? clipped.text : said}
         </MarkdownRenderer>
       </div>
       {clipped && !open && (

@@ -13,7 +13,9 @@
 }
 .as-board .is-ticket-text {
   color: #2e6f40;
+  font-size: 13px;
   font-weight: 600;
+  text-decoration: underline;
   transition: color 180ms ease-out;
 }
 .as-board .is-ticket-text:hover {
@@ -35,6 +37,7 @@
   font: inherit;
   font-size: 14px;
   font-weight: 600;
+  text-decoration: underline;
   cursor: pointer;
 }
 .as-say-link:hover {
@@ -50,7 +53,6 @@
 .as-say-link.as-in-line {
   display: inline;
   font-size: inherit;
-  text-decoration: underline;
 }
 .as-from {
   margin: 0;
@@ -138,7 +140,12 @@
   overflow: hidden;
   animation: as-unfold 240ms ease-out;
 }
+.as-held-words {
+  flex: 1;
+  min-width: 0;
+}
 .as-held-link {
+  margin-left: auto;
   padding: 0;
   border: 0;
   background: transparent;

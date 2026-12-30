@@ -207,13 +207,14 @@ fn source(query: Query<'_>, ids: &[&str], answers: &[Value]) -> Source {
         counted: counted.is_some(),
         ticket: query.ticket.map(|key| key.trim().to_uppercase()).filter(|key| !key.is_empty()),
         project: counted.map(|(id, _)| (*id).to_string()),
+        several: answers.len() > 1,
         named: keys,
     }
 }
 
 /// The most characters of one answer: about 20,000 tokens, which an MCP client still takes from one call. 200 short
 /// entries of the log come to about 55,000.
-const ANSWER_MAX: usize = 70_000;
+const ANSWER_MAX: usize = 65_000;
 
 /// The size and the path of the longest list under a key, `projects` apart: every project stays in the answer.
 fn longest(value: &Value, path: &str) -> Option<(usize, String)> {
@@ -254,11 +255,27 @@ fn fit(answer: &mut Value) {
     }
 }
 
+/// Refuses a question that would be answered as if a part of it had not been asked.
+fn refuse(query: Query<'_>) -> Result<(), Error> {
+    let one_ticket = query.ticket.is_some_and(|key| !key.trim().is_empty());
+    if one_ticket && matches!(query.action, Action::Today | Action::Rounds) {
+        let word = query.action.word();
+        return Err(Error::Refused(format!(
+            "{word} is about the whole board: ticket_id is for log, actions and checkins."
+        )));
+    }
+    if query.since.zip(query.until).is_some_and(|(since, until)| since >= until) {
+        return Err(Error::Refused("since must be before until.".to_string()));
+    }
+    Ok(())
+}
+
 /// Answers one call of the tool for the chat of `project_id`, asked by `by`, and notes where the answer of the turn
 /// `run_id` comes from.
 ///
 /// # Errors
-/// [`Error::Refused`] for a ticket that is not on the board; a database error.
+/// [`Error::Refused`] for a ticket that is not on the board, a ticket given to `today` or `rounds`, or a range that
+/// ends before it starts; a database error.
 pub async fn answer(
     session: &Session,
     project_id: &str,
@@ -267,6 +284,7 @@ pub async fn answer(
     query: Query<'_>,
 ) -> Result<Value, Error> {
     let now = time::local_now();
+    refuse(query)?;
     let projects = projects(session, project_id, by, query.all_projects).await?;
     let ticket = match query.ticket.filter(|t| !t.trim().is_empty()) {
         Some(key) => Some(ticket_of(session, &projects, key).await?),

@@ -11,7 +11,7 @@ import { useOnline } from '../../hooks/useOnline';
 import type { Checkin, CheckinLine } from '../../types/assist';
 import { AiAvatar } from '../ai/aiUi';
 import { LineIcon } from '../ui/LineIcon';
-import { clockText } from './roundText';
+import { clockText, untilText } from './roundText';
 import { teamName } from './suggestionText';
 import './howItGoes.css';
 
@@ -128,7 +128,9 @@ export function whyOff(line: CheckinLine, online: boolean): string | null {
     case 'waits':
       return 'The team already waits for your answer';
     case 'limit':
-      return line.limitUntil ? `Held back by your limit until ${clock(line.limitUntil)}` : 'Held back by your limit';
+      return line.limitUntil
+        ? `Held back by your limit until ${untilText(new Date(line.limitUntil))}`
+        : 'Held back by your limit';
     default:
       return null;
   }

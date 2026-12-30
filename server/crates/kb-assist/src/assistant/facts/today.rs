@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 use super::rows::{change, cut};
 use super::{log, when};
+
+use crate::assistant::round::rules::BOARD_AI;
 use crate::assistant::round::{self, rules};
 use crate::assistant::tidy::board::Board;
 use crate::assistant::tidy::state;
@@ -63,12 +65,24 @@ fn behind(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> BTreeSet<Stri
     found
 }
 
+/// The tickets that stand in a circle: each waits, through others, for itself.
+fn in_circles(waiting: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
+    waiting.keys().filter(|id| behind(id, waiting).contains(*id)).cloned().collect()
+}
+
 /// The way down from `start`, one blocker at a time, until a ticket that waits for nothing or one that was passed.
-fn way_down(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+/// From a ticket that stands in a circle it goes round that circle, whatever else it waits for.
+fn way_down(start: &str, waiting: &BTreeMap<String, Vec<String>>, circles: &BTreeSet<String>) -> Vec<String> {
     let mut chain = vec![start.to_string()];
     let mut seen: HashSet<&str> = HashSet::from([start]);
     let mut at = start;
-    while let Some(first) = waiting.get(at).and_then(|blockers| blockers.first()) {
+    let round = circles.contains(start);
+    let next = |at: &str| {
+        let blockers = waiting.get(at)?;
+        let back = blockers.iter().find(|one| round && behind(one, waiting).contains(start));
+        back.or_else(|| blockers.first())
+    };
+    while let Some(first) = next(at) {
         chain.push(first.clone());
         if !seen.insert(first.as_str()) {
             break;
@@ -81,6 +95,7 @@ fn way_down(start: &str, waiting: &BTreeMap<String, Vec<String>>) -> Vec<String>
 /// What is stuck: from each ticket nothing waits for, down to the one that can be done now; and each circle once.
 fn stuck(tickets: &[ticket::Model], names: &HashMap<String, String>) -> Vec<Value> {
     let waiting = waiting(tickets);
+    let circles = in_circles(&waiting);
     let waited: HashSet<&String> = waiting.values().flatten().collect();
     let by_id: HashMap<&str, &ticket::Model> = tickets.iter().map(|t| (t.id.as_str(), t)).collect();
     let step = |id: &str| {
@@ -103,15 +118,19 @@ fn stuck(tickets: &[ticket::Model], names: &HashMap<String, String>) -> Vec<Valu
         if told.contains(start) {
             continue;
         }
-        let chain = way_down(start, &waiting);
+        let chain = way_down(start, &waiting, &circles);
         let all = behind(start, &waiting);
         told.extend(chain.iter().cloned());
-        let circle = all.contains(start);
+        let circle = circles.contains(start);
+        if circle {
+            // the whole circle is told once
+            told.extend(all.iter().filter(|id| behind(id, &waiting).contains(start)).cloned());
+        }
         // what can be done now: everything down there that waits for nothing
         let start_with: Vec<&String> = all.iter().filter(|id| !waiting.contains_key(*id)).collect();
         out.push(json!({
             "circle": circle,
-            "leads_into_circle": !circle && all.iter().any(|id| behind(id, &waiting).contains(id)),
+            "leads_into_circle": !circle && all.iter().any(|id| circles.contains(id)),
             "start_with": start_with,
             "chain": chain.iter().map(|id| step(id)).collect::<Vec<_>>(),
         }));
@@ -218,8 +237,10 @@ async fn run_line(
     names: &HashMap<String, String>,
     now: DateTime<Local>,
 ) -> Result<Value, DbErr> {
+    // the question Board AI put to the team is not what the team did last
     let step = ai_run_step::Entity::find()
         .filter(ai_run_step::Column::RunId.eq(run.id.as_str()))
+        .filter(ai_run_step::Column::Title.not_like(format!("From {BOARD_AI}:%")))
         .order_by_desc(ai_run_step::Column::Seq)
         .one(session)
         .await?;
@@ -314,7 +335,7 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{behind, way_down};
+    use super::{behind, in_circles, way_down};
 
     fn waits(pairs: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
         let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -327,7 +348,7 @@ mod tests {
     #[test]
     fn a_chain_ends_at_the_ticket_that_can_start() {
         let waiting = waits(&[("A-3", "A-2"), ("A-2", "A-1")]);
-        assert_eq!(way_down("A-3", &waiting), ["A-3", "A-2", "A-1"]);
+        assert_eq!(way_down("A-3", &waiting, &in_circles(&waiting)), ["A-3", "A-2", "A-1"]);
         assert!(!behind("A-3", &waiting).contains("A-3"));
     }
 
@@ -341,7 +362,7 @@ mod tests {
     #[test]
     fn a_circle_ends_where_it_began() {
         let waiting = waits(&[("A-1", "A-2"), ("A-2", "A-1")]);
-        assert_eq!(way_down("A-1", &waiting), ["A-1", "A-2", "A-1"]);
+        assert_eq!(way_down("A-1", &waiting, &in_circles(&waiting)), ["A-1", "A-2", "A-1"]);
         assert!(behind("A-1", &waiting).contains("A-1"));
     }
 
@@ -350,5 +371,11 @@ mod tests {
         let waiting = waits(&[("A-3", "A-1"), ("A-1", "A-2"), ("A-2", "A-1")]);
         assert!(!behind("A-3", &waiting).contains("A-3"));
         assert!(behind("A-3", &waiting).contains("A-1"));
+    }
+
+    #[test]
+    fn a_circle_through_a_second_blocker_is_the_way_that_is_told() {
+        let waiting = waits(&[("A-1", "A-2"), ("A-1", "A-3"), ("A-3", "A-1")]);
+        assert_eq!(way_down("A-1", &waiting, &in_circles(&waiting)), ["A-1", "A-3", "A-1"]);
     }
 }

@@ -73,6 +73,11 @@ describe('the marked line while an answer is written', () => {
     }
   });
 
+  it('is left out when a new line has already come after it', () => {
+    expect(withoutMarker('Done.\n[[offer: undo a1]]\n\n')).toBe('Done.');
+    expect(withoutMarker('Still writing\n')).toBe('Still writing\n');
+  });
+
   it('keeps a text that only has a bracket', () => {
     expect(withoutMarker('See [1]\n[')).toBe('See [1]\n[');
     expect(withoutMarker('[[offer: x]] is the marker.\nMore.')).toBe('[[offer: x]] is the marker.\nMore.');
@@ -83,5 +88,12 @@ describe('the filters of a read', () => {
   it('leaves out what the read did not have', () => {
     const source = read('log', at(9, 18), { ticket: null });
     expect(logFilters(source)).toEqual({ since: at(9, 18), until: undefined, ticket: undefined });
+  });
+});
+
+describe('the end of the line of a log read', () => {
+  it('says it ends today when it started on another day', () => {
+    const source = read('log', at(7, 19), { until: at(10, 7) });
+    expect(sourceLine([source], 'What happened?', NOW)).toBe('From the log, 7 March 19:00 to today 07:00.');
   });
 });

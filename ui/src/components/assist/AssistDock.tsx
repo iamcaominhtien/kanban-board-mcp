@@ -215,7 +215,8 @@ function Welcome({
           </div>
         </div>
       )}
-      {!emptyBoard && !held && <Starters scope={scope} docTitle={docTitle} onAsk={onAsk} />}
+      {/* the board's two questions stand on an empty project too, under its first-run card */}
+      {(onBoard || !emptyBoard) && !held && <Starters scope={scope} docTitle={docTitle} onAsk={onAsk} />}
     </div>
   );
 }

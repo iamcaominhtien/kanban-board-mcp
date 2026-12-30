@@ -214,3 +214,24 @@ async fn what_the_teams_said_ends_where_the_question_does() {
     let told = ask(&pid, "user", Query { until, ..query(Action::Checkins) }).await;
     assert_eq!(told["total"], 1, "{told}");
 }
+
+#[tokio::test]
+async fn a_question_is_not_answered_as_if_a_part_of_it_was_not_asked() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let old = json!({"id": "aud_old", "seq": 6001, "project_id": pid, "member_name": "Backend", "action": "run_finished",
+                     "result": "ok", "detail": "{}", "created_at": "2001-01-05T09:00:00+00:00", "prev_hash": "",
+                     "hash": ""});
+    common::insert_rows("ai_audit", &[old]).await;
+    let until = facts::moment_given("2001-02-01");
+    // everything before a day, not only since yesterday evening
+    let before = ask(&pid, "user", Query { until, ..query(Action::Log) }).await;
+    assert_eq!(before["total"], 1, "{before}");
+    let since = facts::moment_given("2001-03-01");
+    let turned = ask(&pid, "user", Query { since, until, ..query(Action::Log) }).await;
+    assert!(turned["refused"].as_str().is_some_and(|why| why.contains("since must be before until")), "{turned}");
+    for action in [Action::Today, Action::Rounds] {
+        let one = ask(&pid, "user", Query { ticket: Some("A-1"), ..query(action) }).await;
+        assert!(one["refused"].as_str().is_some_and(|why| why.contains("whole board")), "{one}");
+    }
+}
