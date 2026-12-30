@@ -2,8 +2,17 @@
 import { short } from './format';
 import { STARS_DONE } from './moreArt';
 import { Drawn } from '../paint/drawings';
+import type { Drawings } from '../paint/drawings/types';
 import type { WidgetProps } from './types';
 import { Art, Empty, Frame } from './Widget';
+
+/** The two small marks of a painting that stand where The Starry Night has its stars. */
+const marks = (d: Drawings) => (
+  <>
+    {d.small(84, 38, 15)}
+    {d.small(114, 74, 14)}
+  </>
+);
 
 /** How many tickets went to Done today. */
 export function DoneToday(props: WidgetProps) {
@@ -27,15 +36,7 @@ export function DoneToday(props: WidgetProps) {
         <>
           {!long && (
             <Art size="1x1">
-              <Drawn
-                own={STARS_DONE}
-                paint={(d) => (
-                  <>
-                    {d.small(84, 38, 15)}
-                    {d.small(114, 74, 14)}
-                  </>
-                )}
-              />
+              <Drawn own={STARS_DONE} paint={marks} />
             </Art>
           )}
           <span className={long ? 'wg-n n-42' : 'wg-n'}>{short(done)}</span>
