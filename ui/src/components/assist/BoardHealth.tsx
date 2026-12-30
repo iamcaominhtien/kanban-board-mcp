@@ -4,7 +4,7 @@ import { createBatcher } from '../../hooks/invalidationBatcher';
 import { topicsOf } from '../../hooks/invalidationTopics';
 import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
-import type { BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
+import type { BoardAction, BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { buildLogLink } from '../aiteam/logAddress';
 import { AskBar, BoardSettings, ChoseOff, DayLines, FirstLook, TeamsSay } from './BoardDesk';
@@ -12,7 +12,6 @@ import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
 import { AskOnce, kept, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
-import type { BoardAction } from '../../types/assist';
 import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
 import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
@@ -837,7 +836,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             onAsk={(text) => {
               onClose();
               // from the desk a new chat opens, about this project
-              void ctx?.ask({ scope: 'project', text, fresh: true });
+              ctx?.ask({ scope: 'project', text, fresh: true });
             }}
           />
         )}
