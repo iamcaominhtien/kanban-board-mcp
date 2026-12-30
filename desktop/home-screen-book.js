@@ -53,6 +53,8 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
   /** What was said of a screen without a name, until it is unplugged. */
   const session = new Map();
   let connected = [];
+  /** The entries as they were before the last copy, while nothing else was changed since. */
+  let beforeCopy = null;
 
   const home = () => read().home ?? {};
   const entries = () => screens.readScreens(home().screens);
@@ -137,20 +139,37 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     if (!before || !after || typeof after !== 'object') return false;
     const part = {};
     const change = setupChange(before, after);
-    if (Object.keys(change).length > 0) part.screens = screens.update(entries(), key, change);
+    if (Object.keys(change).length > 0) {
+      beforeCopy = null;
+      part.screens = screens.update(entries(), key, change);
+    }
     const one = { ...shared(), ...readShared(after) };
     if (!same(one, shared())) part.shared = one;
     return Object.keys(part).length === 0 || store(part);
   }
 
-  /** One row of one screen, a copy, a swap or "Forget this screen", from the part Screens of Settings. */
+  /** A row of a screen; a project chosen there is shown at once, not only at the next start. */
+  function changed(list, key, change) {
+    const shown = isProjectId(change?.project) ? { last: change.project } : {};
+    return store({ screens: screens.update(list, key, { ...change, ...shown }) });
+  }
+
+  /** Takes back the last copy; a screen that was plugged in since keeps its entry. */
+  function undo(before) {
+    if (!before) return false;
+    return store({ screens: entries().map((entry) => before.find((e) => e.key === entry.key) ?? entry) });
+  }
+
+  /** One row of one screen, a copy and its undo, a swap or "Forget this screen", from the part Screens of Settings. */
   function act(action) {
     const list = entries();
-    const { key, from, change, values } = action;
-    if (action.do === 'change') return store({ screens: screens.update(list, key, change) });
+    const { key, from, change } = action;
+    const before = beforeCopy;
+    beforeCopy = action.do === 'copy' ? list : null;
+    if (action.do === 'change') return changed(list, key, change);
     if (action.do === 'copy') return store({ screens: screens.copy(list, key, from) });
+    if (action.do === 'undo') return undo(before);
     if (action.do === 'swap') return store({ screens: screens.swap(list, key, from) });
-    if (action.do === 'restore') return store({ screens: screens.readScreens(values) });
     if (action.do === 'forget') {
       if (connected.some((c) => c.key === key)) return false;
       return store({ screens: screens.forget(list, key) });
@@ -182,6 +201,12 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
     if (entry && !entry.hello_shown) store({ screens: screens.update(entries(), key, { hello_shown: true }) });
   }
 
+  /** How high the system's bar at the bottom of a screen is, so that nothing of the page hides behind it. */
+  function insetOf(display) {
+    const { bounds, workArea } = display ?? {};
+    return workArea ? Math.max(0, bounds.y + bounds.height - workArea.y - workArea.height) : 0;
+  }
+
   /** What the part "Screens" of Settings draws, and what a page needs to know of its own screen. */
   function view(key) {
     const list = entries();
@@ -198,6 +223,7 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
           connected: Boolean(conn),
           main: entry.key === primary,
           ask: conn?.ask ?? null,
+          inset: insetOf(conn?.display),
           rect: bounds ?? {
             x: entry.match.x,
             y: entry.match.y,

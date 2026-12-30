@@ -6,7 +6,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Place } from '../layout';
 import { carried, narrowed } from '../places';
-import { loadSettings, SETTINGS_KEY, type HomeSettings, type Layout, type RatioKey } from '../settings';
+import {
+  loadSettings,
+  settingsStorage,
+  SETTINGS_KEY,
+  type HomeSettings,
+  type Layout,
+  type RatioKey,
+} from '../settings';
 import { tidy, type Grid } from './grid';
 
 const storedIn = (settings: HomeSettings, layout: Layout, ratio: RatioKey): Place[] | undefined =>
@@ -26,7 +33,7 @@ type Pending = Partial<Record<ListKey, Place[]>>;
 
 const readable = (): boolean => {
   try {
-    window.localStorage.getItem(SETTINGS_KEY);
+    settingsStorage().getItem(SETTINGS_KEY);
     return true;
   } catch {
     return false;

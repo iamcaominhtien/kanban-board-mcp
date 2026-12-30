@@ -24,7 +24,9 @@ import { LayoutsMenu } from './layouts/LayoutsMenu';
 import { Preview } from './layouts/Preview';
 import { otherThan, suggestionOf } from './layouts/suggest';
 import { useLayouts, useShared } from './layouts/useLayouts';
-import { SettingsPanel } from './settings/SettingsPanel';
+import { NewScreen, SetupBack } from './settings/screens/NewScreen';
+import { lineView, useAsking, useAskedSettings, useChoices, useScreenHome } from './settings/screens/useScreenHome';
+import { SettingsPanel, type SettingsPanelProps } from './settings/SettingsPanel';
 import { HEADER_TAKEN, WidgetsButton } from './arrange/WidgetsButton';
 import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
@@ -453,6 +455,8 @@ interface MenuProps {
   now: number;
   settings: HomeSettings;
   read: ReturnType<typeof useLayoutRead>;
+  /** A layout was chosen here: with several screens it is this screen's. */
+  onLayout: ReturnType<typeof useChoices>['layout'];
 }
 
 /** A proposal and "Put back" hold for the layout, the screen and the moment they were made at. */
@@ -465,7 +469,7 @@ function useDropped(layouts: ReturnType<typeof useLayouts>, mode: Mode, ratio: B
 }
 
 /** The Layouts menu with what it takes from Home. */
-function Menu({ box, layouts, arranging, data, places, now, settings, read }: MenuProps) {
+function Menu({ box, layouts, arranging, data, places, now, settings, read, onLayout }: MenuProps) {
   const shared = useShared(true);
   const suggested = settings.suggest !== false;
   return (
@@ -479,7 +483,10 @@ function Menu({ box, layouts, arranging, data, places, now, settings, read }: Me
       unreadable={read.layout === 'failed'}
       onRead={read.read}
       askAi={settings.askAi !== false}
-      onChoose={layouts.choose}
+      onChoose={(next) => {
+        layouts.choose(next);
+        onLayout(next);
+      }}
       onProposal={layouts.propose}
       onArrange={() => {
         layouts.close(null);
@@ -575,6 +582,16 @@ function putBackOf({ kept, clear }: ReturnType<typeof useLayouts>) {
   };
 }
 
+/** The panel behind the gear, while it is open. */
+function Settings({ open, ...panel }: SettingsPanelProps & { open: boolean }) {
+  return open ? <SettingsPanel {...panel} /> : null;
+}
+
+/** "Home settings" opens the panel; it never closes one that is open. */
+function useOpenOnAsk({ open, show }: ReturnType<typeof useLayouts>) {
+  useAskedSettings(() => open !== 'settings' && show('settings'));
+}
+
 /**
  * The Home screen.
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
@@ -592,13 +609,20 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const away = useAway();
   const { project: chosen, days } = settings;
   const desk = useDeskHome(desktop);
-  // a screen with only the painting shows nothing of the board
-  const wanted = status === 'ready' && !desk.painting;
+  const { screens, fresh, elsewhere, restored, several } = useScreenHome();
+  // a screen with only the painting shows nothing of the board; Settings on a new one needs the projects
+  const [setting, setSetting] = useState(false);
+  const wanted = status === 'ready' && !desk.painting && (!fresh || setting);
   const reading = useSnapshot({ project: chosen, days, since: away?.since }, wanted, gone, desk.pace);
   const { data, state } = reading;
   const windowBox = useBox();
   const layouts = useLayouts(settings);
   const { current } = layouts;
+  const open = layouts.open === 'settings';
+  useEffect(() => setSetting(open), [open]);
+  useOpenOnAsk(layouts);
+  const choices = useChoices(settings, change, several);
+  useAsking(data);
   const defaults = placesOf(current, windowBox.ratio, designCols(windowBox.ratio));
   const stored = settings.own?.[current]?.[ratioKey(windowBox.ratio)];
   const box = boxFor(windowBox, current, layouts.proposal?.places ?? stored ?? defaults);
@@ -633,6 +657,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
     snapshot: sample ? null : data,
     offline: off,
     away: desk.away,
+    elsewhere,
     // nothing comes over what stands open either
     dragging: hands.carried !== null || mode !== 'closed' || layouts.open !== null,
     open: (projectId, ticket) => ask({ command: 'open-ticket', project: projectId, ticket }),
@@ -652,10 +677,35 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const hidden = board ? facts.hidden : [];
   const empty = board && nothing;
 
-  if (desk.painting) {
+  const panel = (
+    <Settings
+      open={open}
+      settings={settings}
+      change={change}
+      projects={data?.projects ?? []}
+      loading={layout.layout === 'loading'}
+      unreadable={layout.layout === 'failed'}
+      onRead={layout.read}
+      onDone={() => layouts.close('gear')}
+      screens={screens}
+    />
+  );
+
+  if (desk.painting || (fresh && screens.view)) {
     return (
       <main className={deskClass} style={deskStyle(box)}>
         <Painting box={box} />
+        {!desk.painting && fresh && screens.view && (
+          <NewScreen
+            view={screens.view}
+            screen={fresh}
+            inset={fresh.inset / box.zoom}
+            settings={open}
+            onSetUp={() => layouts.show('settings')}
+            onAnswer={screens.answer}
+          />
+        )}
+        {!desk.painting && panel}
       </main>
     );
   }
@@ -668,7 +718,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
           <DesktopLine
             left={box.left}
             middle={desk.underIcons}
-            view={desk.view}
+            view={lineView(desk.view, screens.view)}
             lost={desk.link !== undefined || state === 'offline'}
             offline={desk.link === 'offline'}
             onRetry={reading.retry}
@@ -697,7 +747,7 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
                 off,
                 hidden,
                 onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
-                onProject: (id) => change({ project: id }),
+                onProject: choices.project,
                 onDays: (days) => change({ days }),
               }}
               lines={{
@@ -805,20 +855,12 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
             now={now}
             settings={settings}
             read={layout}
+            onLayout={choices.layout}
           />
         )}
         <Proposed box={box} layouts={layouts} arranging={arranging} />
-        {layouts.open === 'settings' && (
-          <SettingsPanel
-            settings={settings}
-            change={change}
-            projects={data?.projects ?? []}
-            loading={layout.layout === 'loading'}
-            unreadable={layout.layout === 'failed'}
-            onRead={layout.read}
-            onDone={() => layouts.close('gear')}
-          />
-        )}
+        {panel}
+        {restored && <SetupBack />}
       </main>
     </CastContext.Provider>
   );

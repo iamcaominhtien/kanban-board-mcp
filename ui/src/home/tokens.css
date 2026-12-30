@@ -1,5 +1,10 @@
 /* The names of the design that Home uses, copied from design/detail/tokens.css. Scoped to Home: the app has its own. */
 .desk {
+  --size-160: 160px;
+  --radius-28: 28px;
+  --text-44: 44px;
+  --text-96: 96px;
+  --layer-gallery: 12;
   --size-30: 30px;
   --size-50: 50px;
   --size-133: 133px;

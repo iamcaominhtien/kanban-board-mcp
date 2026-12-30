@@ -4,21 +4,17 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import '../layouts/layouts.css';
-import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings, type Movement } from '../settings';
+import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings } from '../settings';
+import { severalScreens, type Screens, type ScreensView } from '../desktop/screens';
 import { KINDS } from '../layouts/layouts';
-import type { HomeProject, Period } from '../types';
+import type { HomeProject } from '../types';
 import { useLeave } from '../useLeave';
 import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
 import { Choice, Row, Switch, type Option } from './controls';
 import { ComputerRows } from './ComputerRows';
-
-const MOVEMENT_WORDS: Record<Movement, string> = { full: 'Full', calm: 'Calm', still: 'Still' };
-
-const dayWords = (days: Period): string => {
-  if (days === 'all') return 'All time';
-  return days === 1 ? 'Today' : `${days} days`;
-};
+import { ScreensPart } from './screens/ScreensPart';
+import { dayWords, MOVEMENT_WORDS } from './words';
 
 /** "The last one shown" in the list of projects. */
 const LAST = '';
@@ -34,6 +30,8 @@ export interface SettingsPanelProps {
   unreadable: boolean;
   onRead: () => void;
   onDone: () => void;
+  /** Home on the desktop, each screen with its own setup: left out in a browser and in a normal window. */
+  screens?: Screens;
 }
 
 const NOT_SAVED = "Couldn't save. The setting is as it was.";
@@ -61,6 +59,103 @@ function keepInside(e: KeyboardEvent, panel: HTMLElement | null) {
   e.preventDefault();
   (e.shiftKey ? last : first)?.focus();
 }
+
+type Save = (part: Partial<HomeSettings>) => void;
+type RowsProps = Pick<SettingsPanelProps, 'settings' | 'projects'> & { save: Save };
+
+/** What is one for every screen. */
+function EveryScreen({ settings, save }: Omit<RowsProps, 'projects'>) {
+  return (
+    <>
+      <Row name="Suggest a layout" help="A line in the Layouts menu. Uses no tokens.">
+        <Switch name="Suggest a layout" on={settings.suggest !== false} onTurn={(suggest) => save({ suggest })} />
+      </Row>
+      <Row name="Ask AI for a layout" help="Only when you send a wish. Uses your Claude plan.">
+        <Switch name="Ask AI for a layout" on={settings.askAi !== false} onTurn={(askAi) => save({ askAi })} />
+      </Row>
+    </>
+  );
+}
+
+function Backlog({ settings, save }: Omit<RowsProps, 'projects'>) {
+  return (
+    <Row name="Backlog column" help="On screens of 12 squares or more.">
+      <Switch name="Backlog column" on={settings.backlog !== false} onTurn={(backlog) => save({ backlog })} />
+    </Row>
+  );
+}
+
+/** The rows of the one screen there is. */
+function OneScreen({ settings, save, projects }: RowsProps) {
+  const starts: Option<string>[] = [
+    { value: LAST, words: 'The last one shown' },
+    ...projects.map((p) => ({ value: p.id, words: p.name })),
+  ];
+  return (
+    <>
+      <h3 className="panel-h">Look</h3>
+      <Row name="Movement" help="Always still on battery.">
+        <Choice
+          name="Movement"
+          value={settings.movement}
+          options={MOVEMENTS.map((value) => ({ value, words: MOVEMENT_WORDS[value] }))}
+          onChoose={(movement) => save({ movement })}
+        />
+      </Row>
+      <h3 className="panel-h">Active board</h3>
+      <Row name="Project at start" help="Separate from the project open in the app.">
+        <Choice
+          name="Project at start"
+          value={settings.startProject ?? LAST}
+          options={starts}
+          onChoose={(id) => save({ startProject: id || undefined, ...(id && { project: id }) })}
+        />
+      </Row>
+      <Row name="Show changes from" help="Work in progress and what waits for you always show.">
+        <Choice
+          name="Show changes from"
+          value={settings.days}
+          options={PERIODS.map((value) => ({ value, words: dayWords(value) }))}
+          words={dayWords(settings.days)}
+          onChoose={(days) => save({ days })}
+        />
+      </Row>
+      <Backlog settings={settings} save={save} />
+      <h3 className="panel-h">Layouts</h3>
+      <Row name="Start with" help="Each layout keeps its own changes.">
+        <Choice
+          name="Start with"
+          value={settings.start ?? 'board-shelf'}
+          options={LAYOUTS.map((value) => ({ value, words: KINDS[value].name }))}
+          onChoose={(start) => save({ start })}
+        />
+      </Row>
+      <EveryScreen settings={settings} save={save} />
+    </>
+  );
+}
+
+/** The screens first, then what is one for all of them. */
+function ManyScreens({
+  screens,
+  settings,
+  save,
+  projects,
+  onFail,
+}: RowsProps & { screens: Screens & { view: ScreensView }; onFail: () => void }) {
+  return (
+    <>
+      <ScreensPart screens={screens} projects={projects} onFail={onFail} />
+      <h3 className="panel-h">Every screen</h3>
+      <Backlog settings={settings} save={save} />
+      <EveryScreen settings={settings} save={save} />
+    </>
+  );
+}
+
+/** The screens, when there is more than one with its own setup. */
+const withView = (screens: Screens | undefined) =>
+  screens?.view && severalScreens(screens.view) ? { ...screens, view: screens.view } : null;
 
 /** The panel behind the gear. */
 export function SettingsPanel(props: SettingsPanelProps) {
@@ -93,11 +188,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   };
   // a modal panel owns the keys also after a click that left nothing focused
   useHeard(root, 'keydown', onKey, true);
-
-  const starts: Option<string>[] = [
-    { value: LAST, words: 'The last one shown' },
-    ...projects.map((p) => ({ value: p.id, words: p.name })),
-  ];
+  const several = withView(props.screens);
+  const failed = () => setNote({ text: NOT_SAVED, bad: true });
 
   return (
     <>
@@ -133,52 +225,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
         )}
         {!props.loading && !unreadable && (
           <div className="settings-body">
-            <h3 className="panel-h">Look</h3>
-            <Row name="Movement" help="Always still on battery.">
-              <Choice
-                name="Movement"
-                value={settings.movement}
-                options={MOVEMENTS.map((value) => ({ value, words: MOVEMENT_WORDS[value] }))}
-                onChoose={(movement) => save({ movement })}
-              />
-            </Row>
-            <h3 className="panel-h">Active board</h3>
-            <Row name="Project at start" help="Separate from the project open in the app.">
-              <Choice
-                name="Project at start"
-                value={settings.startProject ?? LAST}
-                options={starts}
-                onChoose={(id) => save({ startProject: id || undefined, ...(id && { project: id }) })}
-              />
-            </Row>
-            <Row name="Show changes from" help="Work in progress and what waits for you always show.">
-              <Choice
-                name="Show changes from"
-                value={settings.days}
-                options={PERIODS.map((value) => ({ value, words: dayWords(value) }))}
-                words={dayWords(settings.days)}
-                onChoose={(days) => save({ days })}
-              />
-            </Row>
-            <Row name="Backlog column" help="On screens of 12 squares or more.">
-              <Switch name="Backlog column" on={settings.backlog !== false} onTurn={(backlog) => save({ backlog })} />
-            </Row>
-            <h3 className="panel-h">Layouts</h3>
-            <Row name="Start with" help="Each layout keeps its own changes.">
-              <Choice
-                name="Start with"
-                value={settings.start ?? 'board-shelf'}
-                options={LAYOUTS.map((value) => ({ value, words: KINDS[value].name }))}
-                onChoose={(start) => save({ start })}
-              />
-            </Row>
-            <Row name="Suggest a layout" help="A line in the Layouts menu. Uses no tokens.">
-              <Switch name="Suggest a layout" on={settings.suggest !== false} onTurn={(suggest) => save({ suggest })} />
-            </Row>
-            <Row name="Ask AI for a layout" help="Only when you send a wish. Uses your Claude plan.">
-              <Switch name="Ask AI for a layout" on={settings.askAi !== false} onTurn={(askAi) => save({ askAi })} />
-            </Row>
-            <ComputerRows onFail={() => setNote({ text: NOT_SAVED, bad: true })} />
+            {several ? (
+              <ManyScreens screens={several} settings={settings} save={save} projects={projects} onFail={failed} />
+            ) : (
+              <OneScreen settings={settings} save={save} projects={projects} />
+            )}
+            <ComputerRows onFail={failed} />
           </div>
         )}
       </dialog>

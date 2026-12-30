@@ -568,7 +568,8 @@ describe('what the tester found', () => {
       await press('Settings, Home and lock screen');
       await press('Home on the desktop', 'switch');
       expect(desktop.set).toHaveBeenCalledWith({ on: true });
-      expect(screen.getByRole('button', { name: /^Other displays:/ })).toBeTruthy();
+      // each screen has its own setup now, so there is no one switch for the others
+      expect(screen.queryByRole('button', { name: /^Other displays:/ })).toBeNull();
     } finally {
       delete window.electronAPI;
     }

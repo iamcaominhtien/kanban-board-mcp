@@ -96,6 +96,44 @@ test('"All runs" pins no project, and "the last one shown" keeps the one of the 
   assert.strictEqual(book.settings('s1').project, 'p-9');
 });
 
+test('a project chosen for a screen in Settings is shown at once; "All runs" and "last shown" keep the header', () => {
+  const { book } = world({});
+  book.adopt(null);
+  book.act({ do: 'change', key: 's1', change: { last: 'p-old' } });
+  book.act({ do: 'change', key: 's1', change: { project: 'p-new' } });
+  assert.strictEqual(book.settings('s1').project, 'p-new');
+  book.act({ do: 'change', key: 's1', change: { project: null } });
+  assert.strictEqual(book.settings('s1').project, 'p-new');
+});
+
+test('a copy can be taken back, until something else is changed', () => {
+  const { book } = world({});
+  book.adopt(null);
+  book.act({ do: 'change', key: 's1', change: { layout: 'side', days: 30 } });
+  const before = book.entries()[1];
+  assert.strictEqual(book.act({ do: 'undo' }), false);
+  book.act({ do: 'copy', key: 's2', from: 's1' });
+  assert.strictEqual(book.effectiveOf('s2').layout, 'side');
+  assert.strictEqual(book.act({ do: 'undo' }), true);
+  assert.deepStrictEqual(book.entries()[1], before);
+  assert.strictEqual(book.act({ do: 'undo' }), false);
+  book.act({ do: 'copy', key: 's2', from: 's1' });
+  book.act({ do: 'change', key: 's1', change: { days: 14 } });
+  assert.strictEqual(book.act({ do: 'undo' }), false);
+  book.act({ do: 'copy', key: 's2', from: 's1' });
+  book.write('s1', { ...book.settings('s1'), movement: 'still' });
+  assert.strictEqual(book.act({ do: 'undo' }), false);
+});
+
+test('the view says how high the system\u2019s bar at the bottom of each screen is', () => {
+  const panel = { ...display(1, 0, 'Acme A'), workArea: { x: 0, y: 0, width: 800, height: 560 } };
+  const { book } = world({}, [panel, display(2, 800, 'Acme B')]);
+  assert.deepStrictEqual(
+    book.view('s1').screens.map((s) => s.inset),
+    [40, 0],
+  );
+});
+
 test('a connected screen cannot be forgotten, and the line of a new screen is remembered', () => {
   const { book } = world({});
   assert.strictEqual(book.act({ do: 'forget', key: 's2' }), false);

@@ -96,26 +96,28 @@ export interface Around {
   snapshot: HomeSnapshot | null;
   /** Full screen, screen sharing, Focus, a locked or covered screen. */
   away: boolean;
+  /** Another screen has the AI step forward. */
+  elsewhere?: boolean;
   dragging: boolean;
   /** Open here though the board may not list them: answers on their way, and answers just taken back. */
   unlisted: ReadonlySet<string>;
 }
 
 /** What a call is made of at this moment: who waits, and whether the screen or the reader can take one now. */
-export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
+export function useGiven({ snapshot, away, elsewhere = false, dragging, unlisted }: Around) {
   const hidden = useSyncExternalStore(watchPage, hiddenPage);
   const typing = useTyping();
   const news = useNews(snapshot);
   const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
 
   const fresh = useMemo(() => {
-    if (!snapshot) return [];
+    if (!snapshot || elsewhere) return [];
     const asked = (snapshot.questions ?? []).filter(calls).map((q) => ({
       entry: questionEntry(q, snapshot),
       dueAt: q.remindAt ? Date.parse(q.remindAt) : null,
     }));
     return [...asked, ...news.map((r) => ({ entry: newsEntry(r, snapshot), dueAt: null }))];
-  }, [snapshot, news]);
+  }, [snapshot, news, elsewhere]);
 
   // what left the answer is still drawn while it is sent, cheered or said to be over
   const [seen, setSeen] = useState<typeof fresh | null>(null);
@@ -133,7 +135,9 @@ export function useGiven({ snapshot, away, dragging, unlisted }: Around) {
   const busy = typing !== 'no' || dragging;
   // while the call is held "Your turn" only counts: no question on a shared screen, no second way to it. Not under
   // the hands of one who types an answer there, unless others may see the screen
-  const holding = (snapshot?.questions ?? []).some(calls) && (away || ((busy || hidden) && typing !== 'your_turn'));
+  const held = away || ((busy || hidden) && typing !== 'your_turn');
+  const holding = !elsewhere && held && (snapshot?.questions ?? []).some(calls);
+  // not the other screen's turn: a question that becomes this one's then calls as a new one does
   const catching = useCatchingUp(quiet);
   const given = useMemo<Given>(() => {
     const open = fresh.map(({ entry, dueAt }) => ({ id: entry.id, dueAt }));

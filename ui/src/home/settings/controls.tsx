@@ -117,11 +117,13 @@ interface ChoiceProps<T> {
   options: Option<T>[];
   /** What the button says for a value the list does not offer. */
   words?: string;
+  /** Why the choice cannot be made now; the button then only says what holds. */
+  off?: string;
   onChoose: (value: T) => void;
 }
 
 /** A button that says the choice and opens its list. */
-export function Choice<T extends string | number>({ name, value, options, words, onChoose }: ChoiceProps<T>) {
+export function Choice<T extends string | number>({ name, value, options, words, off, onChoose }: ChoiceProps<T>) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -138,14 +140,16 @@ export function Choice<T extends string | number>({ name, value, options, words,
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`${name}: ${shown}`}
-        onClick={() => setOpen(!open)}
+        aria-disabled={off ? true : undefined}
+        title={off}
+        onClick={() => setOpen(!off && !open)}
       >
         <span>{shown}</span>
         <svg className="i-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="M6 9l6 6 6-6" strokeWidth="3" strokeLinecap="round" />
         </svg>
       </button>
-      {open && (
+      {open && !off && (
         <List
           name={name}
           value={value}

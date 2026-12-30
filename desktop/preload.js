@@ -97,7 +97,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     view: () => ipcRenderer.sendSync('home-screens-view'),
     adopt: (before) => ipcRenderer.sendSync('home-screens-adopt', before),
     write: (settings) => ipcRenderer.sendSync('home-screens-write', settings),
-    // {do: 'change'|'copy'|'swap'|'forget'|'restore', key?, from?, change?, values?}
+    // {do: 'change'|'copy'|'undo'|'swap'|'forget', key?, from?, change?}
     act: (action) => ipcRenderer.sendSync('home-screens-act', action),
     // "Is this Screen 2?": yes or no
     answer: (yes) => ipcRenderer.sendSync('home-screens-answer', yes),

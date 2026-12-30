@@ -3,7 +3,9 @@
  * lost. An answer that did not change changes nothing on the page, so nothing is drawn again. A hidden page reads
  * nothing.
  */
+import camelcaseKeys from 'camelcase-keys';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { actorHeaderValue } from '../api/actorHeader';
 import { client } from '../api/client';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { Answers } from './characters/answers';
@@ -19,6 +21,8 @@ const TIMEOUT_MS = 4000;
 /** A burst of events asks once. */
 const BURST_MS = 150;
 const RECONNECT_MS = 3000;
+/** How old an answer read for another screen may be: a little less than the time between two questions. */
+const SHARED_MS = POLL_MS - 500;
 
 export interface Reading {
   data: HomeSnapshot | null;
@@ -91,6 +95,50 @@ function onEvents(onEvent: () => void): () => void {
   };
 }
 
+interface Asked extends Question {
+  etag: string;
+  /** When this page last heard that something changed. */
+  heard: number;
+  slow: boolean;
+}
+
+interface Answered {
+  status: number;
+  etag: string;
+  data: HomeSnapshot | null;
+}
+
+/** Asks the server. */
+async function askServer({ project, days, since, etag }: Asked): Promise<Answered> {
+  const response = await client.get<HomeSnapshot>('/api/home', {
+    params: { project: project ?? undefined, days, since },
+    headers: etag ? { 'If-None-Match': etag } : {},
+    validateStatus: (status) => status === 200 || status === 304,
+    timeout: TIMEOUT_MS,
+  });
+  const answered = String(response.headers.etag ?? '');
+  return { status: response.status, etag: answered, data: response.status === 200 ? response.data : null };
+}
+
+/** Asks through the app, which asks the server once for all screens that ask the same. */
+async function askApp({ project, days, since, etag, heard, slow }: Asked): Promise<Answered> {
+  const answer = await window.electronAPI?.homeScreens?.read({
+    params: { project: project ?? undefined, days, since },
+    etag,
+    since: heard,
+    maxAge: slow ? SLOW_MS : SHARED_MS,
+    actor: actorHeaderValue(),
+  });
+  if (answer?.status !== 200 && answer?.status !== 304) {
+    throw Object.assign(new Error('the board was not read'), { response: { status: answer?.status } });
+  }
+  const data = answer.body ? (camelcaseKeys(JSON.parse(answer.body), { deep: true }) as HomeSnapshot) : null;
+  return { status: answer.status, etag: answer.etag, data };
+}
+
+/** A page behind the desktop reads through the app. */
+const reader = () => (new URLSearchParams(window.location.search).has('screen') ? askApp : askServer);
+
 /**
  * Asks one question once, then again and again until stopped.
  * @param question - The project and the period.
@@ -108,15 +156,12 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
   let etag = '';
   let good: number | null = null;
   let burst: ReturnType<typeof setTimeout> | undefined;
+  let heard = 0;
+  const get = reader();
 
   async function once() {
     try {
-      const response = await client.get<HomeSnapshot>('/api/home', {
-        params: { project: project ?? undefined, days, since },
-        headers: etag ? { 'If-None-Match': etag } : {},
-        validateStatus: (status) => status === 200 || status === 304,
-        timeout: TIMEOUT_MS,
-      });
+      const response = await get({ project, days, since, etag, heard, slow: pace() === 'slow' });
       if (!live) return;
       if (response.status === 200 && !isBoard(response.data)) {
         etag = '';
@@ -128,7 +173,7 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
         set(unchanged(at));
         return answers.unchanged();
       }
-      etag = String(response.headers.etag ?? '');
+      etag = response.etag;
       set(() => ({ data: response.data, state: 'ready', since: at }));
     } catch (error) {
       if (!live) return;
@@ -165,6 +210,7 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
   }
 
   const soon = () => {
+    heard = Date.now();
     clearTimeout(burst);
     burst = setTimeout(() => due() && void read(), BURST_MS);
   };
@@ -179,6 +225,7 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void, 
   return {
     ask: () => {
       etag = '';
+      heard = Date.now();
       void read();
     },
     wake: seen,
