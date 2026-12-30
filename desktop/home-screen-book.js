@@ -58,6 +58,12 @@ function setupChange(before, after) {
   return change;
 }
 
+/** How high the system's bar at the bottom of a screen is, so that nothing of the page hides behind it. */
+function insetOf(display) {
+  const { bounds, workArea } = display ?? {};
+  return workArea ? Math.max(0, bounds.y + bounds.height - workArea.y - workArea.height) : 0;
+}
+
 /**
  * @param {object} deps
  * @param {object} deps.screen - Electron's `screen`
@@ -234,12 +240,6 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
   function helloShown(key) {
     const entry = entryOf(key);
     if (entry && !entry.hello_shown) store({ screens: screens.update(entries(), key, { hello_shown: true }) });
-  }
-
-  /** How high the system's bar at the bottom of a screen is, so that nothing of the page hides behind it. */
-  function insetOf(display) {
-    const { bounds, workArea } = display ?? {};
-    return workArea ? Math.max(0, bounds.y + bounds.height - workArea.y - workArea.height) : 0;
   }
 
   /** What the part "Screens" of Settings draws, and what a page needs to know of its own screen. */
