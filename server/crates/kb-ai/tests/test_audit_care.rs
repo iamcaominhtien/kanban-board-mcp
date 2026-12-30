@@ -232,6 +232,24 @@ async fn a_choice_of_days_is_refused_when_the_number_moved_and_keep_everything_s
 }
 
 #[tokio::test]
+async fn deleting_a_project_leaves_the_log_in_order() {
+    let _lock = common::init().await;
+    let project = fresh().await;
+    let other = common::project().await.0;
+    for id in [&project, &other, &other, &project, &other] {
+        write(id, "team_paused", "info").await;
+    }
+    let session = database::session();
+    assert!(kb_board::projects::delete_project(&session, &other).await.expect("delete"));
+    assert_eq!(all().await.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 4]);
+    assert_eq!(check().await, None, "the entries that went with the project are not missed, the last one included");
+    assert_eq!(write(&project, "team_resumed", "info").await.seq, 6);
+    assert_eq!(check().await, None);
+    sql("DELETE FROM ai_audit WHERE seq = 4").await;
+    assert_eq!(check().await, Some((4, Fault::Missing)), "one removed by hand is still missed");
+}
+
+#[tokio::test]
 async fn a_daily_job_is_taken_once_a_day_and_not_on_the_first_look() {
     let _lock = common::init().await;
     fresh().await;

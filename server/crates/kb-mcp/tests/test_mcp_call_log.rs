@@ -1,0 +1,107 @@
+//! One entry in the log of the AIs for each MCP call that changes, creates or deletes a ticket or a Docs page
+//! (issue #539): which fields, never the text; a call that only reads, or that fails, writes nothing.
+
+mod common;
+
+use common::{call, call_err};
+use serde_json::{Value, json};
+
+/// The entries of the log as `(action, target, detail)`, oldest first.
+async fn log(server: &testkit::Server) -> Vec<(String, String, Value)> {
+    let dump = server.dump_db().await;
+    let mut rows = dump["ai_audit"].as_array().expect("ai_audit").clone();
+    rows.sort_by_key(|r| r["seq"].as_i64());
+    rows.iter()
+        .map(|r| {
+            let text = |name: &str| r[name].as_str().unwrap_or_default().to_string();
+            (text("action"), text("target"), serde_json::from_str(&text("detail")).expect("detail"))
+        })
+        .collect()
+}
+
+/// The entries written since `seen`, which moves on to the end of the log.
+async fn since(server: &testkit::Server, seen: &mut usize) -> Vec<(String, String, Value)> {
+    let all = log(server).await;
+    let new = all[*seen..].to_vec();
+    *seen = all.len();
+    new
+}
+
+fn one(new: &[(String, String, Value)], action: &str, target: &Value, fields: &[&str]) {
+    assert_eq!(new.len(), 1, "{new:?}");
+    let (got_action, got_target, detail) = &new[0];
+    assert_eq!((got_action.as_str(), got_target.as_str()), (action, target.as_str().expect("an id")), "{detail}");
+    assert_eq!(detail["fields"], json!(fields), "{detail}");
+}
+
+#[tokio::test]
+async fn each_writing_call_on_a_ticket_adds_one_entry_and_a_read_adds_none() {
+    let s = common::start().await;
+    let mcp = s.mcp();
+    let mut seen = 0;
+    let project = call(&mcp, "manage_project", json!({"action": "create", "name": "Log", "prefix": "LOG"})).await;
+    assert_eq!(since(&s, &mut seen).await, [], "a project is neither a ticket nor a page");
+
+    let create = json!({"action": "create", "project_id": project["id"], "title": "SECRET-TITLE", "priority": "high"});
+    let ticket = call(&mcp, "manage_ticket", create).await;
+    let id = ticket["id"].clone();
+    let new = since(&s, &mut seen).await;
+    one(&new, "ticket_created", &id, &["priority", "title"]);
+    assert_eq!(new[0].2["tool"], json!("manage_ticket"));
+
+    let update = json!({"action": "update", "ticket_id": id, "description": "LONGTEXT-MARKER", "priority": "low"});
+    call(&mcp, "manage_ticket", update).await;
+    let new = since(&s, &mut seen).await;
+    one(&new, "ticket_changed", &id, &["description", "priority"]);
+    assert!(!new[0].2.to_string().contains("LONGTEXT-MARKER"));
+
+    let comment =
+        json!({"ticket_id": id, "item": "comment", "action": "add", "text": "LONGTEXT-MARKER", "author": "a"});
+    call(&mcp, "ticket_items", comment).await;
+    one(&since(&s, &mut seen).await, "ticket_changed", &id, &["author", "text"]);
+
+    let two = json!({"ticket_id": id, "item": "criterion", "action": "add",
+        "items": [{"text": "one"}, {"text": "two"}]});
+    call(&mcp, "ticket_items", two).await;
+    one(&since(&s, &mut seen).await, "ticket_changed", &id, &["text"]);
+
+    call(&mcp, "get_ticket", json!({"ticket_id": id})).await;
+    call(&mcp, "list_tickets", json!({"project_id": project["id"]})).await;
+    call(&mcp, "get_projects", json!({})).await;
+    assert_eq!(since(&s, &mut seen).await, [], "reading writes nothing");
+
+    call_err(&mcp, "manage_ticket", json!({"action": "update", "ticket_id": "LOG-404", "title": "x"})).await;
+    assert_eq!(since(&s, &mut seen).await, [], "a call that fails adds none");
+
+    call(&mcp, "manage_ticket", json!({"action": "delete", "ticket_id": id})).await;
+    one(&since(&s, &mut seen).await, "ticket_deleted", &id, &[]);
+}
+
+#[tokio::test]
+async fn each_writing_call_on_a_docs_page_adds_one_entry() {
+    let s = common::start().await;
+    let mcp = s.mcp();
+    let mut seen = 0;
+    let project = call(&mcp, "manage_project", json!({"action": "create", "name": "Log", "prefix": "LOG"})).await;
+    let create = json!({"action": "create", "project_id": project["id"], "title": "Page",
+        "markdown": "LONGTEXT-MARKER"});
+    let page = call(&mcp, "docs_write", create).await;
+    let id = page["id"].clone();
+    let new = since(&s, &mut seen).await;
+    one(&new, "page_created", &id, &["markdown", "title"]);
+    assert!(!new[0].2.to_string().contains("LONGTEXT-MARKER"));
+
+    let comment = json!({"action": "comment", "page_id": id, "body": "LONGTEXT-MARKER"});
+    call(&mcp, "docs_write", comment).await;
+    let new = since(&s, &mut seen).await;
+    one(&new, "page_changed", &id, &["body"]);
+    assert!(!new[0].2.to_string().contains("LONGTEXT-MARKER"));
+
+    call(&mcp, "docs_read", json!({"action": "get", "page_id": id})).await;
+    call(&mcp, "docs_read", json!({"action": "list", "project_id": project["id"]})).await;
+    call(&mcp, "docs_read", json!({"action": "search", "project_id": project["id"], "query": "Renamed"})).await;
+    assert_eq!(since(&s, &mut seen).await, [], "reading writes nothing");
+
+    call(&mcp, "docs_write", json!({"action": "delete", "page_id": id})).await;
+    one(&since(&s, &mut seen).await, "page_deleted", &id, &[]);
+}

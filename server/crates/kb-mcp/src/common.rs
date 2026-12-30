@@ -502,6 +502,7 @@ where
 struct Written(Arc<Mutex<BTreeSet<String>>>);
 
 fn note_written(tables: &BTreeSet<String>) {
+    crate::call_log::note(tables);
     if let Some(Written(written)) = ctx::get::<Written>() {
         written.lock().unwrap_or_else(|e| e.into_inner()).extend(tables.iter().cloned());
     }
@@ -515,13 +516,14 @@ pub fn install_write_listener() {
 
 /// What the app refetches for a table (`ui/src/hooks/invalidationTopics.ts`). A ticket holds its comments, criteria,
 /// sub-tasks and logs; its text can name Docs pages, so the pages a ticket names and the backlinks follow it.
-const TABLE_TOPICS: [(&str, &[&str]); 5] = [
+const TABLE_TOPICS: [(&str, &[&str]); 6] = [
     ("ticket", &["tickets", "ticket_docs"]),
     // the notification centre announces its own changes (topic "notifications")
     ("notification", &[]),
     ("notify_event", &[]),
     ("notify_follow", &[]),
     ("ai_audit", &[]),
+    ("ai_audit_state", &[]),
 ];
 const DOCS_PREFIXES: [&str; 3] = ["docs_", "canvas", "diagram"];
 

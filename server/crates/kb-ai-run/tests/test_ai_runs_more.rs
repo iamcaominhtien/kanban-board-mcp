@@ -102,6 +102,34 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     env.stop().await;
 }
 
+#[tokio::test]
+async fn a_tool_call_claude_code_refused_is_one_entry_of_the_log() {
+    let _guard = common::init().await;
+    let denied = r#"[{"tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/x"}}]"#;
+    let env = Env::start(&[("FAKE_CLAUDE_MODE", "finish"), ("FAKE_CLAUDE_DENIED", denied)]).await;
+    common::clear::<ai_audit::Entity>().await;
+    common::clear::<ai_audit_state::Entity>().await;
+    let (pid, _) = common::project().await;
+    common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    run_button(&tid).await;
+    wait(&tid, &["finished", "failed"], 30.0).await;
+    let session = database::session();
+    let refused = ai_audit::Entity::find()
+        .filter(ai_audit::Column::ProjectId.eq(pid.as_str()))
+        .filter(ai_audit::Column::Action.eq("guard_refused"))
+        .all(&session)
+        .await
+        .expect("entries");
+    assert_eq!(refused.len(), 1);
+    let entry = &refused[0];
+    assert_eq!((entry.result.as_str(), entry.target.as_deref()), ("denied", Some(tid.as_str())));
+    let detail: serde_json::Value = serde_json::from_str(&entry.detail).expect("detail");
+    assert_eq!(detail["tool"], json!("Bash"));
+    assert!(detail["input"].as_str().expect("input").contains("rm -rf /tmp/x"), "{detail}");
+    env.stop().await;
+}
+
 // `tests/test_ai_transcripts_v2.py`
 #[tokio::test]
 async fn test_a_full_v2_run_leaves_a_masked_compressed_transcript() {

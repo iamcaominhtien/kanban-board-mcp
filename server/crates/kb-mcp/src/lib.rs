@@ -12,6 +12,7 @@
 //! - `bridge`: `kanban-mcp-stdio --bridge`, stdio forwarded to the board's HTTP endpoint with a run's token.
 
 pub mod bridge;
+mod call_log;
 pub mod common;
 pub mod hooks;
 pub mod instructions;

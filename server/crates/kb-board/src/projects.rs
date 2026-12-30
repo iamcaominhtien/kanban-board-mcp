@@ -1,7 +1,9 @@
 //! Projects (`services/projects.py`).
 
 use kb_db::Session;
-use kb_db::entities::{META, TableMeta, docs_ai_settings, idea_ticket, project, table_meta, ticket};
+use kb_db::entities::{
+    META, TableMeta, ai_audit, ai_audit_state, docs_ai_settings, idea_ticket, project, table_meta, ticket,
+};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Alias, Expr, ExprTrait, Query, SimpleExpr};
 use kb_db::sea_orm::{
@@ -217,6 +219,8 @@ pub async fn delete_project(session: &Session, project_id: &str) -> Result<bool,
     if get_project(session, project_id).await?.is_none() {
         return Ok(false);
     }
+    // first, while this session holds no other lock: the log's writers wait for this delete
+    remember_removed_entries(session, project_id).await?;
     release_ideas_of_other_projects(session, project_id).await?;
 
     // `reversed(SQLModel.metadata.sorted_tables)`: META lists parents before children
@@ -235,6 +239,42 @@ pub async fn delete_project(session: &Session, project_id: &str) -> Result<bool,
     session.execute(&stmt).await?;
     session.commit().await?;
     Ok(true)
+}
+
+/// Writes down which numbers of the log of the AIs go with a project, each run of them with the hash of its last
+/// entry, so that the check of the log steps over them instead of calling them missing.
+///
+/// The row of `ai_audit_state` stays locked until the session commits: no entry is written meanwhile.
+async fn remember_removed_entries(session: &Session, project_id: &str) -> Result<(), DbErr> {
+    let Some(state) = session.read_for_edit::<ai_audit_state::Entity, _>(ai_audit_state::ROW_ID).await? else {
+        return Ok(()); // no entry was ever written
+    };
+    let entries: Vec<(i32, String)> = ai_audit::Entity::find()
+        .select_only()
+        .column(ai_audit::Column::Seq)
+        .column(ai_audit::Column::Hash)
+        .filter(ai_audit::Column::ProjectId.eq(project_id))
+        .order_by_asc(ai_audit::Column::Seq)
+        .into_tuple()
+        .all(session)
+        .await?;
+    let mut runs: Vec<(i32, i32, String)> = Vec::new();
+    for (seq, hash) in entries {
+        match runs.last_mut() {
+            Some((_, last, of_last)) if *last + 1 == seq => (*last, *of_last) = (seq, hash),
+            _ => runs.push((seq, seq, hash)),
+        }
+    }
+    if runs.is_empty() {
+        return Ok(());
+    }
+    let mut removed: Vec<(i32, i32, String)> = serde_json::from_str(&state.removed).unwrap_or_default();
+    removed.append(&mut runs);
+    let text = serde_json::to_string(&removed).map_err(|err| DbErr::Custom(err.to_string()))?;
+    let mut row = kb_db::edit(state);
+    row.removed = Set(text);
+    row.update(session).await?;
+    Ok(())
 }
 
 #[cfg(test)]
