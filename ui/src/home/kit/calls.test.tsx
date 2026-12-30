@@ -31,10 +31,16 @@ const WIDGET: Record<string, string> = {
   'call.caller.silent': 'waiting for your answer',
 };
 
-beforeEach(() => vi.useFakeTimers());
+// the window the design is drawn in: a smaller one shows fewer cards of its board
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('innerWidth', 1600);
+  vi.stubGlobal('innerHeight', 1000);
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const IDS = Object.keys(CALL_STATES).map((id) => `call.${id}`);

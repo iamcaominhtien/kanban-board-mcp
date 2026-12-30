@@ -302,5 +302,27 @@ export default {
         await p.waitForTimeout(500);
       }
     });
+
+    await s.step('the focus ring of the first row of "Who waits" is drawn whole', async () => {
+      for (const [ticket, text] of [['ALP-1', 'One?'], ['ALP-3', 'Two?'], ['ALP-1', 'Three?'], ['ALP-3', 'Four?']]) {
+        await ask(ticket, text, 'Yes', 'No');
+      }
+      await p.getByRole('button', { name: /^\+\d+ more$/ }).focus();
+      await p.keyboard.press('Enter');
+      const first = p.getByRole('dialog', { name: 'Who waits' }).locator('.call-pick').first();
+      await first.and(p.locator(':focus-visible')).waitFor();
+      await shot('who-waits');
+      // the list scrolls, so it cuts whatever stands outside its own box
+      const cut = await first.evaluate((row) => {
+        const { outlineStyle, outlineOffset, outlineWidth } = getComputedStyle(row);
+        const at = row.getBoundingClientRect();
+        const box = row.closest('.call-rows').getBoundingClientRect();
+        const ring = (parseFloat(outlineOffset) + parseFloat(outlineWidth)) * (at.width / row.offsetWidth);
+        const room = Math.min(at.top - box.top, at.left - box.left, box.right - at.right);
+        return outlineStyle === 'none' || room + 0.5 < ring;
+      });
+      if (cut) throw new Error('the focus ring is cut');
+      await p.keyboard.press('Escape');
+    });
   },
 };
