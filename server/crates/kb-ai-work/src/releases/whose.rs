@@ -674,6 +674,7 @@ async fn in_other_files(
                 && changes_something(repo, bases, state).await?
                 && !in_files(repo, &delivered, state).await?
                 && !had_first(known, state, written).await?
+                && !set_back(known, state, now).await?
             {
                 found.tickets.entry(key.clone()).or_default().push(state.clone());
                 break;
@@ -683,18 +684,47 @@ async fn in_other_files(
     Ok(())
 }
 
+/// The commits made on the branch, also those of its folder, newest first.
+fn made_on_it<'a>(known: &'a Known<'_>) -> Vec<(&'a String, &'a Commit)> {
+    let own = |id: &String| matches!(known.how.get(id), Some(How::Own)) || known.in_folder.contains(id);
+    let mut found: Vec<_> = known.graph.iter().filter(|(id, _)| own(id)).collect();
+    found.sort_unstable_by(|a, b| (b.1.committed, b.0).cmp(&(a.1.committed, a.0)));
+    found
+}
+
+/// Whether the branch put the files of `state` on top of the other ticket's finished work, which is at `now`: it then
+/// set something back and took nothing. Every commit that brought those files in has to show that, so one made before
+/// that work was in still holds.
+async fn set_back(known: &Known<'_>, state: &str, now: &str) -> Result<bool, Error> {
+    let repo = known.look.repo;
+    let mut found = false;
+    for (id, commit) in made_on_it(known).into_iter().take(MOST_STATES) {
+        let Some(parent) = commit.parents.first() else { continue };
+        if merging(repo, id, state).await? != Merging::Nothing
+            || merging(repo, parent, state).await? == Merging::Nothing
+        {
+            continue;
+        }
+        // where the branch left what others wrote
+        let mut fork = parent;
+        while let Some(below) = known.graph.get(fork).and_then(|c| c.parents.first()) {
+            fork = below;
+        }
+        if !got_in(repo, std::slice::from_ref(parent), now).await?
+            && !got_in(repo, std::slice::from_ref(fork), now).await?
+        {
+            return Ok(false);
+        }
+        found = true;
+    }
+    Ok(found)
+}
+
 /// Whether a commit made on the branch before `written`, in seconds, has the files of `state`: the other ticket wrote
 /// them after this one had them. The same second says nothing, and the board holds back.
 async fn had_first(known: &Known<'_>, state: &str, written: i64) -> Result<bool, Error> {
-    let own = |id: &String| matches!(known.how.get(id), Some(How::Own)) || known.in_folder.contains(id);
-    let mut before: Vec<(i64, &String)> = known
-        .graph
-        .iter()
-        .filter(|(id, commit)| commit.committed < written && own(id))
-        .map(|(id, commit)| (commit.committed, id))
-        .collect();
-    before.sort_unstable_by(|a, b| b.cmp(a));
-    for (_, id) in before.into_iter().take(MOST_HEADS) {
+    let before = made_on_it(known).into_iter().filter(|(_, commit)| commit.committed < written);
+    for (id, _) in before.take(MOST_HEADS) {
         if merging(known.look.repo, id, state).await? == Merging::Nothing {
             return Ok(true);
         }

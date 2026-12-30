@@ -812,3 +812,38 @@ async fn test_a_squash_is_still_seen_after_the_other_ticket_went_on() {
     // B's copy of a.txt is the old one now, which git has to put together: the board holds it no longer
     assert_eq!(card(&own).await, None, "A is in main");
 }
+
+#[tokio::test]
+async fn test_setting_a_value_back_after_the_other_ticket_was_squash_merged_is_own_work() {
+    let _g = common::init().await;
+    let b = board("oc_back").await;
+    commit(&b.repo, "t.txt", "5", "a timeout");
+    let a = b.fresh("A").await;
+    for (second, value) in [(10, "10"), (11, "20")] {
+        common::write_files(&a.folder, &[("t.txt", value)]);
+        common::git(&a.folder, &["add", "-A"]);
+        git_at(&a.folder, second, &["commit", "-qm", "A: longer"]);
+    }
+    common::git(&b.repo, &["merge", "-q", "--squash", &a.branch]);
+    git_at(&b.repo, 20, &["commit", "-q", "-m", "A, squashed"]);
+    let own = b.fresh("B").await;
+    common::write_files(&own.folder, &[("t.txt", "10")]);
+    common::git(&own.folder, &["add", "-A"]);
+    git_at(&own.folder, 30, &["commit", "-qm", "B: 20 was too long"]);
+    assert_eq!(card(&own).await, None);
+    assert_eq!(merge(&own).await["merged"], true);
+}
+
+#[tokio::test]
+async fn test_an_old_state_taken_before_the_other_ticket_was_in_still_holds() {
+    let _g = common::init().await;
+    let (b, a, own) = two_and_main("oc_old_state").await;
+    common::git(&own.folder, &["merge", "-q", "--squash", &a.branch]);
+    common::git(&own.folder, &["commit", "-q", "-m", "B: helper"]);
+    common::write_files(&a.folder, &[("a.txt", "done differently after review")]);
+    common::git(&a.folder, &["add", "-A"]);
+    common::git(&a.folder, &["commit", "-qm", "review fix"]);
+    common::git(&b.repo, &["merge", "-q", "--squash", &a.branch]);
+    common::git(&b.repo, &["commit", "-q", "-m", "A, squashed"]);
+    assert_holds(&own, &a, "it has what review threw away").await;
+}
