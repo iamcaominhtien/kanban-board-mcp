@@ -336,9 +336,17 @@ function DayList({ entries, you, open, onOpen, card }: DaysProps) {
   ));
 }
 
-/** How many of `entries` came after the entry number `top`. */
-function newerThan(top: number, entries: LogEntry[] = []): number {
-  return entries.filter((e) => e.seq > top).length;
+/** How many of `latest` came after the newest of the first page shown; none before there is one. */
+function waitingFor(first: { entries: LogEntry[] } | undefined, latest: LogEntry[] = []): number {
+  if (!first) return 0;
+  const top = first.entries[0]?.seq ?? 0;
+  return latest.filter((e) => e.seq > top).length;
+}
+
+/** `id` when the entries loaded do not hold it, `null` while none are loaded. */
+function notAmong(id: string | null, loaded: LogEntry[] | undefined): string | null {
+  if (!id || !loaded || loaded.some((e) => e.id === id)) return null;
+  return id;
 }
 
 /** What the tab showed when a run was opened from it, so that coming back finds it again. */
@@ -364,13 +372,12 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
     ending: ends.get(e.id) ?? e.ending,
   }));
   const you = pages.data?.pages[0]?.you ?? '';
-  const top = pages.data?.pages[0]?.entries[0]?.seq ?? 0;
-  const waiting = pages.data ? newerThan(top, head.data?.entries) : 0;
+  const waiting = waitingFor(pages.data?.pages[0], head.data?.entries);
   const counts = head.data?.counts ?? pages.data?.pages[0]?.counts;
   const filtered = Object.values(filters).some(Boolean);
   const [said, setSaid] = useState<Record<string, Said>>({});
   // an entry asked for by its address may be older than the pages loaded
-  const elsewhere = open && pages.data && !entries.some((e) => e.id === open) ? open : null;
+  const elsewhere = notAmong(open, pages.data && entries);
   const reload = () => {
     void pages.refetch();
     void head.refetch();
