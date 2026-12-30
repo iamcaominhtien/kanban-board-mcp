@@ -163,17 +163,26 @@ export function greeting(now: Date): string {
   return hour < 18 ? 'Good afternoon.' : 'Good evening.';
 }
 
-/** Today in three lines, with the greeting before the first; one line when all is quiet. */
-export function DayLines({ desk }: { desk: Desk }) {
+/** Today in its lines, with the greeting before the first of the three; "Not here" says how to turn it on again. */
+export function DayLines({ desk, onSettings }: { desk: Desk; onSettings?: () => void }) {
   const [first, ...rest] = desk.day.text;
   return (
     <section className="bh-day-lines" data-testid="desk-day">
       <p className="bh-day-first">
-        {greeting(new Date())} {first}
+        {desk.day.greet && `${greeting(new Date())} `}
+        {first}
       </p>
       {rest.map((line) => (
         <p key={line}>{line}</p>
       ))}
+      {desk.mode === 'off' && (
+        <p className="bh-muted">
+          It looks at nothing by itself. “Check the board now” counts once, and changes nothing.{' '}
+          <button type="button" className="bh-why" onClick={onSettings}>
+            Turn it on again in Settings
+          </button>
+        </p>
+      )}
     </section>
   );
 }

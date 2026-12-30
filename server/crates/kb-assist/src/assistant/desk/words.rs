@@ -66,6 +66,26 @@ pub fn day_lines(c: Counts, last_full: Option<&str>, next_look: Option<&str>) ->
     vec![head_line(c), tidied_line(c.tidied, &when), yes_line(c.yes)]
 }
 
+/// The line of a board where somebody chose "Not here".
+pub fn off_lines() -> Vec<String> {
+    vec!["Board AI is off on this board.".to_string()]
+}
+
+/// The two lines between the choice and the first full round, which comes at `next_full`.
+pub fn first_lines(next_full: Option<&str>) -> Vec<String> {
+    let mut lines = vec!["Board AI looks after this board now.".to_string()];
+    if let Some(at) = next_full.and_then(|at| parse_iso(Some(at))).map(|at| at.with_timezone(&Local)) {
+        let today = time::local_now().date_naive();
+        let day = match at.date_naive() {
+            day if day == today => "today".to_string(),
+            day if today.succ_opt() == Some(day) => "tomorrow".to_string(),
+            day => format!("on {}", day.format("%A")),
+        };
+        lines.push(format!("The first full round is {day} at {}.", at.format("%H:%M")));
+    }
+    lines
+}
+
 /// The one line of the morning note and of the toast: "2 stuck, 1 late. I tidied 4 things. 3 need your yes."; a part
 /// at none is left out, and `None` when there is nothing to say.
 pub fn note_line(c: Counts) -> Option<String> {
@@ -126,6 +146,15 @@ mod tests {
         assert_eq!(yes_line(0), "Nothing needs your yes.");
         assert_eq!(yes_line(1), "1 thing needs your yes.");
         assert_eq!(yes_line(3), "3 things need your yes.");
+    }
+
+    #[test]
+    fn an_off_board_and_one_before_its_first_round_say_so() {
+        assert_eq!(off_lines(), vec!["Board AI is off on this board.".to_string()]);
+        let next = time::iso(&(time::now() + chrono::Duration::days(3)));
+        let lines = first_lines(Some(&next));
+        assert_eq!(lines[0], "Board AI looks after this board now.");
+        assert!(lines[1].starts_with("The first full round is on "), "{lines:?}");
     }
 
     #[test]

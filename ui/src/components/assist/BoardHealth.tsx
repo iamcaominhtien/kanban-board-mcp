@@ -330,6 +330,7 @@ function PanelBody({
   asked,
   desk,
   onTab,
+  onSettings,
 }: {
   panel: HealthPanel;
   tab: Tab;
@@ -341,6 +342,7 @@ function PanelBody({
   /** Today, the teams and the choice; not there while it is read. */
   desk: Desk | undefined;
   onTab: (tab: Tab) => void;
+  onSettings: () => void;
   onChanged: () => void;
   onRetry: () => void;
   onConnect: () => void;
@@ -374,7 +376,7 @@ function PanelBody({
   }
   return (
     <>
-      {desk && <DayLines desk={desk} />}
+      {desk && <DayLines desk={desk} onSettings={onSettings} />}
       {running ? (
         <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>
       ) : (
@@ -553,38 +555,43 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             </p>
           </div>
           <div className="bh-tools">
-            <button
-              type="button"
-              className={settings !== 'open' ? 'bh-small is-here' : 'bh-small'}
-              aria-current={settings !== 'open' ? 'page' : undefined}
-              onClick={() => {
-                setTab('needs');
-                setSettings('closed');
-                closeSuggestion();
-              }}
-            >
-              Today
-            </button>
-            <a className="bh-small" href={logHref}>
-              Log
-            </a>
-            {p?.usesPlan && <span className="bh-plan">Uses your Claude plan</span>}
-            <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
-              {running && <span className="bh-spin" aria-hidden="true" />}
-              {running ? 'Checking the board' : 'Check the board now'}
-            </button>
-            <button
-              ref={gear}
-              type="button"
-              className="bh-small"
-              aria-expanded={settings === 'open'}
-              onClick={() => {
-                closeSuggestion();
-                setSettings((v) => (v === 'open' ? 'closing' : 'open'));
-              }}
-            >
-              Settings
-            </button>
+            {/* the first look is a page of its own: nothing but its three choices and the way out */}
+            {!firstLook && (
+              <>
+                <button
+                  type="button"
+                  className={settings !== 'open' ? 'bh-small is-here' : 'bh-small'}
+                  aria-current={settings !== 'open' ? 'page' : undefined}
+                  onClick={() => {
+                    setTab('needs');
+                    setSettings('closed');
+                    closeSuggestion();
+                  }}
+                >
+                  Today
+                </button>
+                <a className="bh-small" href={logHref}>
+                  Log
+                </a>
+                {p?.usesPlan && <span className="bh-plan">Uses your Claude plan</span>}
+                <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
+                  {running && <span className="bh-spin" aria-hidden="true" />}
+                  {running ? 'Checking the board' : 'Check the board now'}
+                </button>
+                <button
+                  ref={gear}
+                  type="button"
+                  className="bh-small"
+                  aria-expanded={settings === 'open'}
+                  onClick={() => {
+                    closeSuggestion();
+                    setSettings((v) => (v === 'open' ? 'closing' : 'open'));
+                  }}
+                >
+                  Settings
+                </button>
+              </>
+            )}
             <button type="button" className="bh-small" onClick={onClose}>
               Close
             </button>
@@ -653,6 +660,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             <PanelBody
               desk={d}
               onTab={setTab}
+              onSettings={() => setSettings('open')}
               asked={asked}
               cards={
                 !actions.data && (actions.isError || actions.isPending) ? (

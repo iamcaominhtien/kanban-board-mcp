@@ -1820,6 +1820,7 @@ describe('the page Board AI', () => {
   const today: Desk = {
     day: {
       text: ['1 ticket is stuck.', 'I tidied nothing this morning.', '1 thing needs your yes.'],
+      greet: true,
       byAi: false,
       at: null,
       nextLook: null,
@@ -1850,6 +1851,8 @@ describe('the page Board AI', () => {
     expect(screen.getByTestId('first-look')).toBeTruthy();
     expect(screen.queryByTestId('insight-stuck')).toBeNull();
     expect(screen.queryByLabelText('Ask Board AI')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check the board now' })).toBeNull();
   });
 
   it('shows the lines of today, the teams and the field that asks', () => {

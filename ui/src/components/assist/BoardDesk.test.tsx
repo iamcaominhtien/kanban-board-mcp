@@ -11,6 +11,7 @@ vi.mock('./assistUi', () => ({ TicketPill: ({ id }: { id: string }) => <span>{id
 const desk = (over: Partial<Desk> = {}): Desk => ({
   day: {
     text: ['2 tickets are stuck, 1 is late.', 'I tidied 4 things this morning.', '3 things need your yes.'],
+    greet: true,
     byAi: false,
     at: null,
     nextLook: null,
@@ -51,6 +52,18 @@ describe('the lines of today', () => {
       'I tidied 4 things this morning.',
       '3 things need your yes.',
     ]);
+  });
+});
+
+describe('a board that is off', () => {
+  it('takes no greeting and leads to the settings', () => {
+    const onSettings = vi.fn();
+    const off = desk({ mode: 'off' });
+    off.day = { ...off.day, greet: false, text: ['Board AI is off on this board.'] };
+    render(<DayLines desk={off} onSettings={onSettings} />);
+    expect(screen.getByTestId('desk-day').textContent).not.toContain('Good morning');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it on again in Settings' }));
+    expect(onSettings).toHaveBeenCalled();
   });
 });
 

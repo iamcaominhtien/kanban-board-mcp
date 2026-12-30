@@ -66,10 +66,13 @@ async fn the_first_choice_stands_and_a_reader_chooses_nothing() {
     let taken = choose(&f, &pid, "help", true).await;
     taken.assert_status(409);
     assert_eq!(taken.detail()["mode"], "tell");
+    assert_eq!(shown["day"]["text"][0], "Board AI looks after this board now.", "{shown}");
     // from Settings the choice is changed
     choose(&f, &pid, "help", false).await.assert_status(200);
     let shown = desk(&f, &pid).await;
     assert_eq!((shown["mode"].clone(), shown["ai_on"].clone()), (json!("help"), json!(true)), "{shown}");
+    choose(&f, &pid, "off", false).await.assert_status(200);
+    assert_eq!(desk(&f, &pid).await["day"]["text"], json!(["Board AI is off on this board."]));
 }
 
 #[tokio::test]

@@ -47,7 +47,7 @@ export default {
       const { schedule } = await api('GET', `/projects/${ids.project}/ai/assist/health`);
       if (schedule.ai || schedule.ask_teams || schedule.may.comment !== 'leaves' || !schedule.chosen)
         throw new Error('the choice: ' + JSON.stringify(schedule));
-      await d.getByTestId('desk-day').getByText(/^Good (morning|afternoon|evening)\. All quiet\./).waitFor();
+      await d.getByTestId('desk-day').getByText('Board AI looks after this board now.').waitFor();
       await d.getByTestId('teams-say').getByText('This project has no AI team, so there is nobody to ask.').waitFor();
     });
 

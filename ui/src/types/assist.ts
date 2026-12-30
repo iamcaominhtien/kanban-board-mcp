@@ -699,7 +699,14 @@ export interface DeskTeam {
 
 /** What the desk of Board AI adds to the findings and the suggestions: today, the teams and the choice. */
 export interface Desk {
-  day: { text: string[]; byAi: boolean; at: string | null; nextLook: string | null; nextFull: string | null };
+  day: {
+    text: string[];
+    greet: boolean;
+    byAi: boolean;
+    at: string | null;
+    nextLook: string | null;
+    nextFull: string | null;
+  };
   done: { total: number; since: string };
   teams: DeskTeam[];
   mode: BoardMode | null;

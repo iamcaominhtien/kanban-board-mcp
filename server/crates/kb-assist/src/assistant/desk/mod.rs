@@ -196,12 +196,25 @@ pub async fn view(
     let last = round::last_full(session, project_id).await?;
     let next_look = panel.get("next_look").cloned().unwrap_or(Value::Null);
     let digest = panel.get("digest").cloned().unwrap_or(Value::Null);
+    let chosen = stored.get("chosen").is_some_and(|v| !v.is_null());
+    let next_full = panel.get("next_full").cloned().unwrap_or(Value::Null);
+    let (text, greet) = if chosen && mode == "off" {
+        (words::off_lines(), false)
+    } else if chosen && last.is_none() {
+        (words::first_lines(next_full.as_str()), false)
+    } else {
+        let text = words::day_lines(counts, last.as_ref().map(|r| r.started_at.as_str()), next_look.as_str());
+        // "All quiet" is one line and takes no greeting
+        let greet = text.len() > 1;
+        (text, greet)
+    };
     let day = json!({
-        "text": words::day_lines(counts, last.as_ref().map(|r| r.started_at.as_str()), next_look.as_str()),
+        "text": text,
+        "greet": greet,
         "by_ai": digest.get("by_ai").and_then(Value::as_bool).unwrap_or(false),
         "at": last.as_ref().and_then(|r| r.ended_at.clone()),
         "next_look": next_look,
-        "next_full": panel.get("next_full").cloned().unwrap_or(Value::Null),
+        "next_full": next_full,
         "numbers": words::numbers(&digest),
     });
     let mut out = json!({
