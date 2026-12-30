@@ -33,6 +33,9 @@
   --num-trim: -0.18em;
   --paint-amber: #efa92b;
   --paint-clock: #fff1d2;
+  /* two of the thirty colours of a painting (paint/colours.json) that only some paintings draw with */
+  --paint-cream-deep: #fbf0cc;
+  --paint-line-blue: #8aa9e8;
   --paint-coral-soft: #ff9c80;
   --paint-house: #3a5590;
   --paint-lamp: #fffbea;
@@ -63,6 +66,7 @@
   --blue: #2f55b0;
   --butter: #fbe7a1;
   --card-todo: #f7f0d8;
+  --clock-ink: #fff6dc;
   --cream: #fff6dc;
   --cream-soft: #fff9e6;
   --dash-rest: rgb(14 26 58 / 20%);

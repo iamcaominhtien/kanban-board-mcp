@@ -2,7 +2,7 @@
 /**
  * Every state `design/detail/states.json` names for the screens is opened once, and its words are looked for. A state
  * added to the design without a way to open it fails the first test. Names of screens and projects are the design's
- * samples. The row "Background" is not there yet (it comes with the piece that brings other paintings).
+ * samples.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

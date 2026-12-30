@@ -5,9 +5,20 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { fits, keyOf, slot, type Box, type Place, type WidgetSize } from '../layout';
 import { useLeave } from '../useLeave';
+import { usePainting } from '../paint/context';
+import type { PaintingId } from '../paint/paintings';
 import { widgetOf } from '../widgets';
 import type { WidgetKind } from '../widgets/types';
-import { CATEGORIES, inCategory, matching, reasonFor, type CategoryId, type Item, type Times } from './catalog';
+import {
+  aboutIn,
+  CATEGORIES,
+  inCategory,
+  matching,
+  reasonFor,
+  type CategoryId,
+  type Item,
+  type Times,
+} from './catalog';
 import { choicesFor } from './choices';
 import { Picture, pictureOf, type Shown } from './Picture';
 import { Question } from './Question';
@@ -185,13 +196,14 @@ export const loading = (
 );
 
 /** What a widget's line says: why it is offered now, on "For you now" and in a search, else what it is. */
-function wordsOf(item: Item, offered: boolean, shown: Shown, times: Times): string {
-  return (offered && reasonFor(item.id, shown.snapshot, times)) || item.about;
+function wordsOf(item: Item, offered: boolean, shown: Shown, times: Times, painting: PaintingId): string {
+  return (offered && reasonFor(item.id, shown.snapshot, times)) || aboutIn(item, painting);
 }
 
 /** The gallery: its categories and find field at the left, the widgets of the chosen category at the right. */
 export function Gallery(props: GalleryProps) {
   const { box, arranging, shown, times, layout, start } = props;
+  const painting = usePainting();
   const [category, setCategory] = useState<CategoryId>(start?.category ?? 'now');
   const [query, setQuery] = useState(start?.query ?? '');
   const [picks, setPicks] = useState<Record<string, WidgetSize>>(start?.picks ?? {});
@@ -202,7 +214,7 @@ export function Gallery(props: GalleryProps) {
   const ready = layout === 'ready';
   const searching = query.trim() !== '';
   let items: Item[] = [];
-  if (ready) items = searching ? matching(query, nameOf) : inCategory(category, shown.snapshot, times);
+  if (ready) items = searching ? matching(query, nameOf, painting) : inCategory(category, shown.snapshot, times);
   const title = searching ? `Found ${items.length}` : CATEGORIES.find(([id]) => id === category)?.[1];
   const offered = searching || category === 'now';
   const height = galleryHeight(box, arranging.places);
@@ -282,7 +294,7 @@ export function Gallery(props: GalleryProps) {
               <GalleryItem
                 key={item.id}
                 kind={kind}
-                words={wordsOf(item, offered, shown, times)}
+                words={wordsOf(item, offered, shown, times, painting)}
                 pick={picks[item.id]}
                 onPick={(size) => setPicks((p) => ({ ...p, [item.id]: size }))}
                 arranging={arranging}

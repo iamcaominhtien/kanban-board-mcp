@@ -1,4 +1,5 @@
 /** "At work": how many tickets an AI is at, and at 2 × 2 the first three of them. */
+import { Drawn } from '../paint/drawings';
 import { atWork } from './cardsOf';
 import { short } from './format';
 import { RINGS_WORK, WAVES_WORK } from './moreArt';
@@ -18,7 +19,9 @@ export function AtWork(props: WidgetProps) {
   if (first && wide) {
     body = (
       <>
-        <Art size="2x1">{RINGS_WORK}</Art>
+        <Art size="2x1">
+          <Drawn own={RINGS_WORK} paint={(d) => d.big(236, 64, 63, 'work')} />
+        </Art>
         <span className="wg-n n-74">{short(busy.length)}</span>
         <span>
           <span className="wg-b b-18">at work</span>

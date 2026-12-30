@@ -36,6 +36,7 @@ function settingsOf(setup, shared) {
     ...(setup.project === screens.ALL_RUNS && { allRuns: true }),
     days: setup.days,
     movement: setup.movement,
+    background: setup.background,
     own: setup.own,
     ...shared,
     lock: { ...shared.lock, show: setup.lock },
@@ -51,6 +52,7 @@ function setupChange(before, after) {
   if (after.project !== before.project) change.last = after.project;
   if (after.days !== before.days) change.days = after.days;
   if (after.movement !== before.movement) change.movement = after.movement;
+  if (after.background && after.background !== before.background) change.background = after.background;
   if (after.lock?.show && after.lock.show !== before.lock.show) change.lock = after.lock.show;
   if (after.own !== undefined && !same(after.own, before.own)) change.own = after.own;
   return change;
@@ -156,12 +158,15 @@ function createScreenBook({ screen, read, save, now = Date.now }) {
       last: before.project,
       days: before.days,
       movement: before.movement,
+      // a settings file from before the paintings names none
+      ...(before.background && { background: before.background }),
       lock: before.lock?.show ?? 'board',
       own: before.own ?? {},
     };
     let list = screens.update(entries(), main, change);
     const { days, movement, project, last } = change;
-    const forAll = { days, movement, project, last };
+    const { background } = change;
+    const forAll = { days, movement, project, last, ...(background && { background }) };
     for (const entry of list.filter((e) => e.key !== main && e.set_up && !e.same_as)) {
       list = screens.update(list, entry.key, forAll);
     }

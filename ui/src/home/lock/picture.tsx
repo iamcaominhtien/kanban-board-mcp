@@ -51,6 +51,7 @@ function Picture({ box, seen, settings }: PictureProps) {
     <CastContext.Provider value={cast}>
       <LockView
         saved
+        background={settings.background}
         box={box}
         {...seen}
         now={Date.now()}

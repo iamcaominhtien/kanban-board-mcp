@@ -57,7 +57,7 @@ function asking(question: Question, snapshot: HomeSnapshot | null, opens: Opens)
         role={outside ? 'guest' : (asker.role ?? 'lead')}
         team={{ name: (outside ? asker.label : asker.team) ?? '', color: colorOf(snapshot, asker.team) }}
         state="ask"
-        size={138}
+        size={108}
         subject={question.ticketId ? `ticket:${question.ticketId}` : undefined}
         spoken
       />
@@ -65,7 +65,7 @@ function asking(question: Question, snapshot: HomeSnapshot | null, opens: Opens)
   );
 }
 
-/** The one who asks, at the upper right of "Your turn" at 2 × 2; `null` for no question. */
+/** The one who asks, at the upper left of "Your turn" at 2 × 2; `null` for no question. */
 export function AsksOnTop({
   question,
   snapshot,

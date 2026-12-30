@@ -1,4 +1,5 @@
 /** The widgets of Home as pictures, in one centred row, and the two of the quiet night (`LkRest`). */
+import { useDrawings } from '../paint/drawings';
 import type { Box } from '../layout';
 import { moon } from '../widgets/shelfArt';
 import type { HomeSnapshot } from '../types';
@@ -77,6 +78,23 @@ const STARS: readonly (readonly [number, number])[] = [
   [222, 90],
 ];
 
+/** The star of The Starry Night, one of those on "done today". */
+const star = (x: number, y: number) => (
+  <>
+    <circle
+      cx={x}
+      cy={y}
+      r="11"
+      fill="none"
+      stroke="var(--yellow)"
+      strokeWidth="5"
+      strokeLinecap="round"
+      strokeDasharray="4 7"
+    />
+    <circle cx={x} cy={y} r="5" fill="var(--orange)" />
+  </>
+);
+
 const DAY = 86_400_000;
 
 /** The calendar day after the day of `now`. */
@@ -115,13 +133,14 @@ function waitingWords(snapshot: HomeSnapshot): string {
 
 /** "Nobody is working": the quiet night and what was done today. */
 export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot; now: number }) {
+  const drawings = useDrawings();
   const [quiet, done] = placeRow(box, [294, 294], box.height - WIDGETS_UP);
   const next = nextRun(snapshot, now);
   return (
     <Layer name="lock-row lock-rest">
       <div className="wg wg-2x1 t-navy" style={{ left: quiet.x, top: quiet.y }}>
         <div className="wg-p">
-          <Art size="2x1">{moon(62)}</Art>
+          <Art size="2x1">{moon(62, undefined, drawings)}</Art>
           <Head>Nobody is working</Head>
           <span className="wg-b b-18 w-150">{waitingWords(snapshot)}</span>
           {next && <span className="wg-s low">{next}</span>}
@@ -131,19 +150,7 @@ export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot;
         <div className="wg-p">
           <Art size="2x1">
             {STARS.map(([x, y]) => (
-              <g key={`${x}-${y}`}>
-                <circle
-                  cx={x}
-                  cy={y}
-                  r="11"
-                  fill="none"
-                  stroke="var(--yellow)"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeDasharray="4 7"
-                />
-                <circle cx={x} cy={y} r="5" fill="var(--orange)" />
-              </g>
+              <g key={`${x}-${y}`}>{drawings ? drawings.small(x, y, 14) : star(x, y)}</g>
             ))}
           </Art>
           <span className="wg-n">{snapshot.doneToday ?? 0}</span>

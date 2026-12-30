@@ -30,6 +30,7 @@ const BEFORE = {
   project: 'p-2',
   days: 30,
   movement: 'calm',
+  background: 'magpie',
   backlog: false,
   suggest: false,
   own: { side: { '16:9': [] } },
@@ -47,6 +48,7 @@ test('what Home remembered before becomes the main screen, and holds on the othe
     project: 'p-2',
     days: 30,
     movement: 'calm',
+    background: 'magpie',
     own: { side: { '16:9': [] } },
     backlog: false,
     suggest: false,
@@ -54,6 +56,7 @@ test('what Home remembered before becomes the main screen, and holds on the othe
   });
   const other = book.effectiveOf('s2');
   assert.deepStrictEqual([other.layout, other.days, other.movement, other.project], ['picture', 30, 'calm', 'p-1']);
+  assert.strictEqual(other.background, 'magpie');
   // taken over once: a later kb.home.v1 changes nothing
   book.adopt({ ...BEFORE, days: 1 });
   assert.strictEqual(book.settings('s1').days, 30);
@@ -65,6 +68,15 @@ test('a new owner has a new second screen, whatever the old switch for other dis
     book.entries().map((e) => e.set_up),
     [true, false],
   );
+});
+
+test('each screen keeps its own painting', () => {
+  const { book } = world({ homeIntroduced: true, home: { displays: 'all' } });
+  book.adopt(null);
+  book.act({ do: 'change', key: 's2', change: { same_as: null } });
+  book.write('s2', { ...book.settings('s2'), background: 'city' });
+  assert.strictEqual(book.settings('s2').background, 'city');
+  assert.strictEqual(book.settings('s1').background, 'starry');
 });
 
 test('a page writes only what it changed: a follower writes the shared setup and the rest stays', () => {

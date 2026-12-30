@@ -304,6 +304,13 @@ describe('the part "Screens"', () => {
     expect(screen.queryByText(/Each screen shows its number for/)).toBeNull();
   });
 
+  it('has a painting for each screen', async () => {
+    const { bridge } = await openPanel(viewOf([setup('s1'), setup('s2')]));
+    await press(/^Background:/);
+    await press('Sunflowers', 'option');
+    expect(bridge.act).toHaveBeenLastCalledWith({ do: 'change', key: 's1', change: { background: 'flowers' } });
+  });
+
   it('has a lock screen choice for each screen, also for one that shows nothing', async () => {
     const { bridge } = await openPanel(viewOf([setup('s1', { show: 'nothing' }), setup('s2')]));
     await press(/^Lock screen: Board/);

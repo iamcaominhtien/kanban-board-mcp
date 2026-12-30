@@ -5,7 +5,7 @@
   flex-direction: column;
   align-items: center;
   width: var(--size-340);
-  color: var(--cream);
+  color: var(--clock-ink);
   text-shadow: var(--shadow-clock);
   z-index: var(--layer-widget);
 }

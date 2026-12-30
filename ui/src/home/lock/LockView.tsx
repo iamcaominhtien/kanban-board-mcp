@@ -7,6 +7,8 @@ import { deskStyle } from '../desk';
 import '../home.css';
 import { shownColumns, type Box } from '../layout';
 import { Painting } from '../Painting';
+import { PaintingContext, usePainting } from '../paint/context';
+import { paintingOf } from '../paint/paintings';
 import '../tokens.css';
 import type { HomeSnapshot, HomeTicket } from '../types';
 import type { Reading } from '../useSnapshot';
@@ -57,6 +59,8 @@ export interface LockViewProps {
   saved?: boolean;
   /** The small one in Settings: unscaled, and not the page's main content. */
   preview?: boolean;
+  /** The stored name of the painting; The Starry Night when it is missing or not known. */
+  background?: string;
 }
 
 /** Where the column heads stand: higher while a question stands under the board. */
@@ -74,8 +78,11 @@ function AsOf({ at }: { at: number }) {
 
 function Clock({ box, now, asOf, head }: { box: Box; now: number; asOf: number | null; head: number }) {
   const [look, top] = CLOCKS[box.ratio];
+  const painting = usePainting();
+  // on a wide screen the white roses of the garden stand in the middle: its clock stands left of them
+  const aside = painting === 'garden' && (box.ratio === '16x9' || box.ratio === '21x9');
   const style: CSSProperties = {
-    left: Math.round(box.width / 2) - 170,
+    left: Math.round(box.width * (aside ? 0.22 : 0.5)) - 170,
     top: box.ratio === '9x16' ? Math.min(top, head - 240) : top,
   };
   // a 12-hour time says AM or PM small beside it, so that the clock stays one line
@@ -202,27 +209,30 @@ export function LockView(props: LockViewProps) {
   const style = saved || preview ? { ...deskStyle(box), zoom: 1 } : deskStyle(box);
   const Root = preview ? 'div' : 'main';
   const classes = ['desk lock', lively && 'is-live', saved && 'is-saved'].filter(Boolean).join(' ');
+  const painting = paintingOf(props.background);
   return (
     <SavedContext.Provider value={saved}>
-      <Root className={classes} style={style}>
-        <Painting box={box} />
-        {!saved && <Clock box={box} now={now} asOf={state === 'offline' ? since : null} head={headOf(box, asks)} />}
-        {saved && state === 'offline' && since !== null && (
-          <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
-        )}
-        {data && !note && <Body props={props} data={data} waiters={waiters} backlog={backlog} />}
-        {asks && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
-        {note && (
-          <div className="lock-line" style={{ top: box.height - 160 }}>
-            {note}
-          </div>
-        )}
-        {!saved && (
-          <div className="lock-pass" style={{ left: Math.round(box.width / 2) - 162, top: box.height - 88 }}>
-            Password, drawn by the system
-          </div>
-        )}
-      </Root>
+      <PaintingContext.Provider value={painting}>
+        <Root className={classes} style={style} data-painting={painting}>
+          <Painting box={box} />
+          {!saved && <Clock box={box} now={now} asOf={state === 'offline' ? since : null} head={headOf(box, asks)} />}
+          {saved && state === 'offline' && since !== null && (
+            <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
+          )}
+          {data && !note && <Body props={props} data={data} waiters={waiters} backlog={backlog} />}
+          {asks && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
+          {note && (
+            <div className="lock-line" style={{ top: box.height - 160 }}>
+              {note}
+            </div>
+          )}
+          {!saved && (
+            <div className="lock-pass" style={{ left: Math.round(box.width / 2) - 162, top: box.height - 88 }}>
+              Password, drawn by the system
+            </div>
+          )}
+        </Root>
+      </PaintingContext.Provider>
     </SavedContext.Provider>
   );
 }

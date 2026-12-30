@@ -1,0 +1,81 @@
+{
+ "loop": {
+  "frames": 16,
+  "ms": 125
+ },
+ "strips": {
+  "koi-top": {
+   "file": "water-lilies-koi-top.webp",
+   "frameSize": 410
+  },
+  "koi-mid": {
+   "file": "water-lilies-koi-mid.webp",
+   "frameSize": 427
+  },
+  "koi-right": {
+   "file": "water-lilies-koi-right.webp",
+   "frameSize": 427
+  },
+  "koi-low": {
+   "file": "water-lilies-koi-low.webp",
+   "frameSize": 410
+  },
+  "dragonfly": {
+   "file": "water-lilies-dragonfly.webp",
+   "frameSize": 342
+  },
+  "dragonfly-right": {
+   "file": "water-lilies-dragonfly-right.webp",
+   "frameSize": 342
+  }
+ },
+ "ratios": {
+  "16x10": {
+   "file": "water-lilies-16x10.webp",
+   "width": 2880,
+   "height": 1800,
+   "places": [
+    { "strip": "koi-top", "x": 1708, "y": 728, "size": 410 },
+    { "strip": "koi-mid", "x": 873, "y": 1124, "size": 427 },
+    { "strip": "koi-right", "x": 1905, "y": 1513, "size": 427 },
+    { "strip": "dragonfly", "x": 1021, "y": 494, "size": 342 },
+    { "strip": "dragonfly-right", "x": 2077, "y": 1365, "size": 342 }
+   ]
+  },
+  "16x9": {
+   "file": "water-lilies-16x9.webp",
+   "width": 3840,
+   "height": 2160,
+   "places": [
+    { "strip": "koi-top", "x": 2278, "y": 649, "size": 547 },
+    { "strip": "koi-mid", "x": 1164, "y": 1178, "size": 569 },
+    { "strip": "koi-right", "x": 2540, "y": 1697, "size": 569 },
+    { "strip": "dragonfly", "x": 1362, "y": 337, "size": 456 },
+    { "strip": "dragonfly-right", "x": 2770, "y": 1499, "size": 456 }
+   ]
+  },
+  "21x9": {
+   "file": "water-lilies-21x9.webp",
+   "width": 3440,
+   "height": 1440,
+   "places": [
+    { "strip": "koi-top", "x": 2040, "y": 173, "size": 490 },
+    { "strip": "koi-mid", "x": 1043, "y": 647, "size": 510 },
+    { "strip": "koi-right", "x": 2275, "y": 1112, "size": 510 },
+    { "strip": "dragonfly", "x": 1220, "y": -106, "size": 408 },
+    { "strip": "dragonfly-right", "x": 2481, "y": 934, "size": 408 }
+   ]
+  },
+  "9x16": {
+   "file": "water-lilies-9x16.webp",
+   "width": 1440,
+   "height": 2560,
+   "places": [
+    { "strip": "koi-top", "x": 1233, "y": 1115, "size": 379 },
+    { "strip": "koi-mid", "x": 460, "y": 1482, "size": 395 },
+    { "strip": "koi-low", "x": 8, "y": 2135, "size": 379 },
+    { "strip": "dragonfly", "x": 598, "y": 898, "size": 316 }
+   ]
+  }
+ }
+}

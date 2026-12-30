@@ -1,4 +1,5 @@
 /** The widgets that show what others have: "Waiting on someone" and "Checks". */
+import { useDrawings } from '../paint/drawings';
 import { age, short } from './format';
 import { opener } from './open';
 import { houses, type PullState } from './shelfArt';
@@ -58,6 +59,7 @@ const RANK: Record<PullState, number> = { failed: 0, running: 1, passed: 2 };
 
 /** The pull requests the board watches and what CI says of each. A click opens the ticket of the first that failed. */
 export function Checks(props: WidgetProps) {
+  const drawings = useDrawings();
   const pulls = [...(props.snapshot?.pulls ?? [])].sort((a, b) => RANK[a.state] - RANK[b.state]);
   const first = pulls[0];
   const hidden = pulls.length - 3;
@@ -74,7 +76,12 @@ export function Checks(props: WidgetProps) {
     >
       {first ? (
         <>
-          <Art size="2x1">{houses(pulls.map((p) => p.state))}</Art>
+          <Art size="2x1">
+            {houses(
+              pulls.map((p) => p.state),
+              drawings,
+            )}
+          </Art>
           <Head right={hidden > 0 ? `${short(hidden)} more` : 'PR and CI'}>Checks</Head>
           <span className="wg-pulls">
             {pulls.slice(0, 3).map((p) => (

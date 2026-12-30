@@ -33,7 +33,11 @@ export function Switch({ name, on, onTurn }: { name: string; on: boolean; onTurn
 export interface Option<T> {
   value: T;
   words: string;
+  /** A small picture of what the value looks like. */
+  picture?: string;
 }
+
+const thumb = (picture: string | undefined) => picture && <img className="sel-thumb" alt="" src={picture} />;
 
 interface ListProps<T> {
   name: string;
@@ -103,7 +107,8 @@ function List<T extends string | number>({ name, value, options, onChoose, onClo
           aria-selected={option.value === value}
           onClick={() => onChoose(option.value)}
         >
-          <span>{option.words}</span>
+          {thumb(option.picture)}
+          <span className="sel-words">{option.words}</span>
           <span aria-hidden="true">{option.value === value ? '✓' : ''}</span>
         </button>
       ))}
@@ -130,7 +135,8 @@ export function Choice<T extends string | number>({ name, value, options, words,
     setOpen(false);
     button.current?.focus();
   };
-  const shown = options.find((o) => o.value === value)?.words ?? words ?? options[0]?.words;
+  const chosen = options.find((o) => o.value === value);
+  const shown = chosen?.words ?? words ?? options[0]?.words;
   return (
     <>
       <button
@@ -144,7 +150,8 @@ export function Choice<T extends string | number>({ name, value, options, words,
         title={off}
         onClick={() => setOpen(!off && !open)}
       >
-        <span>{shown}</span>
+        {thumb(chosen?.picture)}
+        <span className="sel-words">{shown}</span>
         <svg className="i-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="M6 9l6 6 6-6" strokeWidth="3" strokeLinecap="round" />
         </svg>
