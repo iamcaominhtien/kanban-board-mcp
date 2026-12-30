@@ -58,6 +58,8 @@ pub(crate) struct LastLook {
     pub brought: Option<String>,
     /// The ticket that was made for a conflict with the base branch.
     pub conflict: Option<String>,
+    /// The two commits that were tried last and clash.
+    pub clashed: Option<Clash>,
     /// Why the base branch could not be brought in.
     pub blocked: Option<String>,
     /// The tickets made for an open line, by the line's key.
@@ -82,6 +84,16 @@ pub(crate) struct LastLook {
     pub fine: Vec<Fine>,
     /// What the owner answered each time they were asked about bugs.
     pub decided: Vec<Decided>,
+}
+
+/// Two commits that git could not merge.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Clash {
+    /// The release branch's.
+    pub release: String,
+    /// The base branch's.
+    pub base: String,
 }
 
 /// One answer to "Two last runs found bugs. What now?".
@@ -690,6 +702,19 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
         change(&key, |look| look.blocked = Some(said)).await?;
         return Ok(Brought::Blocked(why));
     }
+    let tried = Clash {
+        release: git::commit(folder, "HEAD").await.map_err(other)?.unwrap_or_default(),
+        base: git::tip(folder, base).await.map_err(other)?.unwrap_or_default(),
+    };
+    // The same two commits clash again, and a ticket says so. A try would put the folder in the middle of a merge for
+    // a moment, where a run, a Go or a person can meet it: the board tries again when one of the two has moved.
+    if !again && look.conflict.is_some() && look.clashed.as_ref() == Some(&tried) {
+        // the folder is all right again: what was in the way is not said any more
+        if look.blocked.is_some() {
+            change(&key, |look| look.blocked = None).await?;
+        }
+        return Ok(Brought::Nothing);
+    }
     let message = format!("Bring {base} into release {}", release.version);
     match git::bring_base_in(folder, base, &message).await {
         Ok(head) => {
@@ -704,13 +729,13 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
         Err(git::Stopped::Conflict(files)) => {
             let session = database::session();
             if look.conflict.is_some() && !again {
-                // the folder is all right again: what was in the way is not said any more
-                if look.blocked.is_some() {
-                    change(&key, |look| look.blocked = None).await?;
-                }
+                change(&key, |look| {
+                    look.clashed = Some(tried);
+                    look.blocked = None;
+                })
+                .await?;
                 return Ok(Brought::Nothing);
             }
-            let tip = git::tip(folder, base).await.map_err(other)?.unwrap_or_default();
             let title = format!("Bring in {base}: conflict in {}", files.join(", "));
             let steps = format!(
                 "`{base}` and `{}` changed the same lines. Merge `{base}` into this ticket's branch, bring the two \
@@ -719,11 +744,12 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
                 files.join(", ")
             );
             let before = look.conflict.as_deref().unwrap_or_default();
-            let request = format!("{key}:conflict:{tip}:{before}");
+            let request = format!("{key}:conflict:{}:{before}", tried.base);
             let made = make(&session, release, &title, &steps, &request, true).await?;
             let kept = made.clone();
             change(&key, |look| {
                 look.conflict = Some(kept);
+                look.clashed = Some(tried);
                 look.blocked = None;
             })
             .await?;
