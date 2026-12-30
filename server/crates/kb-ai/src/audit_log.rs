@@ -105,7 +105,14 @@ fn of_project(project_id: &str, filters: &Filters) -> Select<ai_audit::Entity> {
     audit::filtered(ai_audit::Entity::find().filter(ai_audit::Column::ProjectId.eq(project_id)), filters)
 }
 
+/// How far back in the whole log a page is first looked for. See [`page`].
+const WINDOW: i64 = 2000;
+
 /// One page, newest first: the entries under `before_seq`, and whether older ones exist.
+///
+/// A page is first looked for in the newest numbers of the whole log, read along the index of `seq`: with
+/// `project_id = ?` SQLite reads by the project's index and sorts the whole log of the project, which is slow for a
+/// long one. A project with few entries there does not fill the page, and its own index is then the fast way.
 ///
 /// # Errors
 ///
@@ -118,21 +125,33 @@ pub async fn page(
     before_seq: Option<i64>,
     limit: u64,
 ) -> Result<(Vec<ai_audit::Model>, bool), DbErr> {
-    // a page is read newest first along the index of `seq`, which stops at the page's end: with `project_id = ?` SQLite
-    // reads by the project's index and sorts the whole log. The index of the member or the run is still the better one
-    let mut stmt = if filters.member_id.is_none() && filters.run_id.is_none() {
-        let project = Expr::expr(Func::coalesce([Expr::col(ai_audit::Column::ProjectId), Expr::val("")]));
-        audit::filtered(ai_audit::Entity::find().filter(project.eq(project_id)), filters)
-    } else {
-        of_project(project_id, filters)
+    let narrowed = |mut stmt: Select<ai_audit::Entity>| {
+        if let Some(ending) = ending {
+            stmt = stmt.filter(ended(ending));
+        }
+        if let Some(before) = before_seq {
+            stmt = stmt.filter(ai_audit::Column::Seq.lt(before));
+        }
+        stmt.order_by_desc(ai_audit::Column::Seq).limit(limit + 1)
     };
-    if let Some(ending) = ending {
-        stmt = stmt.filter(ended(ending));
+    // the index of the member or of the run is better than either way
+    let mut rows = Vec::new();
+    if filters.member_id.is_none() && filters.run_id.is_none() {
+        let newest: Option<Option<i32>> = ai_audit::Entity::find()
+            .select_only()
+            .column_as(ai_audit::Column::Seq.max(), "newest")
+            .into_tuple()
+            .one(session)
+            .await?;
+        let top = before_seq.unwrap_or_else(|| i64::from(newest.flatten().unwrap_or(0)) + 1);
+        let project = Expr::expr(Func::coalesce([Expr::col(ai_audit::Column::ProjectId), Expr::val("")]));
+        let near =
+            ai_audit::Entity::find().filter(project.eq(project_id)).filter(ai_audit::Column::Seq.gte(top - WINDOW));
+        rows = narrowed(audit::filtered(near, filters)).all(session).await?;
     }
-    if let Some(before) = before_seq {
-        stmt = stmt.filter(ai_audit::Column::Seq.lt(before));
+    if rows.len() as u64 <= limit {
+        rows = narrowed(of_project(project_id, filters)).all(session).await?;
     }
-    let mut rows = stmt.order_by_desc(ai_audit::Column::Seq).limit(limit + 1).all(session).await?;
     let more = rows.len() as u64 > limit;
     rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     Ok((rows, more))
@@ -144,8 +163,8 @@ pub async fn page(
 ///
 /// When the database fails.
 pub async fn counts(project_id: &str, filters: &Filters, ending: Option<Ending>) -> Result<Map<String, Value>, DbErr> {
-    // three reads, each on a connection of its own, so that a long log takes as long as the slowest and not all three
-    let (first, second, third) = (kb_db::session(), kb_db::session(), kb_db::session());
+    // two sessions, so that the long count of the groups does not wait for the two short ones
+    let (first, second) = (kb_db::session(), kb_db::session());
     let groups = of_project(project_id, filters)
         .filter(ai_audit::Column::RevertedAt.is_null())
         .select_only()
@@ -157,8 +176,8 @@ pub async fn counts(project_id: &str, filters: &Filters, ending: Option<Ending>)
         .into_tuple::<(String, String, i64)>();
     let undone = of_project(project_id, filters).filter(ended(Ending::Undone));
     let working = of_project(project_id, filters).filter(ended(Ending::AtWork));
-    let (groups, undone, working) =
-        tokio::try_join!(groups.all(&first), counted(&second, undone), counted(&third, working))?;
+    let others = async { Ok::<_, DbErr>((counted(&second, undone).await?, counted(&second, working).await?)) };
+    let (groups, (undone, working)) = tokio::try_join!(groups.all(&first), others)?;
     let mut by: HashMap<Ending, i64> = HashMap::new();
     for (action, result, n) in &groups {
         let key = if REFUSALS.contains(&result.as_str()) {

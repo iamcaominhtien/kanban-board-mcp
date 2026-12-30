@@ -7,7 +7,7 @@ use kb_ai::audit_log::{self, Ending};
 use kb_base::error::{Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, time};
 use kb_db::Session;
-use kb_db::entities::{ai_audit, board_action, project};
+use kb_db::entities::{ai_audit, board_action, member, project, ticket};
 use kb_db::sea_orm::EntityTrait;
 use kb_doctext::docs_access;
 use serde::Deserialize;
@@ -130,6 +130,30 @@ async fn undo_of(session: &Session, row: &ai_audit::Model) -> ApiResult<Map<Stri
     Ok(out)
 }
 
+/// What the entry names that is not there any more: `member_gone` (a team that was removed) and `ticket_gone`.
+async fn gone(session: &Session, row: &ai_audit::Model) -> ApiResult<Map<String, Value>> {
+    let mut out = Map::new();
+    if let Some(id) = row.member_id.as_deref().filter(|id| !id.is_empty()) {
+        let found = member::Entity::find_by_id(id).one(session).await?;
+        out.insert("member_gone".into(), json!(found.is_none_or(|m| m.kind == "ai_removed")));
+    }
+    if let Some(key) = row.target.as_deref().filter(|t| is_ticket_key(t)) {
+        let found = ticket::Entity::find_by_id(key).one(session).await?;
+        out.insert("ticket_gone".into(), json!(found.is_none()));
+    }
+    Ok(out)
+}
+
+/// `KAN-12`, not the id of a page or a team.
+fn is_ticket_key(target: &str) -> bool {
+    target.split_once('-').is_some_and(|(prefix, number)| {
+        !prefix.is_empty()
+            && prefix.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
 /// One entry with why it happened and what was around it.
 async fn get_entry(Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
@@ -140,6 +164,7 @@ async fn get_entry(Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
     project_exists(&session, &row.project_id).await?;
     let mut entry = audit_log::describe(&session, std::slice::from_ref(&row)).await?.pop().unwrap_or_default();
     entry.append(&mut undo_of(&session, &row).await?);
+    entry.append(&mut gone(&session, &row).await?);
     let around = audit_log::around(&session, &row).await?;
     let around = audit_log::describe(&session, &around).await?;
     let trace = audit::trace(&session, &row).await?;

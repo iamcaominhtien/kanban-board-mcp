@@ -104,3 +104,34 @@ async fn entries_id(project_id: &str, seq: i64) -> String {
         audit_log::page(&session, project_id, &Filters::default(), None, Some(seq + 1), 1).await.expect("page");
     rows[0].id.clone()
 }
+
+/// The page is first looked for in the newest numbers of the whole log: a project whose entries are older than
+/// thousands of another's still gets them all.
+#[tokio::test]
+async fn a_project_behind_a_long_log_of_another_still_reads_its_own() {
+    let _lock = common::init().await;
+    common::clear::<ai_audit::Entity>().await;
+    let (small, _) = common::project().await;
+    let (long, _) = common::project().await;
+    write(&small, "ask_person", "info", on("KAN-1")).await;
+    write(&small, "ask_person", "info", on("KAN-2")).await;
+    let session = database::session();
+    for chunk in (3..=2_200).collect::<Vec<i32>>().chunks(500) {
+        let rows = chunk.iter().map(|&seq| ai_audit::ActiveModel {
+            id: Set(format!("aud_long{seq}")),
+            seq: Set(seq),
+            project_id: Set(long.clone()),
+            action: Set("ask_person".into()),
+            ..ai_audit::new()
+        });
+        ai_audit::Entity::insert_many(rows).exec(&session).await.expect("insert");
+    }
+    session.commit().await.expect("commit");
+
+    let (rows, more) = audit_log::page(&session, &small, &Filters::default(), None, None, 1).await.expect("page");
+    assert_eq!((seqs(&rows), more), (vec![2], true));
+    let (rows, more) = audit_log::page(&session, &small, &Filters::default(), None, Some(2), 5).await.expect("page");
+    assert_eq!((seqs(&rows), more), (vec![1], false));
+    let (rows, more) = audit_log::page(&session, &long, &Filters::default(), None, None, 2).await.expect("page");
+    assert_eq!((seqs(&rows), more), (vec![2_200, 2_199], true));
+}

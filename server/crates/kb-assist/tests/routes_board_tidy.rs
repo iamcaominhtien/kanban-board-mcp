@@ -217,3 +217,17 @@ async fn a_run_of_a_team_answers_nothing() {
     as_run.patch(&format!("/projects/{pid}/ai/assist"), patch).await.assert_status(403);
     assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
 }
+
+#[tokio::test]
+async fn the_log_names_the_person_who_undid_and_not_the_one_who_said_yes() {
+    let Some(f) = start("the_log_names_the_person_who_undid_and_not_the_one_who_said_yes", &[]).await else { return };
+    let (pid, _ticket, id) = suggested(&f).await;
+    f.c.post(&format!("/projects/{pid}/members"), json!({"name": "Lan"})).await.assert_status(201);
+    let lan = f.server.client().header("X-Actor", "Lan");
+    f.c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await.assert_status(200);
+    lan.post_empty(&format!("/board-ai/actions/{id}/undo")).await.assert_status(200);
+    let page = f.c.get(&format!("/projects/{pid}/ai/log?member=board-ai&action=board_ai_priority")).await.json();
+    let entries = page["entries"].as_array().expect("entries");
+    let by = |result: &str| entries.iter().find(|e| e["result"] == result).expect("entry")["on_behalf_of"].clone();
+    assert_eq!((by("undone"), by("approved")), (json!("Lan"), json!("user")));
+}

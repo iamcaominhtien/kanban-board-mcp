@@ -68,6 +68,8 @@ async fn the_log_is_paged_filtered_and_counted() {
     assert_eq!(one["entry"]["ending"], "failed");
     assert_eq!(seqs(&json!({"entries": one["around"]})), [1], "what shares its ticket");
     assert!(one["entry"].get("can_undo").is_none_or(Value::is_null));
+    // the rows name a ticket nobody made: the page says it is gone, and offers no link to it
+    assert_eq!(one["entry"]["ticket_gone"], json!(true));
     c.get("/ai/log/nope").await.assert_status(404);
 }
 
@@ -82,6 +84,8 @@ async fn what_a_team_does_is_in_the_log_under_its_name() {
     assert_eq!(page["entries"][0]["action"], "team_created", "{page}");
     assert_eq!(page["entries"][0]["member_name"], team["name"]);
     assert_eq!(page["entries"][0]["ending"], "done");
+    let id = page["entries"][0]["id"].as_str().expect("id");
+    assert_eq!(c.get(&format!("/ai/log/{id}")).await.json()["entry"]["member_gone"], json!(false));
 }
 
 #[tokio::test]

@@ -24659,6 +24659,169 @@
     }
    }
   },
+  "/projects/{project_id}/ai/log": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Ai Log",
+    "description": "A page of the log of what every AI did, newest first, with its counts.",
+    "operationId": "get_ai_log_projects__project_id__ai_log_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "project_id"
+      }
+     },
+     {
+      "name": "member",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "member"
+      }
+     },
+     {
+      "name": "action",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "action"
+      }
+     },
+     {
+      "name": "result",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "result"
+      }
+     },
+     {
+      "name": "ticket",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "ticket"
+      }
+     },
+     {
+      "name": "since",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "since"
+      }
+     },
+     {
+      "name": "until",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "until"
+      }
+     },
+     {
+      "name": "before",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "before"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/ai/log/{entry_id}": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Ai Log Entry",
+    "description": "One entry of the log with what was around it.",
+    "operationId": "get_ai_log_entry_ai_log__entry_id__get",
+    "parameters": [
+     {
+      "name": "entry_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "entry_id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/ai/log-actions": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Ai Log Actions",
+    "description": "Every action the log may hold.",
+    "operationId": "get_ai_log_actions_ai_log_actions_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/projects/{project_id}/board-ai/actions": {
    "get": {
     "tags": [
