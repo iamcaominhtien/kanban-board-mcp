@@ -195,3 +195,17 @@ test('cursor_too_old: shown notices are withdrawn and the core restarts from the
   assert.strictEqual(h.core.head, 2);
   assert.strictEqual(h.shown.length, 1, 'nothing replayed');
 });
+
+test('a question comes without its words while they could stand on a screen that others see', () => {
+  const question = n.noticeFor([row('a', { actions: [{ id: 'yes', label: 'Yes' }] })]);
+  const hidden = n.shownAs(question, () => true);
+  assert.deepStrictEqual([hidden.title, hidden.body, hidden.actions], ['An AI needs you', '', []]);
+  // a click still opens the thing, and it stays a question
+  assert.deepStrictEqual([hidden.open, hidden.question, hidden.needs], [question.open, true, true]);
+  assert.strictEqual(n.shownAs(question, () => false), question);
+
+  const group = n.noticeFor([row('a'), row('b', { kind: 'info', needs: false })]);
+  assert.strictEqual(n.shownAs(group, () => true).body, '');
+  const news = n.noticeFor([row('i', { kind: 'info', needs: false })]);
+  assert.strictEqual(n.shownAs(news, () => true), news);
+});

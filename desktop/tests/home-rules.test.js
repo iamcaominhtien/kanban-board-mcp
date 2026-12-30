@@ -161,16 +161,16 @@ test('starting with the computer is the login item on macOS and Windows', () => 
   }
 });
 
-test('the tray offers Open board, Pause or Resume Home, Home off and Quit', () => {
+test('the tray offers Open board, Home settings, Pause or Resume Home, Home off and Quit', () => {
   const did = [];
-  const actions = Object.fromEntries(['openBoard', 'pause', 'resume', 'off', 'quit'].map((n) => [n, () => did.push(n)]));
+  const actions = Object.fromEntries(['openBoard', 'settings', 'pause', 'resume', 'off', 'quit'].map((n) => [n, () => did.push(n)]));
   const labels = (paused) => trayTemplate({ paused, actions }).map((entry) => entry.label);
-  assert.deepStrictEqual(labels(false), ['Open board', 'Pause Home', 'Home off', 'Quit']);
-  assert.deepStrictEqual(labels(true), ['Open board', 'Resume Home', 'Home off', 'Quit']);
-  for (const entry of [...trayTemplate({ paused: false, actions }), trayTemplate({ paused: true, actions })[1]]) {
+  assert.deepStrictEqual(labels(false), ['Open board', 'Home settings', 'Pause Home', 'Home off', 'Quit']);
+  assert.deepStrictEqual(labels(true), ['Open board', 'Home settings', 'Resume Home', 'Home off', 'Quit']);
+  for (const entry of [...trayTemplate({ paused: false, actions }), trayTemplate({ paused: true, actions })[2]]) {
     entry.click();
   }
-  assert.deepStrictEqual(did, ['openBoard', 'pause', 'off', 'quit', 'resume']);
+  assert.deepStrictEqual(did, ['openBoard', 'settings', 'pause', 'off', 'quit', 'resume']);
 });
 
 test('the tray icon is made once, gets its menu again and goes', () => {
@@ -182,7 +182,7 @@ test('the tray icon is made once, gets its menu again and goes', () => {
     setToolTip() {}
     on() {}
     setContextMenu(menu) {
-      log.push(menu[1].label);
+      log.push(menu[2].label);
     }
     destroy() {
       log.push('destroy');

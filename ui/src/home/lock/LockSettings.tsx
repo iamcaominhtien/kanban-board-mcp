@@ -33,6 +33,8 @@ const ASKED_HELP: Record<LockShow, string> = {
   picture: 'When somebody asks, the question is shown. To hide it, choose Board and hide ticket titles.',
 };
 
+type Look = ReturnType<typeof readLock>;
+
 /** What the line under the title says. */
 export type LockLine = 'saving' | 'failed' | 'changed';
 
@@ -46,6 +48,11 @@ export interface LockSettingsProps {
   /** The board cannot be reached: changes are off. */
   off: boolean;
   onDone: () => void;
+  /**
+   * The panel is for what all screens share, the widgets and the titles: what a screen shows is its own row of
+   * Settings, and is not offered here.
+   */
+  shared?: boolean;
   /** For the page of design states: the line it opens with. */
   line?: LockLine;
 }
@@ -150,9 +157,31 @@ function Said({ line, off, onRetry, onClose }: NoteProps) {
   );
 }
 
+/** "What it shows": the look of the lock screen. */
+function WhatItShows({ prefs, off, save }: { prefs: Look; off: boolean; save: (part: LockPrefs) => void }) {
+  return (
+    <div>
+      <p className="set-name">What it shows</p>
+      <Segments<LockShow>
+        name="What it shows"
+        value={prefs.show}
+        off={off}
+        options={[
+          { value: 'numbers', words: 'Numbers' },
+          { value: 'board', words: 'Board' },
+          { value: 'picture', words: 'Picture' },
+        ]}
+        onChoose={(show) => save({ show })}
+      />
+      <p className="lock-help">{SHOW_HELP[prefs.show]}</p>
+      {prefs.titles === 'shown' && prefs.show !== 'board' && <p className="lock-help">{ASKED_HELP[prefs.show]}</p>}
+    </div>
+  );
+}
+
 /** The lock screen's settings with a live preview of it, as a dialog over Home. */
 export function LockSettings(props: LockSettingsProps) {
-  const { box, settings, snapshot, now, off, onDone } = props;
+  const { box, settings, snapshot, now, off, onDone, shared = false } = props;
   const root = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   useLeave(root);
@@ -161,7 +190,9 @@ export function LockSettings(props: LockSettingsProps) {
     done.current?.focus({ focusVisible: false } as FocusOptions);
   }, []);
   const { line, save, retry, close } = useSave(props);
-  const prefs = readLock(settings.lock);
+  const stored = readLock(settings.lock);
+  // the board is what has widgets and titles, so it is what a panel for all screens draws
+  const prefs = shared ? { ...stored, show: 'board' as const } : stored;
   const chosen = widgetsOf(prefs, box.width);
   useHeard(
     root,
@@ -217,24 +248,7 @@ export function LockSettings(props: LockSettingsProps) {
               </div>
             </div>
             <div className="lock-side">
-              <div>
-                <p className="set-name">What it shows</p>
-                <Segments<LockShow>
-                  name="What it shows"
-                  value={prefs.show}
-                  off={off}
-                  options={[
-                    { value: 'numbers', words: 'Numbers' },
-                    { value: 'board', words: 'Board' },
-                    { value: 'picture', words: 'Picture' },
-                  ]}
-                  onChoose={(show) => save({ show })}
-                />
-                <p className="lock-help">{SHOW_HELP[prefs.show]}</p>
-                {prefs.titles === 'shown' && prefs.show !== 'board' && (
-                  <p className="lock-help">{ASKED_HELP[prefs.show]}</p>
-                )}
-              </div>
+              {!shared && <WhatItShows prefs={prefs} off={off} save={save} />}
               {prefs.show === 'board' && (
                 <div>
                   <p className="set-name">Ticket titles</p>

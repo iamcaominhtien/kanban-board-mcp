@@ -398,3 +398,26 @@ test('each run puts its own name on the desktops, and its watcher is told that n
   assert.strictEqual(applied[0], applied[1]);
   fs.rmSync(root, { recursive: true });
 });
+
+test('a screen that keeps its wallpaper gets back the one it had and is not given Home', () => {
+  const desktops = onDesktops(kde.applyScript('http://127.0.0.1:1/t', {}, 'run', { 1: 'org.kde.color', 2: 'org.kde.image' }), [
+    made(1, 0, kde.PLUGIN),
+    made(2, 1, 'org.kde.slideshow'),
+    made(3, 2, 'org.kde.image'),
+  ]);
+  assert.deepStrictEqual(
+    desktops.map((d) => d.wallpaperPlugin),
+    ['org.kde.color', 'org.kde.slideshow', kde.PLUGIN],
+  );
+});
+
+test('a picture that was dropped is served no more', async (t) => {
+  const bridge = createBridge({ screen() {} }, { waitMs: 50 });
+  t.after(() => bridge.close());
+  const url = await bridge.listen();
+  const key = '0,0,1,1';
+  bridge.setFrame(key, { getSize: () => ({ width: 1, height: 1 }), toBitmap: () => Buffer.alloc(4) });
+  assert.strictEqual((await fetch(`${url}/frame?screen=${key}`)).status, 200);
+  bridge.drop(key);
+  assert.strictEqual((await fetch(`${url}/frame?screen=${key}`)).status, 404);
+});

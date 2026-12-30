@@ -82,6 +82,30 @@ interface Window {
       resume: () => void;
       acknowledge: () => void;
     };
+    /**
+     * Home on the desktop: each screen's setup (`desktop/home-screen-book.js`). `settings` and `view` give `null` where
+     * there are no screens to set up. Desktop only.
+     */
+    homeScreens?: {
+      settings: () => { settings: import('../home/settings').HomeSettings; adopt: boolean } | null;
+      view: () => import('../home/desktop/screens').ScreensView | null;
+      adopt: (before: import('../home/settings').HomeSettings | null) => boolean;
+      write: (settings: import('../home/settings').HomeSettings) => boolean;
+      act: (action: import('../home/desktop/screens').ScreenAction) => boolean;
+      answer: (yes: boolean, key?: string) => boolean;
+      helloShown: () => void;
+      asking: (ids: string[]) => boolean | null;
+      showNumbers: () => void;
+      onChange: (callback: (view: import('../home/desktop/screens').ScreensView) => void) => () => void;
+      onOpenSettings: (callback: () => void) => () => void;
+      read: (request: {
+        params: Record<string, string | number | undefined>;
+        etag: string;
+        since: number;
+        maxAge: number;
+        actor: string | null;
+      }) => Promise<{ status: number; etag: string; body: string | null } | null>;
+    };
     /** The window's zoom (View › Zoom In). Desktop only. */
     getZoomFactor?: () => number;
     /** Versions and system facts, for About and Report an Issue. */

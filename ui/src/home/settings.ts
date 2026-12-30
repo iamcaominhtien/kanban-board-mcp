@@ -4,6 +4,7 @@
  * so on), and the defaults are used. Where only some stored places cannot be read, the rest stays.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { screenPage } from './desktop/screens';
 import type { Place, Ratio, WidgetSize } from './layout';
 import type { LockPrefs } from './lock/prefs';
 import type { Period } from './types';
@@ -17,6 +18,8 @@ export const MOVEMENTS: readonly Movement[] = ['full', 'calm', 'still'];
 
 export const SETTINGS_KEY = 'kb.home.v1';
 export const BACKUP_KEY = 'kb.home.v1.bak';
+/** Fired on the window when this page changed its settings by another way than `useHomeSettings`. */
+export const SETTINGS_CHANGED = 'kb:home-settings';
 
 /** The ready layouts of Home, in the order the menu shows them; "board-shelf" is the usual one. */
 export const LAYOUTS = ['board-shelf', 'board', 'shelf', 'turn', 'side', 'picture'] as const;
@@ -39,6 +42,8 @@ export interface HomeSettings {
   start?: Layout;
   /** The project Home shows when it opens; missing for the one shown last. */
   startProject?: string;
+  /** Set by the app for a screen whose project is "All runs": a project chosen on Home takes its place. */
+  allRuns?: boolean;
   /** `false` leaves the Backlog column out, also where there is room for it. */
   backlog?: boolean;
   /** `false` takes the suggestion out of the Layouts menu. */
@@ -109,7 +114,7 @@ function isSettings(value: unknown): value is HomeSettings {
     isLayout(v.start) &&
     isText(v.startProject) &&
     (v.lock === undefined || isObject(v.lock)) &&
-    [v.backlog, v.suggest, v.askAi].every((on) => on === undefined || typeof on === 'boolean')
+    [v.backlog, v.suggest, v.askAi, v.allRuns].every((on) => on === undefined || typeof on === 'boolean')
   );
 }
 
@@ -137,7 +142,7 @@ export function parseSettings(text: string): Found | null {
 }
 
 /** Keeps `text` aside without writing over another one kept before. */
-function setAside(storage: Storage, text: string) {
+function setAside(storage: Kept, text: string) {
   let key = BACKUP_KEY;
   let n = 1;
   while (![null, text].includes(storage.getItem(key))) {
@@ -148,13 +153,69 @@ function setAside(storage: Storage, text: string) {
 }
 
 /** Sets `text` aside when not all of it can be read, so that nothing is written over it without a backup. */
-function keepUnread(storage: Storage) {
+function keepUnread(storage: Kept) {
   const text = storage.getItem(SETTINGS_KEY);
   if (text !== null && !parseSettings(text)?.whole) setAside(storage, text);
 }
 
+type Kept = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The screen's settings as this page last read or wrote them. */
+let seen: string | null = null;
+/** The text of them, to tell a change made elsewhere from one of this page. */
+export const settingsSeen = (): string | null => seen;
+
+/**
+ * The screen's own setup, spoken as the browser's store is: in the desktop app each screen has settings of its own
+ * (`desktop/home-screen-book.js`). `null` in a browser, and in an app without screens to set up.
+ */
+function screenStore(): Kept | null {
+  const app = window.electronAPI?.homeScreens;
+  let told = app?.settings();
+  if (!app || !told) return null;
+  return {
+    getItem(key) {
+      if (key !== SETTINGS_KEY) return window.localStorage.getItem(key);
+      told = app.settings() ?? told;
+      if (told?.adopt) {
+        // the first time: what Home remembered before is taken over, and stays in the browser's store as it was
+        // read as the browser reads it: what cannot be read is kept aside, and titles stay hidden
+        const before = window.localStorage.getItem(SETTINGS_KEY);
+        app.adopt(before === null ? null : loadSettings(window.localStorage));
+        told = app.settings() ?? told;
+      }
+      seen = told ? JSON.stringify(told.settings) : null;
+      return seen;
+    },
+    setItem(key, value) {
+      if (key !== SETTINGS_KEY) return window.localStorage.setItem(key, value);
+      if (!app.write(JSON.parse(value))) throw new Error('the screen settings were not stored');
+      // as the app now has it, so that its own write is not taken for one made elsewhere
+      told = app.settings() ?? told;
+      seen = told ? JSON.stringify(told.settings) : null;
+    },
+    removeItem: (key) => window.localStorage.removeItem(key),
+  };
+}
+
+/**
+ * The browser's store for a page of a screen while the app does not answer it, as when it closes the page: read, and
+ * never written, since the settings of a screen are the app's to keep.
+ */
+const unwritten: Kept = {
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem(key, value) {
+    if (key === SETTINGS_KEY) throw new Error('the app does not answer');
+    window.localStorage.setItem(key, value);
+  },
+  removeItem: (key) => window.localStorage.removeItem(key),
+};
+
+/** Where this page's settings are kept. */
+export const settingsStorage = (): Kept => screenStore() ?? (screenPage() ? unwritten : window.localStorage);
+
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
-export function loadSettings(storage: Storage = window.localStorage): HomeSettings {
+export function loadSettings(storage: Kept = settingsStorage()): HomeSettings {
   let found: Found | null = null;
   let text: string | null = null;
   try {
@@ -185,8 +246,13 @@ export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>
     const changed = (e: StorageEvent) => {
       if (e.key === SETTINGS_KEY || e.key === null) setSettings(loadSettings());
     };
+    const own = () => setSettings(loadSettings());
     window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
+    window.addEventListener(SETTINGS_CHANGED, own);
+    return () => {
+      window.removeEventListener('storage', changed);
+      window.removeEventListener(SETTINGS_CHANGED, own);
+    };
   }, []);
 
   const change = useCallback((part: Partial<HomeSettings>) => {
@@ -194,8 +260,9 @@ export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>
     const next = { ...loadSettings(), ...part };
     let stored = true;
     try {
-      keepUnread(window.localStorage);
-      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      const storage = settingsStorage();
+      keepUnread(storage);
+      storage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
       stored = false;
     }
