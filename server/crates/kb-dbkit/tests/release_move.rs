@@ -1,9 +1,9 @@
 //! A release in progress keeps its content through a move (issue #484): the goal and the PM's points, the plan's
-//! notes with their ticket marks, the driver's row, the last look, the questions and the rows of the other new tables
-//! and columns go SQLite → PostgreSQL → SQLite and then SQLite → MariaDB → SQLite. After every leg the values are
-//! compared one by one and the release page shows what it showed before.
+//! notes with their ticket marks, the last look, the questions and the rows of the other new tables and columns go
+//! SQLite → PostgreSQL → SQLite and then SQLite → MariaDB → SQLite. After every leg the values are compared one by
+//! one and the release page shows what it showed before.
 //!
-//! The release is paused, so that the running server leaves its rows as they are.
+//! The release is paused and seeded so that the running server changes none of the compared rows by itself.
 //!
 //! Needs `KANBAN_TEST_POSTGRES_URL` and `KANBAN_TEST_MYSQL_URL` (`scripts/dev-databases.sh start`).
 
@@ -16,12 +16,13 @@ use kb_db::targets::{self, Target};
 use serde_json::{Map, Value, json};
 use testkit::{Client, Server, skip_unless_available};
 
-/// The tables this story adds or widens, and the tickets they are about.
-const TABLES: [&str; 10] = [
+/// The tables this story adds or widens, and the tickets they are about. Not `release_driver`, the story's eighth new
+/// table: its row is the lease of whoever drives the releases, and any running server takes and renews it by itself,
+/// so only the count of its rows is checked ([`assert_one_lease`]).
+const TABLES: [&str; 9] = [
     "ticket",
     "release",
     "release_ticket",
-    "release_driver",
     "ai_question",
     "ticket_check",
     "board_commit",
@@ -55,6 +56,9 @@ async fn made(client: &Client, path: &str, body: Value) -> Value {
 async fn a_release_in_progress(client: &Client, db: &Path) -> String {
     let project = made(client, "/projects", json!({"name": "Sổ quỹ", "prefix": "SQ", "color": "#2E6F40"})).await;
     let project = project["id"].as_str().expect("id").to_string();
+    // no morning note: the running server would write it on the release ticket half a minute after its start
+    let set = client.patch(&format!("/projects/{project}/ai/alone"), json!({"morning_note": ""})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
     let tickets = format!("/projects/{project}/tickets");
     let joined = made(client, &tickets, json!({"title": "Nhập phiếu thu", "status": "done"})).await;
     let waiting = made(client, &tickets, json!({"title": "Xuất file 🎯", "status": "todo"})).await;
@@ -130,6 +134,10 @@ async fn a_release_in_progress(client: &Client, db: &Path) -> String {
         }),
     )
     .await;
+    // the running server moves the ticket of a paused release to this status by itself: seeded, so that it has
+    // nothing to change while the rows are compared
+    sqlite_exec(db, "UPDATE ticket SET status = 'in-progress' WHERE id = ?", &[json!(key)]).await;
+
     add(db, "release_driver", json!({"id": "driver", "owner": "server-a", "expires_at": "2020-01-01T00:00:00+00:00"}))
         .await;
 
@@ -248,6 +256,11 @@ fn assert_same_rows(what: &str, got: &[(&str, Vec<String>)], wanted: &[(&str, Ve
     }
 }
 
+/// The lease came along, whoever holds it by now.
+fn assert_one_lease(what: &str, dump: &Map<String, Value>) {
+    assert_eq!(dump["release_driver"].as_array().expect("rows").len(), 1, "{what}: the driver's lease");
+}
+
 /// The rows of [`TABLES`], each table's in one order. A server database gives a row as JSON text.
 fn content(dump: &Map<String, Value>) -> Vec<(&'static str, Vec<String>)> {
     TABLES
@@ -304,12 +317,16 @@ async fn a_release_in_progress_is_the_same_after_a_move_to_postgresql_and_to_mar
     for (url, engine) in [(&pg, "postgresql"), (&my, "mariadb")] {
         let server_url = own_database(url, "kanban_dbkit_release").await;
         move_to(&client, &targets::from_url(&server_url).expect("target")).await;
-        assert_same_rows(&format!("on {engine}"), &content(&dump_server(&server_url).await), &original);
+        let there = dump_server(&server_url).await;
+        assert_same_rows(&format!("on {engine}"), &content(&there), &original);
+        assert_one_lease(&format!("on {engine}"), &there);
         assert_eq!(page(&client, &key).await, shown, "the release page on {engine}");
 
         let back = tmp.path().join(format!("back-from-{engine}.db"));
         move_to(&client, &Target::sqlite(back.to_string_lossy().into_owned())).await;
-        assert_same_rows(&format!("back from {engine}"), &content(&dump_sqlite(&back).await), &original);
+        let returned = dump_sqlite(&back).await;
+        assert_same_rows(&format!("back from {engine}"), &content(&returned), &original);
+        assert_one_lease(&format!("back from {engine}"), &returned);
         assert_eq!(page(&client, &key).await, shown, "the release page back from {engine}");
         wipe(&server_url).await;
     }
