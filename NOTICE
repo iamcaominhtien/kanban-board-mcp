@@ -6,10 +6,12 @@ The Starry Night of Home (ui/src/home/assets/paintings/)
   Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The code itself is not part of this repository.
   The painting it follows, Vincent van Gogh's The Starry Night (1889), is in the public domain.
 
-Impression, Sunrise of Home (ui/src/home/assets/paintings/sunrise*)
+Impression, Sunrise, Water Lilies and The Magpie of Home (ui/src/home/assets/paintings/sunrise*,
+water-lilies*, magpie* and their previews)
   The pictures were rendered with painting code by Cao Minh Tiến, licensed under the Apache License,
   Version 2.0. The code itself is not part of this repository.
-  The painting it follows, Claude Monet's Impression, Sunrise (1872), is in the public domain.
+  The paintings they follow, Claude Monet's Impression, Sunrise (1872), Water Lilies (1906) and
+  The Magpie (1868-69), are in the public domain.
 
 The fonts of Home (ui/src/home/assets/fonts/)
   Plus Jakarta Sans, JetBrains Mono, Bricolage Grotesque, Fraunces, Archivo Narrow and Patrick Hand,
