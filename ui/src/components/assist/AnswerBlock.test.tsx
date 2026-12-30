@@ -5,8 +5,9 @@ import type { ChatDetail, ChatMessage } from '../../types/assist';
 import { AnswerBlock } from './AnswerBlock';
 
 const retry = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('../../api/assist', () => ({ assistApi: { retry }, assistKeys: {} }));
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+const invalidateQueries = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('../../api/assist', () => ({ assistApi: { retry }, assistKeys: { chat: (id: string) => ['chat', id] } }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries }) }));
 vi.mock('./AssistContext', () => ({ useAssist: () => null }));
 vi.mock('../MarkdownRenderer', () => ({ MarkdownRenderer: ({ children }: { children: string }) => <p>{children}</p> }));
 
@@ -38,6 +39,14 @@ describe('the states of an answer in Board AI’s chat about the board', () => {
     expect(note.title).toBe('exit 1');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledWith('m2', false);
+  });
+
+  // the chat is polled only while an answer is being written: without this the failed line stays, with no wait line
+  it('reads the chat again once a new try was asked for, so that the wait shows', async () => {
+    invalidateQueries.mockClear();
+    render(<AnswerBlock msg={answer({ state: 'error' })} chat={chat('project')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chat', 'c1'] }));
   });
 
   it('failed: what the person can do is written out under the line', () => {

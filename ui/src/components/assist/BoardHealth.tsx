@@ -344,7 +344,7 @@ function pressOnce(e: Event) {
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
 function headingKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  const page = (e.currentTarget as HTMLElement).closest('[role="dialog"]');
+  const page = (e.currentTarget as HTMLElement).closest('dialog');
   const key = e.key.toLowerCase();
   // the newest row may have nothing to undo: the first one that has
   const row =
@@ -563,7 +563,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const title = heading.current;
-    const page = title?.closest('[role="dialog"]');
+    const page = title?.closest('dialog');
     title?.addEventListener('keydown', headingKey);
     page?.addEventListener('keydown', pressOnce);
     return () => {
@@ -574,7 +574,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     // the heading takes the focus, unless "Try again" already has it
-    const dialog = heading.current?.closest('[role="dialog"]');
+    const dialog = heading.current?.closest('dialog');
     if (!dialog?.contains(document.activeElement)) heading.current?.focus();
   }, []);
 
@@ -656,15 +656,19 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
       className="ai-overlay"
       // the page stands beside the chat while there is room for both, as the ticket window does
       style={{ zIndex: 1050, paddingRight: 'calc(20px + var(--as-chat-w, 0px))' }}
-      onClick={onClose}
+      // only a click beside the page closes it
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="presentation"
     >
-      <div
+      {/* not modal: the chat beside it stays usable, and what closes on a key knows it by data-over-board */}
+      <dialog
+        open
         className="ai-modal ai-root bh-panel"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
         aria-label="Board AI"
         data-testid="board-health"
+        data-over-board
       >
         <header className="bh-head">
           <span className="bh-face" aria-hidden="true">
@@ -845,7 +849,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           />
         )}
         {asking && <AskOnce asking={asking} answers={answers} />}
-      </div>
+      </dialog>
     </div>
   );
 }

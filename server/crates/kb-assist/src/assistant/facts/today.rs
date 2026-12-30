@@ -16,7 +16,7 @@ use super::{log, when};
 use crate::assistant::round::rules::BOARD_AI;
 use crate::assistant::round::{self, config, rules, store};
 use crate::assistant::tidy::board::Board;
-use crate::assistant::tidy::{self, state};
+use crate::assistant::tidy::{holds, state};
 
 /// How far ahead "due soon" looks, in days.
 const DUE_DAYS: u64 = 3;
@@ -348,10 +348,8 @@ pub(super) async fn read(session: &Session, project: &project::Model, now: DateT
         .all(session)
         .await?;
     // one the person has made by hand is not asked for again; only reading it marks nothing
-    for row in &asked {
-        if tidy::can_be_made(&board, row).await? {
-            suggestions.push(change(row, &board, now));
-        }
+    for row in holds::judge(session, &board, project_id, asked).await?.into_iter().filter_map(|(_, read)| read) {
+        suggestions.push(change(&row, &board, now));
     }
     let last_look = round::list(session, project_id, 1).await?.pop();
     let range = log::Range { since: None, until: None, limit: Some(DONE_MAX) };

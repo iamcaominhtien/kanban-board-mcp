@@ -1,5 +1,7 @@
 //! The rounds, the changes and the check-ins of a project, as the tool gives them.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Local, Utc};
 use kb_ai::store::loads;
 use kb_ai_run::health::ENDED;
@@ -12,7 +14,7 @@ use super::{LIMIT_MAX, when};
 use crate::assistant::checkin::view as checkins;
 use crate::assistant::round;
 use crate::assistant::tidy::board::Board;
-use crate::assistant::tidy::view;
+use crate::assistant::tidy::{holds, state, view};
 
 /// The most characters of one text of a ticket or a run that the tool gives.
 const TEXT_MAX: usize = 300;
@@ -128,8 +130,24 @@ pub(super) async fn actions(
     }
     let mut rows = query.order_by_desc(board_action::Column::CreatedAt).all(session).await?;
     rows.retain(|row| within(moved_at(row), since, until));
-    let items: Vec<Value> = rows.iter().take(limit.unwrap_or(LIMIT_MAX)).map(|row| change(row, &board, now)).collect();
-    Ok(json!({"total": rows.len(), "actions": items}))
+    let total = rows.len();
+    rows.truncate(limit.unwrap_or(LIMIT_MAX));
+    // one that still waits reads as it does on the page; only reading it marks nothing
+    let waits = |row: &&board_action::Model| row.state == state::SUGGESTED && row.decided_at.is_none();
+    let waiting = rows.iter().filter(waits).cloned().collect();
+    let judged = holds::judge(session, &board, project_id, waiting).await?;
+    let mut today: HashMap<String, Option<board_action::Model>> =
+        judged.into_iter().map(|(row, read)| (row.id, read)).collect();
+    let read = |mut row: board_action::Model| match today.remove(&row.id) {
+        Some(Some(read)) => read,
+        Some(None) => {
+            row.state = state::GONE.to_string();
+            row
+        }
+        None => row,
+    };
+    let items: Vec<Value> = rows.into_iter().map(read).map(|row| change(&row, &board, now)).collect();
+    Ok(json!({"total": total, "actions": items}))
 }
 
 /// What the teams said when they were asked how it goes, the newest first; with a ticket, also how it goes there now.

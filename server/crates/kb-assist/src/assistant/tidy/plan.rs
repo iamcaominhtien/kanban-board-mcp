@@ -159,11 +159,33 @@ fn missing_of(t: &ticket::Model) -> Vec<&'static str> {
     .collect()
 }
 
-fn comments(board: &Board, rows: &[ai_insight::Model]) -> Vec<Candidate> {
+/// One finding of the rules, as far as a change can come of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Found<'a> {
+    /// The finding's kind, such as `at_risk`.
+    pub kind: &'a str,
+    /// The ticket it is about.
+    pub ticket_id: Option<&'a str>,
+    /// The stored row, when the finding has one.
+    pub id: Option<&'a str>,
+    /// Its sentence.
+    pub detail: &'a str,
+    /// 1 to 100, the higher the more urgent.
+    pub score: f64,
+}
+
+impl<'a> From<&'a ai_insight::Model> for Found<'a> {
+    fn from(row: &'a ai_insight::Model) -> Self {
+        let ticket_id = row.ticket_id.as_deref();
+        Self { kind: &row.kind, ticket_id, id: Some(&row.id), detail: &row.detail, score: f64::from(row.score) }
+    }
+}
+
+fn comments(board: &Board, rows: &[Found<'_>]) -> Vec<Candidate> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for row in rows.iter().filter(|r| matches!(r.kind.as_str(), "no_criteria" | "unassigned")) {
-        let Some(t) = row.ticket_id.as_deref().and_then(|id| board.ticket(id)) else { continue };
+    for row in rows.iter().filter(|r| matches!(r.kind, "no_criteria" | "unassigned")) {
+        let Some(t) = row.ticket_id.and_then(|id| board.ticket(id)) else { continue };
         let missing = missing_of(t);
         // a date alone is no reason to ask
         let asks = missing.iter().any(|m| *m != "date");
@@ -176,10 +198,10 @@ fn comments(board: &Board, rows: &[ai_insight::Model]) -> Vec<Candidate> {
             change: json!({ "comment": asking(&missing) }),
             reason: json!({ "t": "text", "text": row.detail }),
             by_ai: false,
-            finding_id: Some(row.id.clone()),
+            finding_id: row.id.map(str::to_string),
             evidence: vec![json!({"ticket_id": t.id, "title": t.title, "line": row.detail})],
             checked: vec!["criteria"],
-            score: f64::from(row.score),
+            score: row.score,
         });
     }
     out
@@ -195,22 +217,21 @@ struct Raise {
     score: f64,
 }
 
-fn priorities(board: &Board, facts: &Facts, rows: &[ai_insight::Model]) -> Vec<Candidate> {
+fn priorities(board: &Board, facts: &Facts, rows: &[Found<'_>]) -> Vec<Candidate> {
     let by_id: HashMap<&str, &ticket::Model> = facts.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
     let waits = rules::waits(facts, &by_id);
     let mut raises: BTreeMap<String, Raise> = BTreeMap::new();
-    let mut note = |id: &str, to: u8, row: &ai_insight::Model| {
+    let mut note = |id: &str, to: u8, row: &Found<'_>| {
         let raise = raises.entry(id.to_string()).or_default();
         raise.to = raise.to.max(to);
-        let score = f64::from(row.score);
-        if score >= raise.score {
-            raise.score = score;
-            raise.finding = Some(row.id.clone());
+        if row.score >= raise.score {
+            raise.score = row.score;
+            raise.finding = row.id.map(str::to_string);
         }
     };
     for row in rows {
-        let Some(t) = row.ticket_id.as_deref().and_then(|id| board.ticket(id)) else { continue };
-        match row.kind.as_str() {
+        let Some(t) = row.ticket_id.and_then(|id| board.ticket(id)) else { continue };
+        match row.kind {
             "at_risk" => note(&t.id, (rank(&t.priority) + 1).min(3), row),
             // the ticket that waits is higher than what it waits for: that one is raised
             "priority" => {
@@ -273,8 +294,8 @@ fn priorities(board: &Board, facts: &Facts, rows: &[ai_insight::Model]) -> Vec<C
     out
 }
 
-/// The changes the rules make from the open findings `rows` that the rules found.
-pub fn from_rules(board: &Board, facts: &Facts, rows: &[ai_insight::Model]) -> Vec<Candidate> {
+/// The changes the rules make from the findings `rows` that the rules found.
+pub fn from_rules(board: &Board, facts: &Facts, rows: &[Found<'_>]) -> Vec<Candidate> {
     let mut out = comments(board, rows);
     out.extend(priorities(board, facts, rows));
     out
@@ -447,7 +468,7 @@ fn stands(status: &str) -> &'static str {
 
 /// The tickets the open suggestion shows for one of the AI's: the ticket with why criteria can be written at all, or
 /// both tickets of a duplicate or a link, each with where it stands. No card for any other kind.
-fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> Vec<Value> {
+pub(super) fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> Vec<Value> {
     let card = |t: &ticket::Model, line: &str| json!({"ticket_id": t.id, "title": t.title, "line": line});
     if kind == Kind::Criteria {
         return vec![card(t, &format!("{}, no criteria", stands(&t.status)))];

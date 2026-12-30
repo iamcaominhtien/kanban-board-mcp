@@ -534,6 +534,19 @@ describe('the Board health panel', () => {
     shown.failed = null;
   });
 
+  it('is a native dialog beside the chat: a click beside it closes it, one inside does not', () => {
+    open();
+    const page = screen.getByRole('dialog', { name: 'Board AI' });
+    expect(page.tagName).toBe('DIALOG');
+    // what closes or answers a key behind it looks for this
+    expect(page.hasAttribute('data-over-board')).toBe(true);
+    close.mockClear();
+    fireEvent.click(page);
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(page.parentElement as HTMLElement);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('closes to show the ticket a finding names, by its key or inside its title', () => {
     open({ needsAction: [finding, { ...finding, id: 'i2', ticketId: 'KAN-9', title: 'KAN-9 waits for KAN-4' }] });
     for (const key of ['KAN-128', 'KAN-4']) {
