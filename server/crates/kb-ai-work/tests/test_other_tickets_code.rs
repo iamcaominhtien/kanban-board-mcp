@@ -787,3 +787,28 @@ async fn test_a_ticket_that_starts_from_its_release_joins_after_an_earlier_one_r
     releases::join(&key, &second.id, ME, Asker::Person, Some("Fine.")).await.expect("joins too");
     assert_eq!(state_of(&key, &second.id).await, "in");
 }
+
+#[tokio::test]
+async fn test_a_squash_is_still_seen_after_the_other_ticket_went_on() {
+    let _g = common::init().await;
+    let b = board("oc_goes_on").await;
+    let a = b.fresh("A").await;
+    let own = b.fresh("B").await;
+    commit_at(&a.folder, 10, "a.txt", "A: add a");
+    common::git(&own.folder, &["merge", "-q", "--squash", &a.branch]);
+    git_at(&own.folder, 20, &["commit", "-q", "-m", "B: start"]);
+    commit_at(&own.folder, 30, "b.txt", "B: add b");
+    for n in 0..8 {
+        commit_at(&a.folder, 40 + n, &format!("a{n}.txt"), "A: more");
+    }
+    for n in 0..8 {
+        common::write_files(&a.folder, &[("a.txt", &format!("a, try {n}"))]);
+        common::git(&a.folder, &["add", "-A"]);
+        git_at(&a.folder, 60 + n, &["commit", "-qm", "A: again"]);
+    }
+    assert_holds(&own, &a, "what it took is many commits back").await;
+    assert_eq!(card(&a).await, None);
+    assert_eq!(merge(&a).await["merged"], true);
+    // B's copy of a.txt is the old one now, which git has to put together: the board holds it no longer
+    assert_eq!(card(&own).await, None, "A is in main");
+}

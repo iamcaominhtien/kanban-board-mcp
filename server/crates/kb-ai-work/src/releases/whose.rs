@@ -28,7 +28,7 @@ const SQUASH_LOOK: &str = "--max-count=50";
 /// How many ends of what was found are compared with the base branch by their files.
 const MOST_HEADS: usize = 10;
 /// How many places a ticket branch was at are compared with the files of the branch that is looked at.
-const MOST_STATES: usize = 5;
+const MOST_STATES: usize = 50;
 /// The words of git for a branch that a rebase of another branch moved.
 const MOVED_ALONG: &str = "rewritten during rebase";
 /// How many commits or files one git command is given.
@@ -641,6 +641,8 @@ async fn in_other_files(
     let (repo, tip) = (known.look.repo, known.look.tips[0].as_str());
     let none = Log::new();
     let delivered: Vec<String> = bases.iter().chain(&known.look.had).cloned().collect();
+    // only a state that changed a file this branch changed too can be in it: no git call for the others
+    let touched: HashSet<&String> = new.iter().filter_map(|id| known.graph.get(id)).flat_map(|c| &c.files).collect();
     for (key, full, now) in &known.refs.tickets {
         // the folder of a release is no ticket's work
         if !full.contains("/ai/") || found.tickets.contains_key(key) {
@@ -651,12 +653,22 @@ async fn in_other_files(
         let mut states: Vec<&String> = std::iter::once(now).chain(were).filter(|id| !new.contains(*id)).collect();
         states.retain(|id| known.graph.contains_key(*id));
         states.dedup();
-        for state in states.into_iter().take(MOST_STATES) {
+        // all of them: the newest ones may hold later work, and the one that was taken is further back
+        let mut asked = 0;
+        for state in states {
             // something that ticket itself wrote, and that the branch does not have as a commit
             let under = reach(&known.graph, state, new);
+            let mut files = under.iter().filter_map(|id| known.graph.get(id)).flat_map(|commit| &commit.files);
+            if asked == MOST_STATES {
+                break;
+            }
+            if !files.any(|file| touched.contains(file)) {
+                continue;
+            }
             let theirs = under.iter().filter(|id| known.originals.contains(*id) && known.made.get(*id) == Some(key));
             let written = theirs.filter_map(|id| known.graph.get(id)?.kept.1.parse::<i64>().ok()).max();
             let Some(written) = written else { continue };
+            asked += 1;
             let has_it = merging(repo, tip, state).await? == Merging::Nothing;
             if has_it
                 && changes_something(repo, bases, state).await?
