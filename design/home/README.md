@@ -186,7 +186,7 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 | `boards.mjs` | The 70 board names by page |
 | `export.mjs` | Renders pictures again: `node design/home/export.mjs <Name> ...`, then `node design/home/check.mjs --write`. Name the boards you changed: with no name all 70 are rendered, and some come out with slightly different bytes each time. Needs Playwright on `NODE_PATH` and a network for the fonts |
 | `check.mjs`, `check.test.mjs` | The check and its tests |
-| `check.mjs --assets`, `assets.mjs`, `assets.test.mjs` | The check of the files Home ships, `ui/src/home/assets/`: sizes, frame counts, weight (14 MB at most), the team-colour parts and the contrast of the letters. Needs Playwright on `NODE_PATH` |
+| `check.mjs --assets`, `assets.mjs`, `assets.test.mjs` | The check of the files Home ships, `ui/src/home/assets/`: sizes, frame counts, weight (44 MB at most), the team-colour parts and the contrast of the letters. Needs Playwright on `NODE_PATH` |
 | `characters/` | How the characters are rendered, and a page that shows all of them: its `README.md` |
 | `fonts.mjs` | Writes `ui/src/home/assets/fonts/` from the npm packages of the boards' fonts |
 | `build/` | Scripts from the design hand-over, **for reference only**, see below |
@@ -198,12 +198,12 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 | Folder | What |
 |---|---|
 | `characters/` | For each of 15 roles and 5 states an `art` and a `mask` sheet (`characters/README.md`) |
-| `paintings/` | The Starry Night as one still for each of 16:10, 16:9, 21:9 and 9:16, and what moves in it (below) |
+| `paintings/` | Each painting of Home as one still for each of 16:10, 16:9, 21:9 and 9:16, what moves in it (below) and a small preview in `previews/` |
 | `fonts/` | The fonts of the boards with their licences; `fonts.css` declares them under the names the boards use |
 
-### `paintings/starry-night.json`
+### `paintings/<painting>.json`
 
-The stills never move. Six sprite strips (five kinds of star and the moon) are laid over them. `strips` gives
+The stills never move. Up to six sprite strips are laid over them (The Starry Night has five kinds of star and the moon). `strips` gives
 each file and the size of its square frames; a strip is one row of `loop.frames` frames, `loop.ms` each.
 `ratios.<ratio>.places` says where each strip goes on that still, as `x`, `y` (top left corner) and `size`
 in pixels of the still; a strip is used in many places. `x` and `y` can be negative, for a star at the edge.

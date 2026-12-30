@@ -1,4 +1,5 @@
 /** "Claude usage": how much of the 5 hours and of the week is used, as the last AI run reported it. */
+import { useDrawings } from '../paint/drawings';
 import { useContext } from 'react';
 import type { HomeUsage } from '../types';
 import { age, when } from './format';
@@ -53,6 +54,7 @@ const sentence = (u: HomeUsage) =>
 
 /** The 5 hours and the week of the account used last; the others are in the tooltip. */
 export function ClaudeUsage(props: WidgetProps) {
+  const drawings = useDrawings();
   const saved = useContext(SavedContext);
   const [shown, ...others] = lastUsed(props.snapshot?.usage ?? []);
   const five = shown?.fiveHour;
@@ -75,7 +77,7 @@ export function ClaudeUsage(props: WidgetProps) {
   if (shown && five && props.size === '1x1') {
     body = (
       <>
-        <Art size="1x1">{moon(used, MOON_SMALL)}</Art>
+        <Art size="1x1">{moon(used, MOON_SMALL, drawings)}</Art>
         <Head>Claude</Head>
         <span className="wg-n n-42 wg-pct">{used}%</span>
         {note(shown, 1, props.now, saved) && <span className="wg-s low">{note(shown, 1, props.now, saved)}</span>}
@@ -84,7 +86,7 @@ export function ClaudeUsage(props: WidgetProps) {
   } else if (shown && five) {
     body = (
       <>
-        <Art size="2x1">{moon(used)}</Art>
+        <Art size="2x1">{moon(used, undefined, drawings)}</Art>
         <Head>Claude, 5 hours</Head>
         <span className="wg-n n-56 up-14">{used}%</span>
         <span className="wg-s wg-note low">

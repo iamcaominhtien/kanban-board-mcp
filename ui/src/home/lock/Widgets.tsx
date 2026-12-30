@@ -1,4 +1,5 @@
 /** The widgets of Home as pictures, in one centred row, and the two of the quiet night (`LkRest`). */
+import { useDrawings } from '../paint/drawings';
 import type { Box } from '../layout';
 import { moon } from '../widgets/shelfArt';
 import type { HomeSnapshot } from '../types';
@@ -115,13 +116,14 @@ function waitingWords(snapshot: HomeSnapshot): string {
 
 /** "Nobody is working": the quiet night and what was done today. */
 export function Rest({ box, snapshot, now }: { box: Box; snapshot: HomeSnapshot; now: number }) {
+  const drawings = useDrawings();
   const [quiet, done] = placeRow(box, [294, 294], box.height - WIDGETS_UP);
   const next = nextRun(snapshot, now);
   return (
     <Layer name="lock-row lock-rest">
       <div className="wg wg-2x1 t-navy" style={{ left: quiet.x, top: quiet.y }}>
         <div className="wg-p">
-          <Art size="2x1">{moon(62)}</Art>
+          <Art size="2x1">{moon(62, undefined, drawings)}</Art>
           <Head>Nobody is working</Head>
           <span className="wg-b b-18 w-150">{waitingWords(snapshot)}</span>
           {next && <span className="wg-s low">{next}</span>}

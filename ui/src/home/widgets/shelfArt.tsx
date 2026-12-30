@@ -1,4 +1,6 @@
 /** The drawings of the shelf (`design/detail/art.js`, `desk.js`): each colour is a name of the tokens. */
+import type { Drawings } from '../paint/drawings';
+import type { Day } from '../paint/drawings/types';
 import { short } from './format';
 import type { ReactNode } from 'react';
 
@@ -82,11 +84,20 @@ const HOUSES = {
 export type PullState = keyof typeof HOUSES;
 
 /** A house for each of up to three pull requests. */
-export function houses(states: readonly PullState[]): ReactNode {
+export function houses(states: readonly PullState[], paint?: Drawings): ReactNode {
   return states.slice(0, 3).map((state, i) => {
     const [roof, pane, mark] = HOUSES[state];
+    const key = `${state} ${92 * i}`;
+    const at = `translate(${20 + 92 * i} 62)`;
+    if (paint) {
+      return (
+        <g key={key} transform={at}>
+          {paint.check(`var(--${pane})`, `var(--${roof})`, stroke(mark, 'night', '3.6'))}
+        </g>
+      );
+    }
     return (
-      <g key={`${state} ${92 * i}`} transform={`translate(${20 + 92 * i} 62)`}>
+      <g key={key} transform={at}>
         {stroke('M4 26L32 4L60 26', roof, '7')}
         <rect x="10" y="26" width="44" height="42" fill="var(--paint-house)" />
         <rect x="22" y="36" width="20" height="20" rx="3" fill={`var(--${pane})`} />
@@ -105,8 +116,9 @@ export const MOON_SMALL: readonly [number, number, number] = [112, 30, 26];
  * @param used - The percent used, 0 to 100.
  * @param at - Its centre and the radius of its inner ring, in pixels of the widget.
  */
-export function moon(used: number, [cx, cy, ring] = MOON_WIDE): ReactNode {
+export function moon(used: number, [cx, cy, ring] = MOON_WIDE, paint?: Drawings): ReactNode {
   const r = ring - 8;
+  if (paint) return paint.usage(cx, cy, r, used / 100);
   const rings: readonly (readonly [number, string, string])[] = [
     [ring, 'paint-wave-mid', '9.6'],
     [ring + 7, 'paint-wave-light', '10.2'],
@@ -146,12 +158,30 @@ export function moon(used: number, [cx, cy, ring] = MOON_WIDE): ReactNode {
 }
 
 /** A cypress for each day: the highest is red, the last (today) is blue. */
-export function cypresses(days: readonly { day: string; tokens: number; letter: string }[]): ReactNode {
+export function cypresses(
+  days: readonly { day: string; tokens: number; letter: string }[],
+  paint?: Drawings,
+): ReactNode {
   const max = Math.max(...days.map((d) => d.tokens), 1);
   return days.map((d, i) => {
     const x = 18 + 37.5 * i;
     const tall = Math.round(14 + (56 * d.tokens) / max);
-    const [tone, vein] = toneOf(d.tokens === max, i === days.length - 1);
+    const highest = d.tokens === max;
+    const today = i === days.length - 1;
+    const [tone, vein] = toneOf(highest, today);
+    const letter = (
+      <text x={x + 15} y="133" textAnchor="middle" className="svg-day">
+        {d.letter}
+      </text>
+    );
+    if (paint) {
+      return (
+        <g key={d.day}>
+          {paint.day(x, 118, 30, tall, dayOf(highest, today))}
+          {letter}
+        </g>
+      );
+    }
     return (
       <g key={d.day}>
         <path
@@ -163,12 +193,15 @@ export function cypresses(days: readonly { day: string; tokens: number; letter: 
           vein,
           '2.6',
         )}
-        <text x={x + 15} y="133" textAnchor="middle" className="svg-day">
-          {d.letter}
-        </text>
+        {letter}
       </g>
     );
   });
+}
+
+function dayOf(highest: boolean, today: boolean): Day {
+  if (highest) return 'highest';
+  return today ? 'today' : 'plain';
 }
 
 function toneOf(highest: boolean, today: boolean): readonly [string, string] {

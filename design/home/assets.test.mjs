@@ -56,7 +56,7 @@ const breaks = [
   ['16 frames where 8 belong', 'characters/qa_rest_art.webp', (path) => copyFileSync(join(characters, 'qa_work_art.webp'), path), /qa_rest_art\.webp: is 5120 x 320, not 2560 x 320/],
   ['a picture of another ratio', 'paintings/starry-night-16x9.webp', (path) => copyFileSync(join(assets, 'paintings/starry-night-16x10.webp'), path), /16x9\.webp: is 2880 x 1800, not 3840 x 2160/],
   ['a text file as a sheet', 'characters/ba_done_art.webp', (path) => writeFileSync(path, 'not a picture'), /ba_done_art\.webp: is not a picture/],
-  ['assets that are too heavy', 'fonts/fonts.css', (path) => writeFileSync(path, Buffer.alloc(14_000_000)), /over the 14000000 allowed/],
+  ['assets that are too heavy', 'fonts/fonts.css', (path) => writeFileSync(path, Buffer.alloc(44_000_000)), /over the 44000000 allowed/],
   ['a mask that paints the whole frame', 'characters/ux_rest_mask.webp', (path) => copyFileSync(join(characters, 'ux_rest_art.webp'), path), /ux_rest: frame \d/],
   ['a place off the still', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['16x9'].places[0].x = 9000)), /16x9 places .* off the still/],
   ['an unknown strip', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['21x9'].places[0].strip = 'comet')), /21x9 places an unknown strip comet/],

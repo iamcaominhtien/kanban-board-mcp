@@ -7,6 +7,7 @@ import { LockView } from '../lock/LockView';
 import { boxOf } from '../layout';
 import { createElement } from 'react';
 import table from './colours.json';
+import { DRAWINGS } from './drawings';
 import { offered, paintingOf, previewOf } from './paintings';
 import { installPaintings, paintingCss, variablesOf } from './styles';
 
@@ -76,5 +77,33 @@ describe('the chosen painting', () => {
     );
     expect(document.querySelector('.desk')?.getAttribute('data-painting')).toBe('starry');
     expect(screen.queryByRole('main')).toBeNull();
+  });
+});
+
+describe('the drawings', () => {
+  it('are there for every painting that is offered, and draw all six', () => {
+    for (const painting of offered().filter((id) => id !== 'starry')) {
+      const d = DRAWINGS[painting]!;
+      const { container, unmount } = render(
+        createElement(
+          'svg',
+          null,
+          d.big(100, 60, 64, 'warm'),
+          d.big(100, 60, 63, 'work'),
+          d.big(100, 60, 31, 'help'),
+          d.small(84, 38, 15),
+          d.tip(120, 110, true),
+          d.tip(160, 110, false),
+          d.usage(232, 72, 30, 0.62),
+          d.day(18, 118, 30, 60, 'highest'),
+          d.day(56, 118, 30, 40, 'today'),
+          d.check('var(--green)', 'var(--paint-roof-bad)', createElement('path', { d: 'M27 41l10 10' })),
+        ),
+      );
+      expect(container.querySelectorAll('circle, path, rect, ellipse').length).toBeGreaterThan(20);
+      expect(container.innerHTML).not.toContain('NaN');
+      unmount();
+    }
+    expect(offered()).toContain('sunrise');
   });
 });

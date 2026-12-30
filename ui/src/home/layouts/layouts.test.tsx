@@ -248,6 +248,16 @@ describe('the settings', () => {
     expect(stored().background).toBe('starry');
   });
 
+  it('change the painting at once, with its own still and drawings', async () => {
+    await open();
+    await settings();
+    await press('Background: The Starry Night');
+    await press(/Impression, Sunrise/, 'option');
+    expect(stored().background).toBe('sunrise');
+    expect(document.querySelector('.desk')?.getAttribute('data-painting')).toBe('sunrise');
+    expect(document.querySelector('.desk-paint')?.getAttribute('src')).toContain('sunrise-16x');
+  });
+
   it('follow a new period at once and remember it', async () => {
     await open();
     await settings();
